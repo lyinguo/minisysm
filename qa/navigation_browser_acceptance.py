@@ -154,7 +154,7 @@ def exercise(page, on_first_visit=None):
     menu.get_by_text('采购管理', exact=True).click()
     menu.get_by_text('采购订单', exact=True).click()
     check('/purchase-booking')
-    remark = content.locator('.purchase-entry textarea')
+    remark = content.locator('.purchase-entry').get_by_placeholder('采购备注（可选）', exact=True)
     remark.fill('QA-NAVIGATION')
     if not BUILD:
         module = '**/src/views/purchase/order/PurchaseOrder.vue*'

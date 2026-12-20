@@ -53,8 +53,8 @@ def exercise(page, suite):
     for width in (1440, 1024):
         page.set_viewport_size({'width': width, 'height': 900})
         buttons = rows.first.locator('.actions button')
-        expect(buttons).to_have_count(3)
-        assert [b.strip() for b in buttons.all_inner_texts()] == ['详情', '编辑', '删除']
+        expect(buttons).to_have_count(4)
+        assert [b.strip() for b in buttons.all_inner_texts()] == ['供应商品', '详情', '编辑', '删除']
         assert buttons.evaluate_all("""buttons => new Set(buttons.map(b => b.closest('td'))).size === 1 &&
           new Set(buttons.map(b => b.getBoundingClientRect().top)).size === 1 &&
           buttons.every(b => b.getBoundingClientRect().right <= innerWidth)""")
