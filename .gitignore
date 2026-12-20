@@ -49,6 +49,7 @@ reference-project/
 *.sql
 !database/schema.sql
 !database/migrations/20261114_master_integrity.sql
+!database/migrations/20261220_customer_number_sequence.sql
 !database/migrations/20261115_sale_rate_precision.sql
 !database/migrations/20261115_sale_posting.sql
 !database/migrations/20261115_purchase_posting.sql

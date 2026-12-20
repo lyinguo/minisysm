@@ -24,9 +24,9 @@ export const templates: BusinessTemplate[] = [
   {
     name: '客户', path: '/customer-manage', entry: '导入 / 导出',
     effect: '销售开单时选择买方，收款时按客户核对往来。导入客户不会产生应收款。',
-    instructions: '客户编号不能重复。电话和银行账号用文本格式。导入时选择整批客户的所属组织和跟进人。',
-    headers: customerHeaders, required: ['客户编号', '客户名称'],
-    example: { 客户编号: 'KH-DEMO-01', 客户名称: '示例办公用品店', 客户类别: '常规类别', 客户等级: '常规等级', 联系人: '示例联系人' }
+    instructions: '客户编号留空自动生成，已有编号可保留且不能重复。电话和银行账号用文本格式。导入时选择整批客户的所属组织和跟进人。',
+    headers: customerHeaders, required: ['客户名称'],
+    example: { 客户名称: '示例办公用品店', 客户类别: '常规类别', 客户等级: '常规等级', 联系人: '示例联系人' }
   },
   {
     name: '商品', path: '/product-manage', entry: '批量',

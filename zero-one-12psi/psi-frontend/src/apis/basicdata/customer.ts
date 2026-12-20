@@ -47,19 +47,19 @@ function mapCustomerRow(row: any) {
   }
 }
 
-function buildAddPayload(data: any) {
+function customerPayload(data: any, mode: 'add' | 'import' | 'edit') {
   const contacts = Array.isArray(data.contacts) ? data.contacts : []
   const name = String(data.name ?? '').trim()
-  const number = String(data.number ?? data.code ?? '').trim()
+  const number = mode === 'add' ? '' : String(data.number ?? data.code ?? '').trim()
   if (!name) throw new Error('客户名称为必填项')
-  if (!number) throw new Error('客户编号为必填项')
+  if (mode === 'edit' && !number) throw new Error('客户编号为必填项')
   if (typeof data.organization !== 'string' || !data.organization.trim()) throw new Error('请选择所属组织')
   if (typeof data.ownerUser !== 'string' || !data.ownerUser.trim()) throw new Error('请选择跟进人')
 
   return {
     name,
-    number,
-    py: String(data.py || number).slice(0, 32),
+    ...(number ? { number } : {}),
+    py: String(data.py || number || name).slice(0, 32),
     frame: data.organization,
     user: data.ownerUser,
     category: data.category || '常规类别',
@@ -192,7 +192,7 @@ export class CustomerAPI {
 
   static async addCustomer(data: any): Promise<ApiResponse<string>> {
     try {
-      const payload = buildAddPayload(data)
+      const payload = customerPayload(data, 'add')
       const body = await this.http.post(`${BASE_URL}/add-customer`, payload)
       return this.ok<string>(body)
     } catch (error) {
@@ -202,7 +202,7 @@ export class CustomerAPI {
 
   static async importCustomers(rows: any[]): Promise<ApiResponse<number>> {
     if (!rows.length || rows.length > 500) throw new Error('每次导入需要 1 至 500 条客户数据')
-    const body = await this.http.post(`${BASE_URL}/import`, rows.map(buildAddPayload))
+    const body = await this.http.post(`${BASE_URL}/import`, rows.map(row => customerPayload(row, 'import')))
     return this.ok<number>(body)
   }
 
@@ -211,8 +211,7 @@ export class CustomerAPI {
     try {
       const payload = {
         id: id.trim(),
-        ...buildAddPayload({ ...data, number: data.number ?? data.code, name: data.name }),
-        contacts: JSON.stringify(Array.isArray(data.contacts) ? data.contacts : [])
+        ...customerPayload(data, 'edit')
       }
       const body = await this.http.put(`${BASE_URL}/update-customer`, payload)
       return this.ok<string>(body)

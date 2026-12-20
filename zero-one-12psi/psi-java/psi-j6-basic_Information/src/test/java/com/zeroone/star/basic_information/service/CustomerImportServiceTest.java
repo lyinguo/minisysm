@@ -24,7 +24,8 @@ class CustomerImportServiceTest {
         db.execute("CREATE TABLE `user`(id VARCHAR(32) PRIMARY KEY, frame VARCHAR(32))");
         db.execute("INSERT INTO frame VALUES ('dept1'), ('dept2')");
         db.execute("INSERT INTO `user` VALUES ('owner1', 'dept1')");
-        service = new CustomerImportService(db, Validation.buildDefaultValidatorFactory().getValidator(), new CustomerOwnershipService(db));
+        db.execute("CREATE TABLE psi_customer_number_sequence(sequence_key VARCHAR(24) PRIMARY KEY, last_issued BIGINT NOT NULL)");
+        service = new CustomerImportService(db, Validation.buildDefaultValidatorFactory().getValidator(), new CustomerOwnershipService(db), new CustomerNumbers(db));
     }
     CustomerAddDTO row(String code) {
         CustomerAddDTO row = new CustomerAddDTO();
@@ -40,6 +41,29 @@ class CustomerImportServiceTest {
         assertEquals("测试银行", actual.get("bank"));
         assertEquals("备注", actual.get("data"));
         assertEquals(0, ((java.math.BigDecimal) actual.get("balance")).signum());
+    }
+    @Test void automaticNumbersSurviveRecreationAndSkipReservedOrExistingCodes() {
+        CustomerAddDTO blank = row("py");
+        blank.setNumber(null);
+        tx.execute(s -> service.importRows(Collections.singletonList(blank)));
+        String first = db.queryForObject("SELECT number FROM customer", String.class);
+        assertTrue(first.matches("KH[0-9]{8}-000001"));
+        String prefix = first.substring(0, 11);
+        db.update("UPDATE customer SET number=?", prefix + "000002");
+        CustomerAddDTO reserved = row(prefix + "000003");
+        tx.execute(s -> service.importRows(Arrays.asList(blank, reserved, blank)));
+        assertEquals(Arrays.asList(prefix+"000002", prefix+"000003", prefix+"000004", prefix+"000005"),
+                db.queryForList("SELECT number FROM customer ORDER BY number", String.class));
+        db.update("DELETE FROM customer WHERE number=?", prefix + "000005");
+        assertEquals(prefix+"000006", tx.execute(s -> new CustomerNumbers(db).next()));
+    }
+    @Test void rejectedWorkbookRollsBackTheCounterWithItsRows() {
+        CustomerAddDTO blank = row("py");
+        blank.setNumber(" ");
+        tx.execute(s -> service.importRows(Collections.singletonList(row("C1"))));
+        assertThrows(IllegalArgumentException.class, () -> tx.execute(s -> service.importRows(Arrays.asList(blank, row("C1")))));
+        assertEquals(0L, db.queryForObject("SELECT last_issued FROM psi_customer_number_sequence", Long.class).longValue());
+        assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM customer", Integer.class));
     }
     @Test void rejectsCrossDepartmentOrUnknownOwnerWithoutPartialImport() {
         CustomerAddDTO invalid = row("C2");

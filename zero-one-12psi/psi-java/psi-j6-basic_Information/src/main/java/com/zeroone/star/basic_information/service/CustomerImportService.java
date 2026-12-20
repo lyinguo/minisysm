@@ -13,10 +13,12 @@ public class CustomerImportService {
     private final JdbcTemplate db;
     private final Validator validator;
     private final CustomerOwnershipService ownership;
-    public CustomerImportService(JdbcTemplate db, Validator validator, CustomerOwnershipService ownership) {
+    private final CustomerNumbers customerNumbers;
+    public CustomerImportService(JdbcTemplate db, Validator validator, CustomerOwnershipService ownership, CustomerNumbers customerNumbers) {
         this.db = db;
         this.validator = validator;
         this.ownership = ownership;
+        this.customerNumbers = customerNumbers;
     }
 
     @Transactional(rollbackFor = Exception.class, isolation = org.springframework.transaction.annotation.Isolation.SERIALIZABLE)
@@ -28,8 +30,7 @@ public class CustomerImportService {
             CustomerAddDTO row = rows.get(i);
             String prefix = "第 " + (i + 2) + " 行：";
             if (row == null) throw new IllegalArgumentException(prefix + "客户数据不能为空");
-            if (row.getNumber() == null || row.getNumber().trim().isEmpty()) throw new IllegalArgumentException(prefix + "客户编号不能为空");
-            row.setNumber(row.getNumber().trim());
+            row.setNumber(row.getNumber() == null ? "" : row.getNumber().trim());
             String[] shortFields = {row.getName(), row.getPy(), row.getNumber(), row.getFrame(), row.getUser(), row.getCategory(), row.getGrade(), row.getBank()};
             for (String field : shortFields) if (field != null && field.length() > 32) throw new IllegalArgumentException(prefix + "名称、编号、类别、等级和银行名称等字段最长 32 字");
             if ((row.getAccount() != null && row.getAccount().length() > 64) || (row.getTax() != null && row.getTax().length() > 64)) throw new IllegalArgumentException(prefix + "银行账号和纳税号码最长 64 字");
@@ -42,13 +43,17 @@ public class CustomerImportService {
             if (!validator.validate(row).isEmpty()) throw new IllegalArgumentException(prefix + validator.validate(row).iterator().next().getMessage());
             if (checkedOwners.add(Arrays.asList(row.getFrame(), row.getUser())) && !ownership.matches(row.getFrame(), row.getUser()))
                 throw new IllegalArgumentException(prefix + "请刷新并选择所属组织的跟进人");
-            if (!numbers.add(row.getNumber())) throw new IllegalArgumentException(prefix + "客户编号在文件内重复：" + row.getNumber());
-            if (!db.queryForList("SELECT id FROM customer WHERE number=? FOR UPDATE", row.getNumber()).isEmpty())
-                throw new IllegalArgumentException(prefix + "客户编号已存在：" + row.getNumber());
+            if (!row.getNumber().isEmpty() && !numbers.add(row.getNumber().toUpperCase(Locale.ROOT)))
+                throw new IllegalArgumentException(prefix + "客户编号在文件内重复：" + row.getNumber());
         }
-        for (CustomerAddDTO row : rows) {
+        Iterator<String> generated = customerNumbers.allocate(rows.size() - numbers.size(), numbers).iterator();
+        for (int i = 0; i < rows.size(); i++) {
+            CustomerAddDTO row = rows.get(i);
+            String number = row.getNumber().isEmpty() ? generated.next() : row.getNumber();
+            if (!row.getNumber().isEmpty() && !db.queryForList("SELECT id FROM customer WHERE number=? FOR UPDATE", number).isEmpty())
+                throw new IllegalArgumentException("第 " + (i + 2) + " 行：客户编号已存在：" + number);
             db.update("INSERT INTO customer(id,name,py,number,frame,`user`,category,grade,bank,account,tax,data,contacts,balance,more) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,0,'{}')",
-                UUID.randomUUID().toString().replace("-", ""), row.getName().trim(), row.getPy(), row.getNumber(),
+                UUID.randomUUID().toString().replace("-", ""), row.getName().trim(), row.getPy(), number,
                 row.getFrame(), row.getUser(), row.getCategory(), row.getGrade(), row.getBank(), row.getAccount(), row.getTax(),
                 row.getData(), row.getContacts() == null ? "[]" : row.getContacts());
         }

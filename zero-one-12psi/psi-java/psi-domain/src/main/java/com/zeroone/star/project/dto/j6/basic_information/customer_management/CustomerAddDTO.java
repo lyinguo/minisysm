@@ -5,7 +5,6 @@ import io.swagger.annotations.ApiModelProperty;
 import lombok.Data;
 
 import javax.validation.constraints.NotBlank;
-import javax.validation.constraints.NotNull;
 
 /**
  * @author cmanPro
@@ -25,8 +24,7 @@ public class CustomerAddDTO {
     @NotBlank(message = "拼音不能为空")
     private String py;
 
-    @NotNull(message = "客户编号不能为空")
-    @ApiModelProperty(value = "客户编号", required = true)
+    @ApiModelProperty(value = "新增时由系统分配，批量导入可保留已有客户编号")
     private String number;
 
     @ApiModelProperty(value = "所属组织", example = "1")

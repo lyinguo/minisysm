@@ -3,6 +3,7 @@ package com.zeroone.star.basic_information.controller;
 import com.zeroone.star.basic_information.entity.Customer;
 import com.zeroone.star.basic_information.service.ISCustomerService;
 import com.zeroone.star.basic_information.service.CustomerOwnershipService;
+import com.zeroone.star.basic_information.service.CustomerNumbers;
 import com.zeroone.star.project.components.user.UserHolder;
 import com.zeroone.star.basic_information.service.impl.MsCustomerMapper;
 import com.zeroone.star.project.dto.PageDTO;
@@ -33,6 +34,8 @@ import java.util.Map;
 public class CustomerController implements CustomerAPis {
     @Resource
     private com.zeroone.star.basic_information.service.MasterNumberGuard numberGuard;
+    @Resource
+    private CustomerNumbers customerNumbers;
 
     @Resource
     ISCustomerService customerService;
@@ -86,11 +89,11 @@ public class CustomerController implements CustomerAPis {
         if (!ownership.matches(customerAddDTO.getFrame(), customerAddDTO.getUser())) {
             return JsonVO.create(null, 400, "所属组织或跟进人已变更，请刷新并选择该组织的用户");
         }
-        numberGuard.assertAvailable("customer", customerAddDTO.getNumber(), null);
+        customerAddDTO.setNumber(customerNumbers.next());
         try {
             Customer customer = msCustomerMapper.addDtoToCustomer(customerAddDTO);
             if (customer.getId() == null || customer.getId().isEmpty()) {
-                // id 列 varchar(32)，使用时间戳避免超长
+                // 业务单据始终引用内部 ID，客户编号修改不影响关联。
                 customer.setId(java.util.UUID.randomUUID().toString().replace("-", ""));
             }
             if (customer.getPy() == null || customer.getPy().isEmpty()) {
@@ -112,12 +115,12 @@ public class CustomerController implements CustomerAPis {
                 customer.setBalance(0.0);
             }
             if (customerService.save(customer)) {
-                return JsonVO.success(customer.getId());
+                return JsonVO.create(customer.getId(), 10000, "新增成功，客户编号为 " + customer.getNumber());
             }
-            return JsonVO.fail("保存客户失败");
+            throw new IllegalStateException("保存客户失败");
         } catch (Exception e) {
-            e.printStackTrace();
-            return JsonVO.fail(e.getMessage() != null ? e.getMessage() : "添加客户失败");
+            org.springframework.transaction.interceptor.TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+            return JsonVO.create(null, 500, "保存客户失败，请重试");
         }
     }
 
@@ -129,7 +132,13 @@ public class CustomerController implements CustomerAPis {
         if (!ownership.matches(customerDTO.getFrame(), customerDTO.getUser())) {
             return JsonVO.create(null, 400, "所属组织或跟进人已变更，请刷新并选择该组织的用户");
         }
-        numberGuard.assertAvailable("customer", customerDTO.getNumber(), customerDTO.getId());
+        customerNumbers.lock();
+        if (customerDTO.getNumber() != null) customerDTO.setNumber(customerDTO.getNumber().trim());
+        try {
+            numberGuard.assertAvailable("customer", customerDTO.getNumber(), customerDTO.getId());
+        } catch (IllegalArgumentException e) {
+            return JsonVO.create(null, 400, e.getMessage());
+        }
         Customer customer = msCustomerMapper.customerDtoToCustomer(customerDTO);
         // A profile change must never post a receivable or replace extensions.
         customer.setBalance(null);

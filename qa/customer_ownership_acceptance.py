@@ -1,5 +1,7 @@
 """Customer ownership via real isolated OAuth, basic information HTTP and MySQL."""
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlencode
+import re
 from uuid import uuid4
 from acceptance import Suite, literal, read_state, sql
 
@@ -42,7 +44,7 @@ def run():
                     tax='002', contacts='[{"name":"QA contact","phone":"003"}]')
 
     def listed(**params):
-        return call('query-all', number=prefix, pageSize=20, pageIndex=1, **params)
+        return call('query-all', name=prefix, pageSize=20, pageIndex=1, **params)
 
     def stored(number, owner):
         return sql(state, "SELECT COUNT(*) FROM customer WHERE number=" + literal(number) +
@@ -53,6 +55,9 @@ def run():
     call('add-customer', 'POST', dict(original, user=second['id']), reject=True)
     assert listed()['total'] == 0
     identifier = call('add-customer', 'POST', original)
+    generated = call('query-one', id=identifier)['number']
+    assert generated != original['number'] and re.fullmatch(r'KH\d{8}-\d{6}', generated)
+    original['number'] = generated
     assert stored(original['number'], first) == '1'
     assert listed(frame=first['frame'], user=first['id'])['rows'][0]['id'] == identifier
     assert listed(frame=second['frame'])['total'] == 0
@@ -84,6 +89,43 @@ def run():
     assert listed()['total'] == 3
     assert all(stored(customer(i)['number'], first) == '1' for i in [2, 3])
     print('PASS two-row import and invalid-batch rollback in isolated database')
+
+    call('update-customer', 'PUT', dict(moved, number=customer(2)['number']), reject=True)
+    assert call('query-one', id=identifier)['number'] == generated
+    replacement = prefix + 'EDIT'
+    call('update-customer', 'PUT', dict(moved, number=' ' + replacement + ' '))
+    assert call('query-one', id=identifier)['number'] == replacement
+    assert listed(number=replacement)['rows'][0]['id'] == identifier
+    assert sql(state, "SELECT COUNT(*) FROM customer WHERE id=" + literal(identifier) +
+               " AND balance=123.4567 AND JSON_EXTRACT(more, '$.qa')=1") == '1'
+    print('PASS generated code, duplicate rejection, edit, same customer ID and receivable')
+
+    def unnumbered(i):
+        row = customer(i)
+        del row['number']
+        return row
+
+    def counter():
+        return sql(state, "SELECT last_issued FROM psi_customer_number_sequence WHERE sequence_key='customer'")
+
+    before = counter()
+    call('import', 'POST', [unnumbered(4), customer(2)], reject=True)
+    assert listed()['total'] == 3 and counter() == before
+    print('PASS late import failure rolls back new customer and allocated number')
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        batch = pool.submit(call, 'import', 'POST', [unnumbered(4), unnumbered(5)])
+        adds = [pool.submit(call, 'add-customer', 'POST', unnumbered(i)) for i in range(6, 18)]
+        assert batch.result() == 2
+        ids = {task.result() for task in adds}
+    rows = listed()['rows']
+    automatic = [row for row in rows if row['name'] not in {customer(i)['name'] for i in (1, 2, 3)}]
+    assert len(ids) == 12 and ids <= {row['id'] for row in automatic}
+    codes = {row['number'] for row in automatic}
+    assert len(codes) == len(automatic) == 14 and min(codes) > generated
+    assert all(re.fullmatch(r'KH\d{8}-\d{6}', code) for code in codes)
+    assert max(codes).replace('-', '')[2:] == counter()
+    print('PASS concurrent 12 creates plus 2-row import, unique increasing sequence in MySQL')
 
 
 if __name__ == '__main__':

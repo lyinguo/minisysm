@@ -20,9 +20,9 @@ export function parseCustomerWorkbook(bytes: ArrayBuffer) {
   return data.map((row, index) => {
     const values = customerHeaders.map((_, column) => String(row[column] ?? '').trim())
     const [number, name, category, level, contact, phone, address, bank, account, tax, remark] = values
-    if (!number || !name) throw new Error(`第 ${index + 2} 行：客户编号和名称必填`)
-    if (numbers.has(number)) throw new Error(`第 ${index + 2} 行：客户编号重复 ${number}`)
-    numbers.add(number)
+    if (!name) throw new Error(`第 ${index + 2} 行：客户名称必填`)
+    if (number && numbers.has(number.toUpperCase())) throw new Error(`第 ${index + 2} 行：客户编号重复 ${number}`)
+    if (number) numbers.add(number.toUpperCase())
     if (values.some(value => value.length > 256)) throw new Error(`第 ${index + 2} 行：字段内容过长`)
     return {
       number, name, category: category || '常规类别', level: level || '常规等级',

@@ -1,5 +1,6 @@
 """Real customer form on local Vite. Route ALL customer requests to the isolated service."""
 import os
+import re
 from io import BytesIO
 from openpyxl import load_workbook
 from urllib.parse import urlsplit
@@ -62,7 +63,8 @@ def exercise(page, suite):
     grid.get_by_role('button', name='新增', exact=True).click()
     dialog = page.locator('.el-dialog:visible')
     dialog.get_by_placeholder('请输入客户名称').fill(number)
-    dialog.get_by_placeholder('请输入客户编号').fill(number)
+    expect(dialog.get_by_text('保存后自动生成')).to_be_visible()
+    expect(dialog.get_by_placeholder('请输入客户编号')).to_have_count(0)
     dialog.get_by_text('由我跟进').click()
     expect(dialog.locator('.hint')).to_contain_text(me['login'])
     expect(dialog.locator('.hint')).to_contain_text(organizations[me['frame']])
@@ -70,14 +72,21 @@ def exercise(page, suite):
         dialog.get_by_role('button', name='保存', exact=True).click()
     reply = added.value.json()
     assert reply['code'] == 10000
+    assert 'number' not in added.value.request.post_data_json
+    allocated = sql(suite.state, 'SELECT number FROM customer WHERE id=' + literal(reply['data']))
+    assert re.fullmatch(r'KH\d{8}-\d{6}', allocated)
+    expect(page.locator('.el-message--success').filter(has_text=allocated)).to_be_visible()
     dialog.wait_for(state='hidden')
     search = grid.get_by_placeholder('搜索客户名称')
     search.fill(number)
     with page.expect_response('**/customer/query-all*'):
         search.press('Enter')
     row = grid.locator('.el-table__row').filter(has_text=number)
+    expect(row).to_contain_text(allocated)
     expect(row).to_contain_text(me['login'])
     row.get_by_role('button', name='编辑', exact=True).click()
+    expect(dialog.get_by_placeholder('请输入客户编号')).to_have_value(allocated)
+    dialog.get_by_placeholder('请输入客户编号').fill(number)
     expect(dialog.locator('.hint')).to_contain_text(me['login'])
     print('PASS create, assign to myself, search and reopen with real user and department')
 
@@ -114,7 +123,7 @@ def exercise(page, suite):
     sql(suite.state, 'UPDATE customer SET frame=' + literal(me['frame']) + clause)
     grid.get_by_text('更多筛选').click()
     with page.expect_response('**/customer/query-all*'):
-        grid.get_by_role('button', name='重置', exact=True).click()
+        grid.locator('.search-button-row').get_by_role('button', name='重置', exact=True).click()
     search.fill(number)
     with page.expect_response('**/customer/query-all*'):
         grid.get_by_text('仅看归属待核实').click()
@@ -134,7 +143,7 @@ def exercise(page, suite):
         dialog.get_by_text('下载模板', exact=True).click()
     book = load_workbook(BytesIO(download.value.path().read_bytes()))
     imported = number + 'I'
-    book.active.append([imported, imported])
+    book.active.append([None, imported])
     stream = BytesIO()
     book.save(stream)
     with page.expect_file_chooser() as chooser:
@@ -143,8 +152,9 @@ def exercise(page, suite):
         chooser.value.set_files({'name': 'test.xlsx', 'mimeType': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
                                  'buffer': stream.getvalue()})
     assert result.value.json()['data'] == 1
-    assert sql(suite.state, 'SELECT COUNT(*) FROM customer WHERE number=' + literal(imported) +
-               ' AND frame=' + literal(me['frame']) + ' AND `user`=' + literal(me['id'])) == '1'
+    imported_code = sql(suite.state, 'SELECT number FROM customer WHERE name=' + literal(imported) +
+                        ' AND frame=' + literal(me['frame']) + ' AND `user`=' + literal(me['id']))
+    assert re.fullmatch(r'KH\d{8}-\d{6}', imported_code) and imported_code > allocated
     assert not errors, errors
     print('PASS download real Excel template, fill, upload and verify ownership in MySQL')
 
@@ -158,7 +168,7 @@ def exercise(page, suite):
     sheet = load_workbook(BytesIO(download.value.path().read_bytes())).active
     headings, exported = list(sheet.values)
     data = dict(zip(headings, exported))
-    assert data['客户编号'] == imported and me['login'] in data['跟进人']
+    assert data['客户编号'] == imported_code and me['login'] in data['跟进人']
     assert organizations[me['frame']] in data['所属组织']
     print('PASS exported workbook contains the selected customer, real department and login')
 
@@ -166,11 +176,11 @@ def exercise(page, suite):
     customer = page.locator('.customer-select input[placeholder="请选择客户"]').first
     customer.click()
     chooser = page.locator('.el-dialog:visible .customer-search-container')
-    chooser.get_by_placeholder('请输入客户编号').fill(imported)
+    chooser.get_by_placeholder('请输入客户编号').fill(imported_code)
     with page.expect_response('**/customer/query-all*') as choices:
-        chooser.locator('.searchBtn').click()
+        chooser.get_by_role('button', name='搜索', exact=True).click()
     assert choices.value.json()['data']['total'] == 1
-    chooser.locator('.el-table__row').filter(has_text=imported).click()
+    chooser.locator('.el-table__row').filter(has_text=imported_code).click()
     expect(customer).to_have_value(imported)
     assert not errors, errors
     print('PASS imported customer selected in a sales order without saving a sales document')

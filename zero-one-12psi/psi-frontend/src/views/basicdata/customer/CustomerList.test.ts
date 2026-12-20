@@ -3,7 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import ElementPlus, { ElMessage } from 'element-plus'
 
-const http = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn() }))
+const http = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), post: vi.fn() }))
 vi.mock('@/plugins/http', () => ({ useHttp: () => http }))
 import CustomerList from './CustomerList.vue'
 import { buildDirectory } from './ownership'
@@ -15,6 +15,25 @@ const options = {
 }
 
 describe('customer details', () => {
+  it('leaves numbering to the server even if an old edit value is still present', async () => {
+    http.get.mockImplementation((url: string) => Promise.resolve({
+      code: 10000, data: url.endsWith('ownership-options') ? options : { rows: [], total: 0 }
+    }))
+    http.post.mockResolvedValueOnce({ code: 10000, message: '新增成功，客户编号为 KH20261220-000001', data: 'created' })
+    const wrapper = mount(CustomerList, { global: { plugins: [createPinia(), ElementPlus] } })
+    try {
+      await flushPromises()
+      const state = (wrapper.vm as any).$.setupState
+      state.handleAdd()
+      Object.assign(state.customerForm, { name: '新客户', code: 'STALE', organization: 'b', ownerUser: 'u1' })
+      await state.handleSave()
+      expect(http.post).toHaveBeenCalledWith(expect.stringContaining('/add-customer'),
+        expect.objectContaining({ name: '新客户', frame: 'b', user: 'u1' }))
+      expect(http.post.mock.calls[0][1]).not.toHaveProperty('number')
+    } finally {
+      wrapper.unmount()
+    }
+  })
   it('opens a successful detail response and preserves fields and contacts', async () => {
     http.get.mockImplementation((url: string) => Promise.resolve({
       code: 10000, message: '操作成功',

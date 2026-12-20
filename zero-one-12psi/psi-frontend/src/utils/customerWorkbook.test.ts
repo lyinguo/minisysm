@@ -8,6 +8,11 @@ function workbook(rows: unknown[][]): ArrayBuffer {
   return write(book, { type: 'array', bookType: 'xlsx' })
 }
 describe('customer Excel import', () => {
+  it('accepts multiple unnumbered rows alongside existing external codes', () => {
+    const rows = parseCustomerWorkbook(workbook([customerHeaders, ['', '甲'], ['  ', '乙'], ['0001', '丙']]))
+    expect(rows.map(row => row.number)).toEqual(['', '', '0001'])
+    expect(() => parseCustomerWorkbook(workbook([customerHeaders, ['k1', '甲'], ['K1', '乙']]))).toThrow('重复')
+  })
   it('preserves leading zeroes, contacts and banking fields', () => {
     const rows = parseCustomerWorkbook(workbook([customerHeaders, ['001', '客户', '', '', '联系人', '00123', '地址', '银行', '00012', '税号', '备注']]))
     expect(rows[0]).toMatchObject({ number: '001', category: '常规类别', bank_account: '00012', remark: '备注', contacts: [{ name: '联系人', phone: '00123', address: '地址', isMain: true }] })

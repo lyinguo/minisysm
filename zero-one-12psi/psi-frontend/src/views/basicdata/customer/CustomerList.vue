@@ -173,8 +173,12 @@
               <el-input v-model="customerForm.name" placeholder="请输入客户名称" />
             </div>
             <div class="form-item">
-              <label class="required">客户编号</label>
-              <el-input v-model="customerForm.code" placeholder="请输入客户编号" />
+              <label :class="{ required: dialogType === 'edit' }">客户编号</label>
+              <div v-if="dialogType === 'add'" class="automatic-code">
+                <strong>保存后自动生成</strong>
+                <span>KH + 日期 + 6 位流水号</span>
+              </div>
+              <el-input v-else v-model="customerForm.code" placeholder="请输入客户编号" maxlength="32" />
             </div>
           </div>
           <el-alert v-if="originalWarning" type="warning" :closable="false" :title="originalWarning" />
@@ -337,7 +341,8 @@
             <li>本批客户共用下方所选的跟进人。不同跟进人的客户请分批导入。</li>
             <li>您需要下载数据模板后使用Excel录入数据。</li>
             <li>录入数据时，请勿修改首行数据标题以及排序。</li>
-            <li>客户编号和名称必填；编号、电话、银行账号请使用文本格式。每次最多 500 条。</li>
+            <li>客户名称必填。客户编号留空会自动生成，已有编号可保留，不能重复。</li>
+            <li>编号、电话和银行账号请用文本格式。每次最多 500 条。</li>
             <li>导入遇到无效行或已有编号时整批取消，不会覆盖已有客户。</li>
             <li>点击下方上传模板，选择您编辑好的模板文件即可。</li>
           </ol>
@@ -492,7 +497,7 @@ const tablePageData = ref<PageDTO<Customer>>(createPageDTO({ pageSize: 20 }))
 // 表格列配置
 const tabdatacolumns: MyTableColumn[] = [
   { prop: 'name', label: '客户名称', width: 180 },
-  { prop: 'code', label: '客户编号', width: 120 },
+  { prop: 'code', label: '客户编号', width: 184 },
   { prop: 'organization', label: '所属组织（负责部门）', 'min-width': 190 },
   { prop: 'ownerUser', label: '所属用户（跟进人）', 'min-width': 185 },
   { prop: 'category', label: '客户类别', width: 100 },
@@ -995,17 +1000,23 @@ async function handleSave() {
   if (saveLoading.value) return
   const name = customerForm.name?.trim()
   const number = customerForm.code?.trim()
-  if (!name || !number || !validOwner(customerForm)) {
+  const creating = dialogType.value === 'add'
+  if (!name || (!creating && !number) || !validOwner(customerForm)) {
     activeTab.value = 'basic'
-    if (!name || !number) ElMessage.warning(!name ? '请填写客户名称' : '请填写客户编号')
+    if (!name) ElMessage.warning('请填写客户名称')
+    else if (!creating && !number) ElMessage.warning('请填写客户编号')
     return
   }
   try {
     saveLoading.value = true
     const data = { ...customerForm, name, number, contacts: contactList.value }
-    if (dialogType.value === 'add') await CustomerAPI.addCustomer(data)
-    else await CustomerAPI.updateCustomer(currentCustomerId.value, data)
-    ElMessage.success(dialogType.value === 'add' ? '新增成功' : '更新成功')
+    if (creating) {
+      const result = await CustomerAPI.addCustomer(data)
+      ElMessage.success(result.message || '新增成功')
+    } else {
+      await CustomerAPI.updateCustomer(currentCustomerId.value, data)
+      ElMessage.success('更新成功')
+    }
     dialogVisible.value = false
     await loadCustomerList()
   } catch (error) {
@@ -1238,6 +1249,20 @@ function handleExportData() {
   color: #f56c6c;
   margin-right: 4px;
 }
+
+.automatic-code {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 6px 11px;
+  min-height: 32px;
+  border-radius: 7px;
+  background: #f3f6fc;
+  font-size: 12px;
+  color: #596b86;
+}
+.automatic-code strong { color: #3058a6; font-weight: 500; font-size: 14px; }
 
 /* 联系人部分样式 */
 .contact-section {
