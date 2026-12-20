@@ -2,15 +2,11 @@
 <template>
   <el-dialog
     v-model="visible"
-    :title="mode === 'add' ? '新增字典' : '编辑字典'"
+    :title="mode === 'add' ? '新增字典项' : '编辑字典项'"
     width="500px"
     @close="handleCancel"
   >
     <el-form ref="formRef" :model="formData" :rules="rules" label-width="100px">
-      <el-form-item label="字典名称" prop="name">
-        <el-input v-model="formData.name" placeholder="请输入字典名称" />
-      </el-form-item>
-
       <el-form-item label="字典类型" prop="tid">
         <el-select v-model="formData.tid" placeholder="请选择字典类型" filterable>
           <el-option
@@ -22,8 +18,13 @@
         </el-select>
       </el-form-item>
 
+      <el-form-item label="字典名称" prop="name">
+        <el-input v-model="formData.name" placeholder="用户看到的名称，例如采购订单" />
+      </el-form-item>
+
       <el-form-item label="字典值" prop="value">
-        <el-input v-model="formData.value" placeholder="请输入字典值" />
+        <el-input v-model="formData.value" placeholder="系统保存的值，同一类型下不能重复" />
+        <small v-if="mode === 'edit'">修改字典值可能影响历史数据。</small>
       </el-form-item>
 
       <el-form-item label="描述" prop="remark">
@@ -97,12 +98,14 @@ watch(
       // 显示弹窗时重置表单数据
       nextTick(() => {
         Object.assign(formData, {
+          id: undefined,
           name: '',
           tid: '', // 重置为 tid
           value: '',
           remark: '',
           ...props.formData
         })
+        formRef.value?.clearValidate()
       })
     }
   }
@@ -127,15 +130,12 @@ watch(visible, (val) => {
 const handleSave = () => {
   formRef.value?.validate((valid) => {
     if (valid) {
-      // 构建提交数据，确保包含 tid
       const submitData: DictDetailDTO = {
-        id: formData.id,
         name: formData.name || '',
         tid: formData.tid || '',
         value: formData.value || '',
         remark: formData.remark
       }
-      console.log('submitData', submitData)
 
       // 如果是编辑模式，添加 id
       if (props.mode === 'edit' && formData.id) {

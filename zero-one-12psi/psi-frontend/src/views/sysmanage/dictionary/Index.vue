@@ -1,50 +1,67 @@
 <template>
-  <div class="menu area">
-    <el-alert title="字典类型是一组可选项，字典项包含显示名称和系统值。只有接入该字典的页面才会使用它；修改值可能影响历史数据。类型下存在字典项时禁止删除。" type="info" :closable="false" show-icon />
-    <el-tabs tab-position="left" class="demo-tabs" @tab-change="handleTabChange">
-      <!-- 字典管理子组件：传递字典类型列表 -->
-      <el-tab-pane label="字典管理">
-        <Dictionary :dictionary-types="dictionaryTypes" />
+  <section class="dictionary-page area">
+    <el-alert v-if="typesFailed" type="warning" :closable="false" show-icon>
+      字典类型列表加载失败
+      <el-button link type="primary" @click="loadDictionaryTypes">重新加载</el-button>
+    </el-alert>
+    <el-tabs v-model="active" class="dictionary-tabs">
+      <el-tab-pane label="字典项" name="items">
+        <Dictionary ref="items" :dictionary-types="dictionaryTypes" @refresh-types="loadDictionaryTypes" />
       </el-tab-pane>
-      <!-- 字典类型管理子组件 -->
-      <el-tab-pane label="字典类型管理">
-        <DictionaryType @changed="loadDictionaryTypes" />
+      <el-tab-pane label="字典类型" name="types" lazy>
+        <DictionaryType @changed="typeChanged" @view="showItems" />
       </el-tab-pane>
     </el-tabs>
-  </div>
+  </section>
 </template>
 
-<script lang="ts" setup>
-import { ref, onMounted } from 'vue'
+<script setup lang="ts">
+import { onMounted, ref } from 'vue'
 import Dictionary from './dictionary/Index.vue'
 import DictionaryType from './type/Index.vue'
-import { getDictionaryTypeNames } from '@/apis/sysmanage/dictionary/index'
+import { getDictionaryTypeNames } from '@/apis/sysmanage/dictionary'
 import type { DictionaryTypeItem } from '@/apis/sysmanage/dictionary/type'
 
+const active = ref('items')
+const items = ref<InstanceType<typeof Dictionary>>()
 const dictionaryTypes = ref<DictionaryTypeItem[]>([])
+const typesFailed = ref(false)
 
-async function loadDictionaryTypes(): Promise<void> {
-  getDictionaryTypeNames(
-    (data) => {
-      dictionaryTypes.value = Array.isArray(data) ? data : []
-    },
-    (error) => {
-      console.error('获取字典类型名称列表失败:', error)
-    }
-  )
+function loadDictionaryTypes() {
+  return getDictionaryTypeNames(data => {
+    dictionaryTypes.value = data || []
+    typesFailed.value = false
+  }, () => { typesFailed.value = true })
 }
 
-function handleTabChange() {
+function typeChanged(deletedId?: string) {
+  if (deletedId) items.value?.typeDeleted(deletedId)
   loadDictionaryTypes()
 }
 
-onMounted(() => {
-  loadDictionaryTypes()
-})
+function showItems(id: string) {
+  active.value = 'items'
+  items.value?.showType(id)
+}
+
+onMounted(loadDictionaryTypes)
 </script>
 
 <style scoped>
-:deep(.el-tabs__header) {
-  margin: 12px 12px 0 0 !important;
+.dictionary-page { padding-block: 6px 16px; display: flex; flex-direction: column; }
+.dictionary-page > .el-alert { flex: none; margin-top: 8px; }
+.dictionary-tabs { flex: 1; min-height: 420px; display: flex; flex-direction: column; }
+.dictionary-tabs :deep(.el-tabs__header) { margin: 0; }
+.dictionary-tabs :deep(.el-tabs__nav-wrap) { padding-left: 0; }
+.dictionary-tabs :deep(.el-tabs__nav-wrap::after) { height: 1px; background: #e5eaf1; }
+.dictionary-tabs :deep(.el-tabs__item) { height: 46px; font-size: 15px; font-weight: 600; }
+.dictionary-page .dictionary-tabs :deep(.el-tabs__item.is-active) { background: transparent !important; }
+.dictionary-tabs :deep(.el-tabs__content) { flex: 1; min-height: 0; }
+.dictionary-tabs :deep(.el-tab-pane) { height: 100%; }
+@media (max-width: 960px) {
+  .dictionary-tabs { min-height: 500px; }
+}
+@media (max-width: 640px) {
+  .dictionary-tabs { min-height: 600px; }
 }
 </style>
