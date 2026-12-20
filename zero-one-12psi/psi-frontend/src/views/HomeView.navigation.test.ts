@@ -24,7 +24,9 @@ async function workspace() {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   const pinia = createPinia()
   const tabs = useTabStore(pinia)
-  const paths = ['/serial-query', '/inventory-query', '/payment-order', '/purchase-order-report']
+  const paths = ['/serial-query', '/inventory-query', '/payment-order', '/purchase-order-report',
+    '/sales-order-report', '/sales-booking-report', '/sales-booking', '/customer-manage', '/product-manage',
+    '/warehouse-manage', '/supplier-manage', '/batch-query']
   const menus = paths.map(href => ({ id: href, text: href, href, icon: '' }))
   useUserStore(pinia).menus = [{ id: 'root', text: '业务', children: menus, icon: '' }]
   const revisited = vi.fn()
@@ -123,6 +125,39 @@ describe('工作台连续导航', () => {
     expect(router.currentRoute.value.fullPath).toBe('/purchase-order-report?number=NEW')
     await router.push('/payment-order')
     expect(field().element.value).toBe('')
+  })
+
+  it('普通单据列表保留筛选，指定单据的跳转不使用旧列表', async () => {
+    const { router, field, tab, revisited } = await workspace()
+    await router.push('/sales-order-report')
+    await field().setValue('SALE')
+    await router.push('/purchase-order-report')
+    await field().setValue('PURCHASE')
+    await tab('/sales-order-report').trigger('click')
+    await flushPromises()
+    expect(field().element.value).toBe('SALE')
+    expect(revisited).toHaveBeenCalledTimes(1)
+    await router.push('/sales-order-report?sale=12')
+    expect(field().element.value).toBe('')
+    await router.push('/purchase-order-report')
+    expect(field().element.value).toBe('PURCHASE')
+  })
+
+  it('列表缓存轮换不挤掉正在填写的录入页，超出标签上限淘汰最久未用的普通页', async () => {
+    const { router, field, tabs } = await workspace()
+    await router.push('/sales-booking')
+    await field().setValue('DRAFT')
+    for (const path of ['/inventory-query', '/sales-order-report', '/purchase-order-report',
+      '/sales-booking-report', '/customer-manage', '/product-manage', '/warehouse-manage',
+      '/supplier-manage', '/batch-query']) await router.push(path)
+    await router.push('/sales-booking')
+    expect(field().element.value).toBe('DRAFT')
+    await router.push('/serial-query')
+    for (let i = 0; i < 5; i++) tabs.syncRouteTab('/extra-' + i)
+    expect(tabs.tabs).toHaveLength(15)
+    expect(tabs.getTabIndex('/sales-booking')).toBeGreaterThanOrEqual(0)
+    expect(tabs.getTabIndex('/serial-query')).toBeGreaterThanOrEqual(0)
+    expect(tabs.getTabIndex('/inventory-query')).toBe(-1)
   })
 
   it('销售和采购缓存独立，会话切换后清除草稿和标签', () => {

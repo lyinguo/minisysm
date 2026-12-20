@@ -170,7 +170,7 @@ import {
 } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowUp, ArrowDown } from '@element-plus/icons-vue'
-import { usePageRevisit } from '@/composables/usePageRevisit'
+import { useDocumentList } from '@/composables/useDocumentList'
 import SalesBookDetailDialog from './SalesBookDetailDialog.vue'
 
 /** 外部组件 */
@@ -296,8 +296,15 @@ const goodSearchRef = ref<InstanceType<typeof GoodSearchForm> | null>(null)
 
 // 加载表格数据
 let activeFilters: Partial<SaleOrderQuery> = {}
-usePageRevisit(()=>loadTableData())
-const loadTableData = async () => {
+let requestVersion = 0
+useDocumentList(detailVisible, () => loadTableData(), () => {
+  requestVersion++
+  selected.value = []
+  tableRef.value?.clearSelection?.()
+  currentRow.value = null
+})
+const loadTableData = async (): Promise<boolean> => {
+  const request = ++requestVersion
   try {
     loading.value = true
     const params: SaleOrderQuery = {
@@ -307,7 +314,15 @@ const loadTableData = async () => {
     }
 
     const response = await salesBookApi.getSaleOrdersList(params)
+    if (request !== requestVersion) return false
     if (response.code === 10000 && response.data) {
+      const last = Math.max(1, Math.ceil(Number(response.data.total || 0) / pageSize.value))
+      if (currentPage.value > last) {
+        currentPage.value = last
+        return await loadTableData()
+      }
+      selected.value = []
+      tableRef.value?.clearSelection?.()
       tableData.value = (response.data.rows || []).map(row=>({...row, customerName: row.customerName || row.customer}))
       totalCount.value = response.data.total || 0
 
@@ -320,14 +335,18 @@ const loadTableData = async () => {
           ;(item as any).stateText = stateMap[item.state] || '未知'
         }
       })
-    } else {
-      ElMessage.error(response.message || '获取数据失败')
+      return true
     }
+    throw new Error(response.message || '获取数据失败')
   } catch (error) {
-    console.error('加载数据失败:', error)
-    ElMessage.error('加载数据失败')
+    if (request !== requestVersion) return false
+    tableData.value = []
+    totalCount.value = 0
+    selected.value = []
+    ElMessage.error(error instanceof Error ? error.message : '加载数据失败')
+    return false
   } finally {
-    loading.value = false
+    if (request === requestVersion) loading.value = false
   }
 }
 
@@ -354,8 +373,8 @@ const onRefresh = () => {
   if (refreshing.value) return
   refreshing.value = true
   loadTableData()
-    .then(() => {
-      ElMessage.success('已刷新')
+    .then((loaded) => {
+      if (loaded) ElMessage.success('已刷新')
     })
     .catch(() => {
       // 错误处理

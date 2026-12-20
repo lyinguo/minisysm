@@ -11,6 +11,7 @@
           :page-size="pageSize"
           class="mr-8"
           @search="handlePurchaseSearch"
+          @loading-change="listBusy = $event"
           ref="purchaseSearchRef"
         />
       </div>
@@ -62,6 +63,7 @@
       <div ref="tableWrapper" class="table-wrapper">
         <el-table
           ref="tableRef"
+          v-loading="listBusy"
           :data="pagedData"
           border
           style="width: 100%"
@@ -168,7 +170,7 @@ import {
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowUp, ArrowDown } from '@element-plus/icons-vue'
 import { routeLocationKey } from 'vue-router'
-import { usePageRevisit } from '@/composables/usePageRevisit'
+import { useDocumentList } from '@/composables/useDocumentList'
 import OrderSubmission from './OrderSubmission.vue'
 import PurchaseBookDetailDialog from './PurchaseBookDetailDialog.vue'
 import type { PurchaseOrderListQuery, PurchaseOrderListItem } from '@/apis/purchase/PurchaseBooking/order'
@@ -184,6 +186,7 @@ const currentRow = ref<Partial<RowData> | null>(null)
 const route = inject(routeLocationKey, undefined)
 let detailRequest = 0
 const loadingDetail = ref(false)
+const listBusy = ref(false)
 
 const openDetail = async (row: Partial<RowData>) => {
   if (!row.id) {
@@ -568,7 +571,13 @@ const handleSizeChange = (size: number) => {
   // 分页变化会自动触发 PurchaseSearchForm 的搜索
 }
 
-usePageRevisit(() => purchaseSearchRef.value?.search?.())
+useDocumentList(detailVisible, () => purchaseSearchRef.value?.search?.(), () => {
+  detailRequest++
+  loadingDetail.value = false
+  currentRow.value = null
+  selected.value = []
+  tableRef.value?.clearSelection?.()
+}, 'order')
 
 onMounted(async () => {
   // 初始化加载数据（通过搜索组件触发）

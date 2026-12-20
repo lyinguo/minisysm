@@ -505,7 +505,7 @@
   
   <script setup lang="ts">
   import { ref, reactive, computed, onMounted, onBeforeUnmount, watch, nextTick, inject, type Ref } from 'vue'
-  import { usePageRevisit } from '@/composables/usePageRevisit'
+  import { useDocumentList } from '@/composables/useDocumentList'
   import { routeLocationKey } from 'vue-router'
   import { ElMessage, ElMessageBox } from 'element-plus'
   import { ArrowUp, ArrowDown } from '@element-plus/icons-vue'
@@ -572,7 +572,7 @@
   const serverTotal = ref(0)
   const queryError = ref('')
   const route = inject(routeLocationKey, undefined)
-  const routeNumber = computed(() => typeof route?.query.number === 'string' ? route.query.number : '')
+  const routeNumber = computed(() => route?.path === '/purchase-order-report' && typeof route.query.number === 'string' ? route.query.number : '')
   const appliedQuery = ref<Record<string, any>>(routeNumber.value ? { number: routeNumber.value } : {})
   let querySequence = 0
   async function loadPurchaseList() {
@@ -603,7 +603,8 @@
       originalAllData.value = JSON.parse(JSON.stringify(tableData.value))
     } catch (error) {
       if (sequence !== querySequence) return
-      tableData.value = []; serverTotal.value = 0
+      tableData.value = []; originalAllData.value = []; serverTotal.value = 0
+      selected.value = []
       queryError.value = extractErrorMessage(error)
     } finally { if (sequence === querySequence) refreshing.value = false }
   }
@@ -706,7 +707,9 @@
     else void loadPurchaseList()
   }
   const onRefresh = () => { if (!refreshing.value) void loadPurchaseList() }
-  watch(routeNumber, number => { onGoodSearch({ number }) })
+  watch(routeNumber, number => {
+    if (route?.path === '/purchase-order-report') onGoodSearch({ number })
+  })
   watch(currentPage, () => { void loadPurchaseList() })
   watch(pageSize, () => { if (currentPage.value !== 1) currentPage.value = 1; else void loadPurchaseList() })
 
@@ -746,7 +749,12 @@
       detailVisible.value = true
     }
   }, { immediate: true })
-  usePageRevisit(() => loadPurchaseList())
+  useDocumentList(detailVisible, loadPurchaseList, () => {
+    querySequence++
+    selected.value = []
+    tableRef.value?.clearSelection?.()
+    currentRow.value = null
+  }, 'receipt')
   const handleDetailSave = () => {
     detailVisible.value = false
     void loadPurchaseList()

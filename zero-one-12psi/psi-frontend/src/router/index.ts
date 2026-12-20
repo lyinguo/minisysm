@@ -53,7 +53,7 @@ function isWhiteRoute(name: string | symbol | null | undefined) {
 
 router.beforeEach(async (to, from, next) => {
   const routerIconsStore = useRouterIcons()
-  routerIconsStore.extractIconsFromRoutes(router.getRoutes())
+  if (!routerIconsStore.isInitialized) routerIconsStore.extractIconsFromRoutes(router.getRoutes())
 
   if (isWhiteRoute(to.name)) {
     const store = useUserStore()

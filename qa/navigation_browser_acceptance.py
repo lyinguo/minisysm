@@ -174,6 +174,30 @@ def exercise(page, on_first_visit=None):
     menu.get_by_text('销售管理', exact=True).click()
     menu.get_by_text('销售订单', exact=True).click()
     check('/sales-booking')
+    report = menu.locator('.el-menu-item').filter(has_text='销售订单').first.locator('.report-btn')
+    with page.expect_response('**/saleOrdersList*') as initial:
+        report.click()
+    check('/sales-booking-report')
+    assert initial.value.json()['code'] == 10000
+    field = content.locator('.quick-field input[placeholder="请输入单据编号"]').first
+    field.fill('QA-NAV-CACHE')
+    with page.expect_response(lambda response: 'saleOrdersList' in response.url and
+                              'QA-NAV-CACHE' in (response.request.post_data or '')) as filtered:
+        field.press('Enter')
+    assert filtered.value.request.post_data_json['number'] == 'QA-NAV-CACHE'
+    tabs.locator('[id="tab-/sales-booking"]').click()
+    check('/sales-booking')
+    sale_tab = tabs.locator('[id="tab-/sales-booking-report"]')
+    with page.expect_response('**/saleOrdersList*') as refreshed:
+        sale_tab.click()
+    check('/sales-booking-report')
+    assert refreshed.value.request.post_data_json['number'] == field.input_value() == 'QA-NAV-CACHE'
+    assert refreshed.value.json()['code'] == 10000
+    sale_tab.locator('.is-icon-close').click()
+    check('/sales-booking')
+    report.click()
+    check('/sales-booking-report')
+    assert not field.input_value()
     tabs.locator('[id="tab-/purchase-booking"]').click()
     check('/purchase-booking')
     assert remark.input_value() == 'QA-NAVIGATION'

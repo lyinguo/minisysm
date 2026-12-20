@@ -22,7 +22,7 @@ describe('purchase document queries', () => {
     vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} })
   })
   it('queries the just-saved number and follows route changes in an existing list', async () => {
-    const route = reactive({ query: { number: 'NEW-SAVED' } })
+    const route = reactive({ path: '/purchase-order-report', query: { number: 'NEW-SAVED' } })
     const wrapper = render(route)
     try {
       await flushPromises()
@@ -31,6 +31,11 @@ describe('purchase document queries', () => {
       route.query.number = 'NEXT-SAVED'
       await flushPromises()
       expect(api.getList).toHaveBeenLastCalledWith(expect.objectContaining({ number: 'NEXT-SAVED' }))
+      api.getList.mockClear()
+      route.path = '/sales-order-report'
+      route.query.number = 'SALE'
+      await flushPromises()
+      expect(api.getList).not.toHaveBeenCalled()
     } finally { wrapper.unmount() }
   })
   it('uses server totals and displays page two without slicing it again', async () => {

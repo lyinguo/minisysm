@@ -10,7 +10,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, watch } from 'vue'
+import { ref, reactive, watch, onDeactivated, onBeforeUnmount } from 'vue'
 import { ElMessage } from 'element-plus'
 import GoodSearchForm from './GoodSearchForm.vue'
 import type { SearchFormData, GoodSearchConfig } from './type'
@@ -196,9 +196,18 @@ function submitFilters(formData: SearchFormData) {
 }
 
 let requestVersion = 0
+let pendingPage = ''
+function cancelRead() {
+  requestVersion++
+  loading.value = false
+  pendingPage = ''
+}
+onDeactivated(cancelRead)
+onBeforeUnmount(cancelRead)
 const handleSearch = async (formData?: SearchFormData, pageIndex = props.pageIndex) => {
   const version = ++requestVersion
   try {
+    pendingPage = pageIndex + '/' + props.pageSize
     loading.value = true
     emit('loading-change', true)
 
@@ -268,8 +277,8 @@ const handleSearch = async (formData?: SearchFormData, pageIndex = props.pageInd
 watch(
   () => [props.pageIndex, props.pageSize],
   () => {
-    // 如果已经初始化过且不在加载中，分页变化时自动触发搜索
-    if (hasInitialized.value && !loading.value) {
+    // 快速翻页时后发的请求优先。同一次筛选触发的页码归一不再重复查询。
+    if (hasInitialized.value && (!loading.value || pendingPage !== props.pageIndex + '/' + props.pageSize)) {
       handleSearch(searchModel)
     }
   }

@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { Search } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
 import { navigationEntries } from '@/utils/workspaceNavigation'
+const emit = defineEmits<{ navigate: [path: string] }>()
 const router = useRouter()
 const store = useUserStore()
 const selected = ref<string>()
@@ -12,7 +13,7 @@ const entries = computed(() => navigationEntries(store.menus || [], path => {
   return match.matched.length > 0 && match.name !== 'NotFound'
 }))
 function navigate(path: string) {
-  if (entries.value.some(entry => entry.path === path)) void router.push(path)
+  if (entries.value.some(entry => entry.path === path)) emit('navigate', path)
   selected.value = undefined
 }
 </script>

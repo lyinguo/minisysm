@@ -486,9 +486,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onBeforeUnmount, watch, inject } from 'vue'
+import { ref, reactive, computed, onMounted, watch, inject } from 'vue'
 import { routeLocationKey } from 'vue-router'
-import { usePageRevisit } from '@/composables/usePageRevisit'
+import { useDocumentList } from '@/composables/useDocumentList'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowUp, ArrowDown } from '@element-plus/icons-vue'
 import SalesOrderDetailDialog from './SalesOrderDetailDialog.vue'
@@ -619,6 +619,7 @@ async function loadSaleList() {
   } catch (error) {
     if (sequence !== querySequence) return false
     tableData.value = []
+    originalAllData.value = []
     serverTotal.value = 0
     selected.value = []
     queryError.value = extractErrorMessage(error)
@@ -691,7 +692,7 @@ type SearchFormData = {
 }
 const searchModel = reactive<SearchFormData>({})
 const route = inject(routeLocationKey, undefined)
-const routeNumber = computed(() => typeof route?.query.number === 'string' ? route.query.number : '')
+const routeNumber = computed(() => route?.path === '/sales-order-report' && typeof route.query.number === 'string' ? route.query.number : '')
 const appliedSearch = ref<SearchFormData>(routeNumber.value ? { number: routeNumber.value } : {})
 
 const originalAllData = ref<RowData[]>([])
@@ -739,7 +740,9 @@ const onGoodSearch = (payload: SearchFormData) => {
   if (currentPage.value !== 1) currentPage.value = 1
   else void loadSaleList()
 }
-watch(routeNumber, number => { onGoodSearch({ number }) })
+watch(routeNumber, number => {
+  if (route?.path === '/sales-order-report') onGoodSearch({ number })
+})
 
 /* 刷新 */
 const refreshing = ref(false)
@@ -808,7 +811,12 @@ watch(()=>route?.path==='/sales-order-report' ? route.query.sale : undefined, (s
     detailVisible.value=true
   }
 },{immediate:true})
-usePageRevisit(()=>loadSaleList())
+useDocumentList(detailVisible, loadSaleList, () => {
+  querySequence++
+  selected.value = []
+  tableRef.value?.clearSelection?.()
+  currentRow.value = null
+}, 'sale')
 const handleDetailSave = async () => {
   detailVisible.value = false
   await loadSaleList()
@@ -905,7 +913,6 @@ const onBatchDelete = async () => {
 
 const tableRef = ref()
 onMounted(() => { void loadSaleList() })
-onBeforeUnmount(() => { querySequence++ })
 
 /* 工具函数：数字加千分位 */
 const formatNumber = (n: number | undefined | null) => {

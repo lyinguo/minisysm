@@ -23,7 +23,7 @@
     </div>
     <!-- 导航栏 -->
     <div class="header-nav">
-      <NavigationSearch />
+      <NavigationSearch @navigate="navigate" />
       <el-tooltip content="重新加载当前页面" effect="light" placement="bottom">
         <el-button link class="nav-btn" aria-label="刷新当前页面" @click="handleReload">
           <el-icon size="18">
@@ -394,9 +394,10 @@ async function handleClose(type: number) {
 }
 /** Reload only the current business page; session refresh belongs to the HTTP layer. */
 async function handleReload() {
+  const address = route.fullPath
   try {
     await ElMessageBox.confirm('重新加载后，当前页面尚未保存的内容将丢失。是否继续？', '刷新当前页面', { confirmButtonText: '重新加载', cancelButtonText: '保留当前页面', type: 'warning' })
-    tabstore.bumpViewKey()
+    if (route.fullPath === address) tabstore.bumpViewKey()
   } catch { /* Cancellation keeps the current page intact. */ }
 }
 

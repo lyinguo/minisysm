@@ -820,8 +820,13 @@ async function handleGeneratePurchaseOrder() {
 const receiveVisible = ref(false)
 async function openReceivingDraft(number: string, receipt?: string) {
   receiveVisible.value = false
-  innerVisible.value = false
-  await router.push({ path: '/purchase-order-report', query: { number, receipt } })
+  // 关闭原单会清除定位参数。等目标路由生效，避免与进入采购单的跳转竞争。
+  try {
+    const failure = await router.push({ path: '/purchase-order-report', query: { number, receipt } })
+    if (!failure) innerVisible.value = false
+  } catch {
+    ElMessage.error('未能打开采购单，请从收货及入库进度重新查看，或按单号查询 ' + number)
+  }
 }
 async function handleReceived(document: {id:string;number:string}) {
   ElMessage.success('采购草稿已生成，尚未入库或付款')
