@@ -49,7 +49,17 @@
 
     <!-- 右侧登录表单区域 -->
     <div class="login-form-wrapper">
-      <div class="login-form-container">
+      <el-result
+        v-if="workspaceFailed"
+        icon="error"
+        title="工作台加载失败"
+        sub-title="登录已成功。请检查网络或等待服务恢复后重试。"
+      >
+        <template #extra>
+          <el-button type="primary" @click="reloadWorkspace">重新加载工作台</el-button>
+        </template>
+      </el-result>
+      <div v-else class="login-form-container">
         <div class="form-header">
           <h2 class="form-title">欢迎登录</h2>
           <p class="form-subtitle">请输入您的账号和密码</p>
@@ -151,12 +161,31 @@ const enableVerify = ref(!import.meta.env.DEV)
 
 // 加载状态
 const loading = ref(false)
+const workspaceFailed = ref(false)
 
 // 记住密码
 const rememberMe = ref(false)
 
 // 获取router对象
 const $router = useRouter()
+
+async function openWorkspace() {
+  try {
+    const failure = await $router.push('/dashboard')
+    if (!failure && $router.currentRoute.value.name === 'Dashboard') {
+      ElMessage.success('登录成功，欢迎回来！')
+    }
+  } catch {
+    workspaceFailed.value = true
+  } finally {
+    loading.value = false
+  }
+}
+
+function reloadWorkspace() {
+  // 浏览器可能缓存了模块加载失败的结果。重新加载后路由守卫会复用现有登录状态。
+  window.location.reload()
+}
 
 // 表单引用
 const loginFormRef = ref<FormInstance>()
@@ -221,13 +250,7 @@ function doLogin(code: string) {
         localStorage.removeItem('rememberedUsername')
       }
       resetWorkspace()
-      // 登录成功提示
-      ElMessage.success('登录成功，欢迎回来！')
-      // 延迟跳转，让用户看到成功提示
-      setTimeout(() => {
-        loading.value = false
-        $router.push('/dashboard')
-      }, 500)
+      void openWorkspace()
     },
     (error) => {
       loading.value = false
@@ -253,7 +276,7 @@ function doLogin(code: string) {
 
 // 定义登录提交函数
 async function submitForm() {
-  if (!loginFormRef.value) return
+  if (loading.value || workspaceFailed.value || !loginFormRef.value) return
 
   // 验证表单
   await loginFormRef.value.validate((valid) => {

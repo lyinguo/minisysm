@@ -10,6 +10,18 @@ ROOT = 'http://localhost:3000'
 BUILD = os.environ.get('PSI_TEST_BUILD') == '1'
 SITE = Path(__file__).resolve().parent / 'runtime' / 'navigation-site'
 ALIASES = {'/room/serial': '/serial-query', '/room/batch': '/batch-query', '/room/stock': '/inventory-query'}
+WORKSPACE = '/src/components/workspace/WorkspacePages.vue'
+
+
+def verify_workspace_modules(page):
+    """Check the actual Vite transforms, including the entry that imports WorkspacePages."""
+    home = '/src/views/HomeView.vue'
+    for path in (home, WORKSPACE, '/src/components/workspace/NavigationSearch.vue',
+                 '/src/components/workspace/PageGuide.vue'):
+        response = page.request.get(ROOT + path, headers={'Cache-Control': 'no-cache'})
+        assert response.ok and 'javascript' in response.headers.get('content-type', ''), (path, response.status)
+        if path == home:
+            assert WORKSPACE in response.text(), 'HomeView did not resolve WorkspacePages'
 
 
 def recovery(page):
@@ -23,18 +35,44 @@ def recovery(page):
     page.locator('.login-form button.login-button').wait_for()
 
 
+def sign_in(page):
+    page.get_by_placeholder('请输入账号').fill(os.environ['PSI_USERNAME'])
+    page.get_by_placeholder('请输入密码').fill(os.environ['PSI_PASSWORD'])
+    with page.expect_response('**/api/login/get-menus*') as result:
+        page.locator('.login-button').click()
+    return result.value.json()['data']
+
+
+def workspace_recovery(page):
+    """Fail just this page's workspace import after authentication, then restore it."""
+    errors, logins = [], []
+    page.on('pageerror', lambda error: errors.append(error.name))
+    page.on('request', lambda req: logins.append(req.method)
+            if urlsplit(req.url).path == '/api/login/auth-login' else None)
+    module = '**' + WORKSPACE + '*'
+    page.route(module, lambda route: route.abort())
+    with page.expect_event('requestfailed', predicate=lambda req: urlsplit(req.url).path == WORKSPACE):
+        sign_in(page)
+    page.get_by_text('工作台加载失败', exact=True).wait_for()
+    assert not page.locator('.login-button').count()
+    page.unroute(module)
+    page.get_by_role('button', name='重新加载工作台').click()
+    page.wait_for_url(ROOT + '/dashboard')
+    page.locator('.routerPage .dashboard-section-heading').first.wait_for()
+    assert not page.locator('vite-error-overlay').count()
+    assert logins == ['POST'], logins
+    assert not errors, errors
+    print('PASS workspace import recovery with a single login', flush=True)
+
+
 def exercise(page):
     page.set_default_timeout(15000)
     errors, reloads = [], []
     page.on('pageerror', lambda error: errors.append((urlsplit(page.url).path, error.name)))
     page.goto(ROOT + '/login', wait_until='domcontentloaded')
-    page.get_by_placeholder('请输入账号').fill(os.environ['PSI_USERNAME'])
-    page.get_by_placeholder('请输入密码').fill(os.environ['PSI_PASSWORD'])
     page.on('request', lambda req: reloads.append(urlsplit(req.url).path)
             if req.resource_type == 'document' else None)
-    with page.expect_response('**/api/login/get-menus*') as result:
-        page.locator('.login-button').click()
-    tree = result.value.json()['data']
+    tree = sign_in(page)
     page.locator('.dashboard-section-heading').first.wait_for()
     if BUILD:
         # Use the dev login session with a production build compiled against /api.
@@ -70,10 +108,18 @@ def exercise(page):
         tabs.locator(f'[id="tab-{path}"].is-active').wait_for(state='attached')
         content.locator(':scope > *').first.wait_for(state='attached')
         assert content.count() == 1 and content.inner_text().strip(), path
+        assert not page.locator('vite-error-overlay').count(), path
         assert not page.locator('.routerPage .el-result--error').count(), path
         assert not reloads, ('unexpected full reload', reloads)
         assert not errors, errors
         visited.add(path)
+
+    def open_group(parent, name):
+        group = parent.locator('.el-sub-menu').filter(
+            has=page.locator(':scope > .el-sub-menu__title').get_by_text(name, exact=True))
+        if 'is-opened' not in group.get_attribute('class'):
+            group.locator(':scope > .el-sub-menu__title').click()
+        return group
 
     def walk(items, parent):
         for item in items:
@@ -81,11 +127,7 @@ def exercise(page):
             if name == '首页':
                 continue
             if item.get('children'):
-                group = parent.locator('.el-sub-menu').filter(
-                    has=page.locator(':scope > .el-sub-menu__title').get_by_text(name, exact=True))
-                if 'is-opened' not in group.get_attribute('class'):
-                    group.locator(':scope > .el-sub-menu__title').click()
-                walk(item['children'], group)
+                walk(item['children'], open_group(parent, name))
                 continue
             href = item.get('href') or item.get('resource')
             path = ALIASES.get(href, href)
@@ -137,7 +179,7 @@ def exercise(page):
     walk(tree, menu)
     menu.get_by_text('工作台', exact=True).click()
     check('/dashboard')
-    menu.locator(':scope > .el-sub-menu > .el-sub-menu__title').get_by_text('仓库管理', exact=True).click()
+    open_group(menu, '仓库管理')
     serial_url = '**/api/j2-store/serial/**'
     pending = []
     page.route(serial_url, lambda request: pending.append(request))
@@ -156,8 +198,13 @@ def exercise(page):
     tabs.locator('[id="tab-/serial-query"]').click()
     check('/serial-query')
     assert field.input_value() == 'QA-NAVIGATION'
-    tabs.locator('[id="tab-/serial-query"] .is-icon-close').click()
-    tabs.locator('[id="tab-/serial-query"]').wait_for(state='detached')
+    serial_tab = tabs.locator('[id="tab-/serial-query"]')
+    previous = serial_tab.locator('xpath=preceding-sibling::*[@role="tab"][1]').get_attribute('id')
+    serial_tab.locator('.is-icon-close').click()
+    serial_tab.wait_for(state='detached')
+    # Closing the active tab selects its left neighbour, which can open another menu group.
+    check(previous.removeprefix('tab-'))
+    open_group(menu, '仓库管理')
     menu.get_by_text('序列查询', exact=True).click()
     check('/serial-query')
     assert not field.input_value()
@@ -169,8 +216,11 @@ if __name__ == '__main__':
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
         try:
-            page = browser.new_page(viewport={'width': 1440, 'height': 900})
-            recovery(page)
-            exercise(page)
+            with browser.new_context() as context:
+                page = context.new_page()
+                verify_workspace_modules(page)
+                recovery(page)
+                workspace_recovery(page)
+            exercise(browser.new_page(viewport={'width': 1440, 'height': 900}))
         finally:
             browser.close()
