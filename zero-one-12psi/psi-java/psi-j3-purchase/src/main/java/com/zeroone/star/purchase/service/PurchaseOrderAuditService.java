@@ -17,6 +17,55 @@ public class PurchaseOrderAuditService {
     private final PurchaseDraftAmounts amounts;
     private final PurchaseOrderAttachmentStore attachments;
     public PurchaseOrderAuditService(JdbcTemplate db,PurchaseDocumentAccess access,PurchaseSupplyService supply,PurchaseDraftAmounts amounts,PurchaseOrderAttachmentStore attachments) {this.db=db;this.access=access;this.supply=supply;this.amounts=amounts;this.attachments=attachments;}
+    // Keep approval (bor.examine) and the review queue separate. Only outstanding submissions live here.
+    @javax.annotation.PostConstruct
+    public void initSubmissions(){
+        db.execute("CREATE TABLE IF NOT EXISTS psi_purchase_submission (order_id VARCHAR(32) PRIMARY KEY,"
+            +"submitted_by VARCHAR(32) NOT NULL,submitted_at DATETIME NOT NULL,"
+            +"CONSTRAINT psi_pending_order FOREIGN KEY(order_id) REFERENCES bor(id)) "
+            +"ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci");
+    }
+    private boolean pending(String id,boolean locked){
+        return !db.queryForList("SELECT order_id FROM psi_purchase_submission WHERE order_id=?"
+            +(locked?" FOR UPDATE":""),id).isEmpty();
+    }
+
+    @Transactional(rollbackFor=Exception.class)
+    public Map<String,Object> submission(String id,String expected,boolean submit){
+        if(id==null || id.trim().isEmpty() || expected==null || !expected.matches("[0-9a-f]{64}"))
+            throw new IllegalArgumentException("请刷新并核对采购订单");
+        UserDTO actor=access.authorize("/purchase-order/add");
+        lock();
+        List<Map<String,Object>> found=db.queryForList("SELECT b.*,CAST(b.examine AS SIGNED) AS approval,"
+            +"CAST(b.state AS SIGNED) AS execution FROM bor b WHERE b.id=? FOR UPDATE",id);
+        if(found.size()!=1)throw new IllegalArgumentException("订单不存在，请刷新列表");
+        Map<String,Object> head=found.get(0);
+        access.requireFrame(actor,text(head.get("frame")));
+        if(!actor.getId().equals(head.get("user")))access.authorize("/purchase-order/update");
+        if(!expected.equals(version(id,true)))throw new IllegalStateException("订单已变化，请刷新采购订单列表后重新核对");
+        if(head.get("approval")==null || head.get("execution")==null
+                || integer(head.get("approval"))!=0 || integer(head.get("execution"))!=0)
+            throw new IllegalArgumentException("只能提交或撤回未审核且未执行的采购订单");
+        if(pending(id,true)==submit)throw new IllegalArgumentException(submit?"订单已提交审批":"订单未提交或已撤回");
+        if(submit){
+            if(count("SELECT COUNT(*) FROM period WHERE date>=DATE(?)",head.get("time"))>0)
+                throw new IllegalArgumentException("订单日期已结账，不能提交审批");
+            if(!db.queryForList("SELECT id FROM buy WHERE source=? OR source=? FOR UPDATE",id,head.get("number")).isEmpty()
+                || !db.queryForList("SELECT i.id FROM buy_info i JOIN bor_info o ON o.id=i.source WHERE o.pid=? FOR UPDATE",id).isEmpty())
+                throw new IllegalArgumentException("已关联采购单，不能提交审批");
+            validate(head,db.queryForList("SELECT * FROM bor_info WHERE pid=? ORDER BY id FOR UPDATE",id));
+            db.update("INSERT INTO psi_purchase_submission(order_id,submitted_by,submitted_at) VALUES(?,?,NOW())",id,actor.getId());
+        }else{
+            db.update("DELETE FROM psi_purchase_submission WHERE order_id=?",id);
+        }
+        String info=(submit?"提交采购订单审批 ":"撤回采购订单审批 ")+head.get("number");
+        db.update("INSERT INTO record(id,type,source,time,`user`,info) VALUES(?,'bor',?,NOW(),?,?)",uid(),id,actor.getId(),info);
+        db.update("INSERT INTO log(id,time,`user`,info) VALUES(?,NOW(),?,?)",uid(),actor.getId(),info);
+        Map<String,Object> result=new LinkedHashMap<>();
+        result.put("submitted",submit);
+        result.put("version",version(id,true));
+        return result;
+    }
     private static String text(Object value){return value==null?"":value.toString();}
     private static int integer(Object value){return value instanceof Boolean?((Boolean)value?1:0):value==null?0:((Number)value).intValue();}
     private static BigDecimal decimal(Object value){return value==null?BigDecimal.ZERO:new BigDecimal(value.toString());}
@@ -75,6 +124,7 @@ public class PurchaseOrderAuditService {
         List<Map<String,Object>> found=db.queryForList("SELECT b.*,CAST(b.examine AS SIGNED) AS source_approval,CAST(b.state AS SIGNED) AS source_state,s.name AS supplierName,p.name AS peopleName,u.name AS userName,f.name AS frameName FROM bor b LEFT JOIN supplier s ON s.id=b.supplier LEFT JOIN people p ON p.id=b.people LEFT JOIN `user` u ON u.id=b.`user` LEFT JOIN frame f ON f.id=b.frame WHERE b.id=?",id);
         if(found.size()!=1)throw new IllegalArgumentException("采购订单不存在");
         Map<String,Object> head=found.get(0);head.put("state",integer(head.remove("source_state")));access.requireFrame(actor,text(head.get("frame")));
+        head.put("submitted",pending(id,false));
         head.put("time",text(head.get("time")));head.put("arrival",text(head.get("arrival")));head.put("examine",integer(head.remove("source_approval")));
         Map<String,Object> result=new LinkedHashMap<>();result.put("version",version(id,false));result.put("header",head);result.put("attachments",attachments.items(id));result.put("items",db.queryForList("SELECT i.*,g.name,g.number,g.spec,w.name AS warehouseName FROM bor_info i LEFT JOIN goods g ON g.id=i.goods LEFT JOIN warehouse w ON w.id=i.warehouse WHERE i.pid=? ORDER BY i.id",id));return result;
     }
@@ -83,7 +133,7 @@ public class PurchaseOrderAuditService {
         UserDTO actor=access.authorize("/purchase-order/audit");
         List<Map<String,Object>> found=db.queryForList("SELECT id,frame,CAST(examine AS SIGNED) AS examine,CAST(state AS SIGNED) AS state FROM bor WHERE id=?",id);
         if(found.size()!=1)throw new IllegalArgumentException("采购订单不存在");
-        Map<String,Object> head=found.get(0);access.requireFrame(actor,text(head.get("frame")));head.put("examine",integer(head.get("examine")));head.put("version",version(id,false));return head;
+        Map<String,Object> head=found.get(0);access.requireFrame(actor,text(head.get("frame")));head.put("examine",integer(head.get("examine")));head.put("submitted",pending(id,false));head.put("version",version(id,false));return head;
     }
     private void validate(Map<String,Object> head,List<Map<String,Object>> lines){
         if(lines.isEmpty())throw new IllegalArgumentException("采购订单没有商品明细");
@@ -117,6 +167,7 @@ public class PurchaseOrderAuditService {
         if(found.size()!=1)throw new IllegalArgumentException("采购订单不存在");
         Map<String,Object> head=found.get(0);access.requireFrame(actor,text(head.get("frame")));
         if(expected==null || !expected.matches("[0-9a-f]{64}") || !expected.equals(version(id,true)))throw new IllegalStateException("采购订单已变化，请关闭详情重新打开，核对后再操作附件");
+        if(pending(id,true))throw new IllegalArgumentException("订单待审核，请先撤回提交再操作附件");
         if(head.get("approval")==null || head.get("execution")==null || integer(head.get("approval"))!=0 || integer(head.get("execution"))!=0 || !db.queryForList("SELECT id FROM buy WHERE source=? OR source=? FOR UPDATE",id,head.get("number")).isEmpty() || !db.queryForList("SELECT i.id FROM buy_info i JOIN bor_info o ON o.id=i.source WHERE o.pid=? FOR UPDATE",id).isEmpty())throw new IllegalArgumentException("已审核、接收、关闭或有关联采购单的订单不能修改附件");
         if(count("SELECT COUNT(*) FROM period WHERE date>=DATE(?)",head.get("time"))>0)throw new IllegalArgumentException("订单日期已结账，不能修改附件");
         return actor;
@@ -128,6 +179,7 @@ public class PurchaseOrderAuditService {
         if(found.size()!=1)throw new IllegalArgumentException("采购订单不存在");
         Map<String,Object> head=found.get(0);access.requireFrame(actor,text(head.get("frame")));
         if(request.getVersion()==null || !request.getVersion().matches("[0-9a-f]{64}") || !request.getVersion().equals(version(request.getId(),true)))throw new IllegalStateException("采购订单已变化，请关闭详情重新打开，核对后再保存");
+        if(pending(request.getId(),true))throw new IllegalArgumentException("订单待审核，请先撤回提交再修改");
         if(integer(head.get("examine"))!=0 || integer(head.get("state"))!=0 || !db.queryForList("SELECT id FROM buy WHERE source=? OR source=? FOR UPDATE",request.getId(),head.get("number")).isEmpty())throw new IllegalArgumentException("已审核、接收、关闭或有关联采购单的订单不能修改");
         if(count("SELECT COUNT(*) FROM period WHERE date>=DATE(?)",head.get("time"))>0)throw new IllegalArgumentException("订单日期已结账，不能修改");
         if(request.getTime()==null || request.getArrival()==null || request.getArrival().isBefore(request.getTime()) || count("SELECT COUNT(*) FROM period WHERE date>=?",request.getTime())>0)throw new IllegalArgumentException("单据日期或到货日期无效，或已结账");
@@ -175,6 +227,7 @@ public class PurchaseOrderAuditService {
                 if(!db.queryForList("SELECT id FROM buy WHERE source=? OR source=? FOR UPDATE",id,head.get("number")).isEmpty() || !db.queryForList("SELECT i.id FROM buy_info i JOIN bor_info o ON o.id=i.source WHERE o.pid=? FOR UPDATE",id).isEmpty() || lines.stream().anyMatch(row->decimal(row.get("handle")).signum()!=0))throw new IllegalArgumentException("订单已生成采购单或存在接收记录，不能反审核");
             }
             db.update("UPDATE bor SET examine=? WHERE id=?",request.getType(),id);
+            db.update("DELETE FROM psi_purchase_submission WHERE order_id=?",id);
             String action=request.getType()==1?"审核采购订单 ":"反审核采购订单 ";
             db.update("INSERT INTO record(id,type,source,time,`user`,info) VALUES(?,'bor',?,NOW(),?,?)",uid(),id,actor.getId(),action+text(head.get("number")));
             db.update("INSERT INTO log(id,time,`user`,info) VALUES(?,NOW(),?,?)",uid(),actor.getId(),action+text(head.get("number")));

@@ -69,7 +69,11 @@ const searchConfig: GoodSearchConfig = {
   showUser: true, // 制单人
   showBillDate: true, // 单据日期范围
   showArrivalDate: true, // 到货日期范围
-  showExamine: true, // 审核状态
+  showExamine: false,
+  customFields: [{
+    key: 'examine', type: 'select', label: '请选择审核状态', clearable: true,
+    options: [{ label: '未审核', value: 1 }, { label: '待审核', value: '待审核' }, { label: '已审核', value: 2 }]
+  }],
   showState: true, // 入库状态
   showRemark: true // 备注信息
 }

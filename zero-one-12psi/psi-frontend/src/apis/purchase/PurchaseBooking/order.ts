@@ -362,6 +362,12 @@ export class PurchaseOrderAPI {
     return this.http.post<{id:string;number:string;source:string;lineCount:number;total:number;actual:number}>(`${currBaseUrl}/receive`,data,{upType:DataUpType.json})
   }
 
+  static submission(id: string, version: string, submit: boolean) {
+    return this.http.post<{submitted:boolean; version:string}>(`${currBaseUrl}/submission`, {id, version, submit}, {upType:DataUpType.json})
+  }
+  static supplyOptions(goods: string) {
+    return this.http.get<Array<{id:string;name:string;number:string;enabled?:number|null}>>(`${currBaseUrl}/supply/options?goods=${encodeURIComponent(goods)}`)
+  }
   static supply(goods: string) {
     return this.http.get<Array<{id:string;name:string;number:string;enabled:number}>>(`${currBaseUrl}/supply?goods=${encodeURIComponent(goods)}`)
   }
@@ -369,7 +375,7 @@ export class PurchaseOrderAPI {
     return this.http.post<string>(`${currBaseUrl}/supply`, {goods, supplier, enabled}, {upType:DataUpType.json})
   }
   static split(data: {number:string;time:string;arrival:string;people?:string;data?:string;rows:Array<PurchaseOrderInfoDTO & {supplier:string}>}) {
-    return this.http.post<Array<{id:string;number:string;supplier:string;lineCount:number}>>(`${currBaseUrl}/split`, data, {upType:DataUpType.json})
+    return this.http.post<Array<{id:string;number:string;supplier:string;lineCount:number;version:string}>>(`${currBaseUrl}/split`, data, {upType:DataUpType.json})
   }
 
   /**
@@ -697,7 +703,7 @@ export class PurchaseOrderAPI {
   }
 
   static orderStatus(id: string | number) {
-    return this.http.get<{id:string;frame:string;examine:number;state:number;version:string}>(`${currBaseUrl}/status?id=${encodeURIComponent(String(id))}`)
+    return this.http.get<{id:string;frame:string;examine:number;submitted:boolean;state:number;version:string}>(`${currBaseUrl}/status?id=${encodeURIComponent(String(id))}`)
   }
 
   /**

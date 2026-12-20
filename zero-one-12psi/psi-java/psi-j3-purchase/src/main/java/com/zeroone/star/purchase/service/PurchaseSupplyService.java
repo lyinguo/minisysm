@@ -25,6 +25,14 @@ public class PurchaseSupplyService {
         UserDTO actor=access.authorize("/purchase-order/add");valid(goods,null,actor.getFrameId());
         return db.queryForList("SELECT s.id,s.name,s.number,c.enabled FROM psi_goods_supplier c JOIN supplier s ON s.id=c.supplier WHERE c.frame=? AND c.goods=? AND (s.frame=? OR s.frame='0') ORDER BY c.enabled DESC,s.number,s.id",actor.getFrameId(),goods,actor.getFrameId());
     }
+    public List<Map<String,Object>> options(String goods) {
+        access.authorize("/purchase-order/add");
+        String frame=access.authorize("/purchase-order/supply/manage").getFrameId();
+        valid(goods,null,frame);
+        return db.queryForList("SELECT s.id,s.name,s.number,CAST(c.enabled AS SIGNED) AS enabled FROM supplier s "
+            +"LEFT JOIN psi_goods_supplier c ON c.supplier=s.id AND c.goods=? AND c.frame=? "
+            +"WHERE s.frame=? OR s.frame='0' ORDER BY c.enabled DESC,s.number,s.id",goods,frame,frame);
+    }
     private void lock(String frame) {
         String scope="supply:"+frame;
         db.update("INSERT INTO psi_document_write_lock(scope) VALUES(?) ON DUPLICATE KEY UPDATE scope=VALUES(scope)",scope);

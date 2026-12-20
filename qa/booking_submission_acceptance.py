@@ -1,0 +1,246 @@
+"""Per-supplier approval lifecycle. All writes require the dedicated QA database and service ports."""
+from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import urlencode, urlsplit
+from uuid import uuid4
+from acceptance import read_state, sql, literal
+from purchase_split_acceptance import SplitSuite
+from booking_receive_acceptance import ReceiveSuite
+from resource_fixture import qa_resource_grants
+from purchase_ui_acceptance import PurchaseUiSuite
+
+
+class SubmissionSuite(SplitSuite, ReceiveSuite):
+    def call(self, method, path, body=None):
+        return self.request(method, '/purchase-order/' + path, body, 'purchase')
+
+    def send(self, order, submit=True):
+        return self.call('POST', 'submission', dict(id=order['id'], version=order['version'], submit=submit))
+
+    def select(self, number, status):
+        data = self.call('GET', 'list?' + urlencode(dict(pageIndex=1, pageSize=10, number=number, examine=status)))
+        assert data['code'] == 10000, data.get('message')
+        return data['data']['rows']
+
+    def lifecycle(self):
+        self.setup()
+        body = self.body()
+        first, second = self.split(body)['data']
+        self.source = first['id']
+        self.lines = sql(self.state, 'SELECT id FROM bor_info WHERE pid=' + literal(self.source)).splitlines()
+        assert self.link(self.supplier, False)['code'] == 10000
+        assert self.send(first)['code'] != 10000
+        assert self.link(self.supplier)['code'] == 10000
+        with ThreadPoolExecutor(2) as pool:
+            answers = list(pool.map(self.send, [first, first]))
+        assert sum(r['code'] == 10000 for r in answers) == 1
+        pending, = self.select(body['number'], '待审核')
+        draft, = self.select(body['number'], '0')
+        assert draft['id'] == second['id'] and draft['examineName'] == '未审核'
+        assert pending['id'] == self.source and pending['examineName'] == '待审核'
+        assert self.state_of(self.source) == '0' and self.preview()['code'] != 10000
+        doc = self.call('GET', 'document?id=' + self.source)['data']
+        assert doc['header']['submitted'] and doc['version'] == pending['version'] != first['version']
+        assert self.call('DELETE', 'delete', [second['id'], self.source])['code'] != 10000
+        assert self.count(body) == 2
+        update = self.order_body()
+        update.update(id=self.source, version=pending['version'], number=first['number'])
+        result = self.call('PUT', 'update', update)
+        assert result['code'] != 10000 and '撤回' in result.get('message',''), result.get('message')
+        assert self.send(first, False)['code'] != 10000
+        response = self.send(pending, False)
+        assert response['code'] == 10000 and not response['data']['submitted']
+        assert not self.select(body['number'], '待审核')
+        assert self.audit([self.source], versions={self.source: pending['version']})['code'] != 10000
+        first.update(response['data'])
+        assert self.send(first)['code'] == 10000
+        assert self.audit([self.source])['code'] == 10000
+        assert not self.select(body['number'], '待审核') and self.state_of(second['id']) == '0'
+        assert self.preview()['code'] == 10000
+        self.create_receipt(self.receive_body(1))
+        assert self.count_receipts() == 1
+        self.unchanged()
+        print('PASS independent split, concurrent submit, disabled link, filters, edit/delete guards, withdrawal, stale review, approval to receipt draft')
+
+    def rollback_and_roles(self):
+        self.setup()
+        order = self.split(self.body())['data'][0]
+        trigger = 'qa_pending_' + uuid4().hex[:12]
+        before = self.records(order['id'])
+        sql(self.state, 'DELIMITER $$\nCREATE TRIGGER ' + trigger +
+            " BEFORE INSERT ON record FOR EACH ROW BEGIN IF NEW.source=" + literal(order['id']) +
+            " THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='QA submission failure'; END IF; END$$\nDELIMITER ;")
+        try:
+            assert self.send(order)['code'] != 10000
+        finally:
+            sql(self.state, 'DROP TRIGGER IF EXISTS ' + trigger)
+        assert self.records(order['id']) == before and not self.select(order['number'], '待审核')
+        assert self.send(order)['code'] == 10000
+        role = self.success('POST', '/role/add-role', dict(name='QA Submit '+uuid4().hex[:8], data='', root='[]', auth='{}'))
+        keyword = sql(self.state, 'SELECT keyword FROM role WHERE id=' + literal(role))
+        _, user, _ = self.new_user(role=role)
+        admin = self.token
+        self.token = PurchaseUiSuite.login(self, user)
+        try:
+            with qa_resource_grants(self.state, ['/purchase-order/add'], [keyword]):
+                assert self.send(order, False)['code'] == 403
+                assert self.call('GET', 'supply/options?goods=' + self.goods)['code'] == 403
+                own = self.split(self.body())['data'][0]
+                reply = self.send(own)
+                assert reply['code'] == 10000
+                own.update(reply['data'])
+                assert self.audit([own['id']], versions={own['id']: own['version']})['code'] == 403
+                assert self.send(own, False)['code'] == 10000
+        finally:
+            self.token = admin
+        foreign = uuid4().hex
+        sql(self.state, 'INSERT INTO frame(id,pid,name) VALUES('+literal(foreign)+",'0','QA Foreign');" +
+            'UPDATE supplier SET frame='+literal(foreign)+' WHERE id='+literal(self.other)+';')
+        options = self.call('GET', 'supply/options?goods=' + self.goods)['data']
+        ids = {s['id'] for s in options}
+        assert self.other not in ids and self.supplier in ids
+        self.unchanged()
+        print('PASS storage failure rollback, retry, buyer submits own order only, approval and catalog permissions separate')
+
+
+def browser_flow(page, suite):
+    from navigation_browser_acceptance import ROOT, sign_in
+    from playwright.sync_api import expect
+
+    suite.setup()
+    suffix = uuid4().hex[:9]
+    second = uuid4().hex
+    goods = 'QA-G-' + suffix
+    supplier = 'QA-S-' + suffix
+    warehouse = 'QA-W-' + suffix
+    sql(suite.state, 'INSERT INTO goods(id,name,py,number,category,unit,buy,sell,stock,type,more) VALUES(' +
+        ','.join(literal(x) for x in [second, goods+'B', 'qa', 'QGS'+suffix, '0', 'unit', 75, 90, 0, 0, '{}']) + ');' +
+        'UPDATE goods SET name='+literal(goods+'A')+' WHERE id='+literal(suite.goods)+';' +
+        'UPDATE supplier SET name='+literal(supplier+'A')+' WHERE id='+literal(suite.supplier)+';' +
+        'UPDATE supplier SET name='+literal(supplier+'B')+' WHERE id='+literal(suite.other)+';' +
+        'UPDATE warehouse SET name='+literal(warehouse)+' WHERE id='+literal(suite.warehouse)+';')
+    assert suite.link(suite.other, False)['code'] == 10000
+    errors = []
+    page.on('pageerror', lambda exc: errors.append(exc.name))
+
+    def isolated(route):
+        req = route.request
+        path = urlsplit(req.url).path
+        if not req.url.startswith(ROOT+'/'):
+            return route.abort()
+        if path.startswith(('/api/j3-purchase/', '/api/basic_information/', '/api/goods/')):
+            purchase = path.startswith('/api/j3-purchase/')
+            prefix = '/api/j3-purchase' if purchase else '/api'
+            reply = suite.request(req.method, req.url[len(ROOT + prefix):],
+                                  req.post_data_json if req.post_data else None, 'purchase' if purchase else 'basic')
+            if reply.get('code') != 10000:
+                print('Rejected', path, reply.get('code'), reply.get('message'))
+            return route.fulfill(json=reply)
+        if req.method not in ('GET', 'HEAD') and path != '/api/login/auth-login':
+            return route.abort()
+        route.continue_()
+
+    page.set_default_timeout(13000)
+    page.route('**/*', isolated)
+    page.goto(ROOT+'/login', wait_until='domcontentloaded')
+    sign_in(page)
+    page.locator('.dashboard-section-heading').first.wait_for()
+    page.goto(ROOT+'/purchase-booking', wait_until='domcontentloaded')
+    entry = page.locator('.purchase-entry')
+    entry.get_by_text('添加商品', exact=True).click()
+    search = page.get_by_placeholder('名称 / 编号 / 条码')
+    search.fill(goods)
+    search.press('Enter')
+    for letter in 'AB':
+        page.locator('.el-table__row:visible').filter(has_text=goods+letter).first.locator('.el-checkbox').first.click()
+    page.get_by_text('确认选择（2）').click()
+    first = entry.locator('.line').filter(has_text=goods+'A')
+    other = entry.locator('.line').filter(has_text=goods+'B')
+    expect(first.locator('.supplier')).to_contain_text(supplier+'A')
+    other.get_by_text('＋ 关联供货商').click()
+    page.get_by_placeholder('按供应商名称或编号搜索').fill(supplier+'B')
+    page.locator('.el-table__row:visible').filter(has_text=supplier+'B').get_by_text('关联并选用').click()
+    expect(other.locator('.supplier')).to_contain_text(supplier+'B')
+    assert sql(suite.state, 'SELECT supplier FROM psi_goods_supplier WHERE goods='+literal(second)+' AND enabled=1') == suite.other
+    for row in (first, other):
+        row.locator('.warehouse input').fill(warehouse)
+        page.get_by_text(warehouse, exact=True).last.click()
+    for width in (1280, 1920):
+        page.set_viewport_size(dict(width=width, height=960))
+        page.wait_for_timeout(300)
+        for row in (first, other):
+            assert row.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+            supplier_y, warehouse_y = [row.locator('.'+field+' .el-select__wrapper').bounding_box()['y']
+                                       for field in ('supplier', 'warehouse')]
+            assert abs(supplier_y - warehouse_y) < 2
+    with page.expect_response('**/purchase-order/split') as saved:
+        entry.get_by_text('按供应商拆单保存').click()
+    orders = saved.value.json()['data']
+    assert len(orders) == 2
+    rows = entry.locator('.saved-row')
+    expect(rows).to_have_count(2)
+    selected = rows.filter(has_text=supplier+'B')
+    untouched = rows.filter(has_text=supplier+'A')
+    def confirm(row, action):
+        row.get_by_role('button', name=action, exact=True).click()
+        page.locator('.el-message-box:visible').get_by_role('button', name=action, exact=True).click()
+    confirm(selected, '提交审批')
+    expect(selected).to_contain_text('待审核')
+    expect(untouched).to_contain_text('提交审批')
+    confirm(selected, '撤回提交')
+    expect(selected).to_contain_text('提交审批')
+    confirm(selected, '提交审批')
+    expect(selected).to_contain_text('待审核')
+    entry.get_by_text('查看全部订单').click()
+    number = next(item['number'] for item in orders if item['supplier'] == suite.other)
+    report = page.locator('.purchase-book-form')
+    report.locator('.quick-field input[placeholder="请输入单据编号"]').fill(number[:-4])
+    report.locator('.quick-field input[placeholder="请输入单据编号"]').press('Enter')
+    other_number = next(item['number'] for item in orders if item['supplier'] == suite.supplier)
+    other_row = report.locator('.el-table__row').filter(has_text=other_number).first
+    expect(other_row).to_contain_text('未审核')
+    confirm(other_row, '提交审批')
+    expect(other_row).to_contain_text('待审核')
+    confirm(other_row, '撤回提交')
+    expect(other_row).to_contain_text('未审核')
+    report.get_by_text('更多筛选', exact=True).click()
+    form = page.locator('.searchFrom:visible')
+    form.locator('.el-form-item').filter(has_text='审核状态').locator('.el-select').click()
+    page.locator('.el-select-dropdown__item:visible').get_by_text('待审核', exact=True).click()
+    form.get_by_role('button', name='搜索', exact=True).click()
+    row = report.locator('.el-table__row').filter(has_text=number).first
+    expect(report.locator('.el-table__row')).to_have_count(1)
+    row.get_by_text('查看并审核').click()
+    dialog = page.locator('.el-dialog:visible').last
+    expect(dialog.get_by_role('button', name='保存', exact=True).last).to_be_disabled()
+    dialog.get_by_role('button', name='审核', exact=True).click()
+    expect(dialog.get_by_role('button', name='反审核', exact=True)).to_be_visible()
+    assert not suite.select(number, '待审核')
+    for order in orders:
+        assert suite.state_of(order['id']) == ('1' if order['number'] == number else '0')
+    suite.unchanged()
+    assert not errors, errors
+    print('PASS browser: link and choose, align, split, submit one, withdraw, resubmit, filter, review')
+
+
+def run_browser(suite):
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True)
+        page = browser.new_page(viewport=dict(width=1280, height=900))
+        try:
+            browser_flow(page, suite)
+        except Exception:
+            print('Last page:', urlsplit(page.url).path, 'buttons:', page.locator('button:visible').all_inner_texts()[-10:])
+            raise
+        finally:
+            browser.close()
+
+
+if __name__ == '__main__':
+    import sys
+    suite = SubmissionSuite(read_state())
+    if '--browser' in sys.argv:
+        run_browser(suite)
+    else:
+        suite.lifecycle()
+        suite.rollback_and_roles()

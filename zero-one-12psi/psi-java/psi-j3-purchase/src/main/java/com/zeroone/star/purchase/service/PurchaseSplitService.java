@@ -14,7 +14,10 @@ public class PurchaseSplitService {
     @Data public static class Entry {private String number,time,arrival,people,data;private List<Row> rows;}
     private final PurchaseOrderDraftService drafts;
     private final PurchaseDocumentAccess access;
-    public PurchaseSplitService(PurchaseOrderDraftService drafts,PurchaseDocumentAccess access) {this.drafts=drafts;this.access=access;}
+    private final PurchaseOrderAuditService orders;
+    public PurchaseSplitService(PurchaseOrderDraftService drafts,PurchaseDocumentAccess access,PurchaseOrderAuditService orders) {
+        this.drafts=drafts;this.access=access;this.orders=orders;
+    }
     @Transactional(rollbackFor=Exception.class)
     public List<Map<String,Object>> save(Entry entry) {
         access.authorize("/purchase-order/add");
@@ -36,6 +39,10 @@ public class PurchaseSplitService {
             String id=drafts.create(request);
             Map<String,Object> item=new LinkedHashMap<>();item.put("id",id);item.put("number",request.getNumber());item.put("supplier",group.getKey());item.put("lineCount",group.getValue().size());result.add(item);
         }
+        List<String> ids=new ArrayList<>();
+        for(Map<String,Object> item:result)ids.add((String)item.get("id"));
+        Map<String,String> versions=orders.versions(ids);
+        for(Map<String,Object> item:result)item.put("version",versions.get(item.get("id")));
         return result;
     }
 }

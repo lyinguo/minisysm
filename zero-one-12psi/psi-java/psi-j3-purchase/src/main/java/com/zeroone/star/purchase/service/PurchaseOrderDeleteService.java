@@ -27,6 +27,8 @@ public class PurchaseOrderDeleteService {
             List<Map<String,Object>> found=db.queryForList("SELECT b.*,CAST(b.examine AS SIGNED) AS approved,CAST(b.state AS SIGNED) AS execution_state FROM bor b WHERE b.id=? FOR UPDATE",id);
             if(found.size()!=1)throw new IllegalArgumentException("采购订单不存在，请刷新列表");
             Map<String,Object> head=found.get(0);access.requireFrame(actor,String.valueOf(head.get("frame")));
+            if(!db.queryForList("SELECT order_id FROM psi_purchase_submission WHERE order_id=? FOR UPDATE",id).isEmpty())
+                throw new IllegalArgumentException("订单待审核，请先撤回提交再删除");
             if(((Number)head.get("approved")).intValue()!=0 || ((Number)head.get("execution_state")).intValue()!=0)
                 throw new IllegalArgumentException("已审核、接收或关闭的采购订单不能删除");
             if(db.queryForObject("SELECT COUNT(*) FROM period WHERE date>=DATE(?)",Integer.class,head.get("time"))>0)

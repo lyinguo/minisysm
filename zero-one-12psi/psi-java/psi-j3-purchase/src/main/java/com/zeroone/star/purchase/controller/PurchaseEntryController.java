@@ -17,6 +17,16 @@ public class PurchaseEntryController {
     @GetMapping("/status") public JsonVO<Map<String,Object>> status(@RequestParam String id) {return JsonVO.success(audit.status(id));}
     @GetMapping("/document") public JsonVO<Map<String,Object>> document(@RequestParam String id) {return JsonVO.success(audit.document(id));}
     @GetMapping("/supply") public JsonVO<List<Map<String,Object>>> list(@RequestParam String goods) {return JsonVO.success(supply.list(goods));}
+    @GetMapping("/supply/options")
+    public JsonVO<List<Map<String,Object>>> options(@RequestParam String goods) {
+        return JsonVO.success(supply.options(goods));
+    }
+    @Data public static class SubmissionRequest {private String id,version;private Boolean submit;}
+    @PostMapping("/submission")
+    public JsonVO<Map<String,Object>> submission(@RequestBody SubmissionRequest request) {
+        if(request==null || request.submit==null)throw new IllegalArgumentException("请选择提交或撤回");
+        return JsonVO.success(audit.submission(request.id,request.version,request.submit));
+    }
     @Data public static class SupplyRequest {private String goods,supplier;private Boolean enabled;}
     @PostMapping("/supply") public JsonVO<String> set(@RequestBody SupplyRequest request) {
         if(request==null || request.enabled==null)throw new IllegalArgumentException("请选择供货关系状态");

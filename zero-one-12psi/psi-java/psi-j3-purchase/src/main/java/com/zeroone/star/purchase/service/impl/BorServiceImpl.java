@@ -177,7 +177,12 @@ public class BorServiceImpl extends ServiceImpl<BorMapper, BorDO> implements IBo
         if(StringUtils.isNotBlank(query.getSupplier()))w.apply("(supplier={0} OR EXISTS(SELECT 1 FROM supplier s WHERE s.id=bor.supplier AND s.name LIKE {1}))",query.getSupplier(),"%"+query.getSupplier()+"%");
         if(StringUtils.isNotBlank(query.getPeople()))w.apply("(people={0} OR EXISTS(SELECT 1 FROM people p WHERE p.id=bor.people AND p.name LIKE {1}))",query.getPeople(),"%"+query.getPeople()+"%");
         if(StringUtils.isNotBlank(query.getUser()))w.apply("(`user`={0} OR EXISTS(SELECT 1 FROM `user` u WHERE u.id=bor.`user` AND u.name LIKE {1}))",query.getUser(),"%"+query.getUser()+"%");
-        if(StringUtils.isNotBlank(query.getExamine()))w.eq(BorDO::getExamine,com.zeroone.star.purchase.service.PurchaseOrderListView.filter(query.getExamine(),true));
+        if(StringUtils.isNotBlank(query.getExamine())){
+            boolean pending="待审核".equals(query.getExamine());
+            int state=pending?0:com.zeroone.star.purchase.service.PurchaseOrderListView.filter(query.getExamine(),true);
+            w.eq(BorDO::getExamine,state);
+            if(state==0)w.apply((pending?"":"NOT ")+"EXISTS (SELECT 1 FROM psi_purchase_submission q WHERE q.order_id=bor.id)");
+        }
         if(StringUtils.isNotBlank(query.getState()))w.eq(BorDO::getState,com.zeroone.star.purchase.service.PurchaseOrderListView.filter(query.getState(),false));
         if(StringUtils.isNotBlank(query.getName()))w.apply("EXISTS(SELECT 1 FROM bor_info i JOIN goods g ON g.id=i.goods WHERE i.pid=bor.id AND g.name LIKE {0})","%"+query.getName()+"%");
         w.like(StringUtils.isNotBlank(query.getData()),BorDO::getData,query.getData());

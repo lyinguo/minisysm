@@ -29,7 +29,7 @@ public class PurchaseOrderListView {
         if(records.isEmpty()){page.setRows(Collections.emptyList());return page;}
         Object[] ids=records.stream().map(BorDO::getId).toArray();String placeholders=String.join(",",Collections.nCopies(ids.length,"?"));
         Map<String,Map<String,Object>> meta=new HashMap<>();
-        for(Map<String,Object> row:db.queryForList("SELECT b.id,CAST(b.examine AS SIGNED) AS approval,CAST(b.state AS SIGNED) AS execution,f.name AS frame_name,s.name AS supplier_name,p.name AS people_name,u.name AS user_name FROM bor b LEFT JOIN frame f ON f.id=b.frame LEFT JOIN supplier s ON s.id=b.supplier LEFT JOIN people p ON p.id=b.people LEFT JOIN `user` u ON u.id=b.`user` WHERE b.id IN ("+placeholders+")",ids))meta.put(row.get("id").toString(),row);
+        for(Map<String,Object> row:db.queryForList("SELECT b.id,q.order_id AS submitted,CAST(b.examine AS SIGNED) AS approval,CAST(b.state AS SIGNED) AS execution,f.name AS frame_name,s.name AS supplier_name,p.name AS people_name,u.name AS user_name FROM bor b LEFT JOIN psi_purchase_submission q ON q.order_id=b.id LEFT JOIN frame f ON f.id=b.frame LEFT JOIN supplier s ON s.id=b.supplier LEFT JOIN people p ON p.id=b.people LEFT JOIN `user` u ON u.id=b.`user` WHERE b.id IN ("+placeholders+")",ids))meta.put(row.get("id").toString(),row);
         Map<String,BorDO> sources=new HashMap<>();for(BorDO record:records)sources.put(record.getId(),record);
         Map<String,String> versions=orders.versions(new ArrayList<>(sources.keySet()));
         for(PurchaseOrderListDTO row:page.getRows()){
@@ -39,7 +39,7 @@ public class PurchaseOrderListView {
             row.setVersion(versions.get(row.getId()));
             row.setFrameName("0".equals(row.getFrame())?"公共组织":name(names.get("frame_name"),row.getFrame()));row.setSupplierName(name(names.get("supplier_name"),row.getSupplier()));row.setPeopleName(name(names.get("people_name"),row.getPeople()));row.setUserName(name(names.get("user_name"),row.getUser()));
             row.setDocumentTime(original.getTime()==null?null:original.getTime().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));row.setArrivalTime(original.getArrival()==null?null:original.getArrival().toLocalDate().toString());
-            row.setExamine(names.get("approval")==null?null:names.get("approval").toString());row.setState(names.get("execution")==null?null:names.get("execution").toString());row.setExamineName(label(names.get("approval"),true));row.setStateName(label(names.get("execution"),false));
+            row.setExamine(names.get("approval")==null?null:names.get("approval").toString());row.setState(names.get("execution")==null?null:names.get("execution").toString());row.setExamineName(names.get("submitted")!=null?"待审核":label(names.get("approval"),true));row.setStateName(label(names.get("execution"),false));
         }
         return page;
     }

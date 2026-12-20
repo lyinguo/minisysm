@@ -102,35 +102,17 @@
             </template>
           </el-table-column>
 
-          <!-- 操作列：灰描边、黑白配、无缝拼接、更多仅图标 -->
-          <el-table-column fixed="right" label="相关操作" width="170" align="center">
-            <template #default="scope">
+          <el-table-column fixed="right" label="操作" width="210" align="center">
+            <template #default="{row}">
               <div class="op-row">
-                <el-button 
-                  size="small" 
-                  class="op-btn op-gray" 
-                  :loading="loadingDetail && currentRow?.id === scope.row.id"
-                  @click="openDetail(scope.row)"
-                  >详情</el-button
-                >
-                <el-button size="small" class="op-btn op-gray" @click="onDelete(scope.row)"
-                  >删除</el-button
-                >
-                <el-dropdown trigger="click">
-                  <el-button size="small" class="op-btn op-gray op-more">
-                    <el-icon><ArrowDown /></el-icon>
-                  </el-button>
-                  <template #dropdown>
-                    <!-- 只展示信息，禁交互 -->
-                    <el-dropdown-menu class="info-dropdown">
-                      <el-dropdown-item>单据号：{{ scope.row.orderNo }}</el-dropdown-item>
-                      <el-dropdown-item>供应商：{{ scope.row.supplier }}</el-dropdown-item>
-                      <el-dropdown-item
-                        >金额：{{ scope.row.amount.toLocaleString('zh-CN', { maximumFractionDigits: 4 }) }}</el-dropdown-item
-                      >
-                    </el-dropdown-menu>
-                  </template>
-                </el-dropdown>
+                <el-button link type="primary" :loading="loadingDetail && currentRow?.id === row.id"
+                  @click="openDetail(row)">{{ row.auditStatus === '待审核' ? '查看并审核' : '详情' }}</el-button>
+                <OrderSubmission v-if="['未审核','待审核'].includes(row.auditStatus) && row.stockStatus === '未入库'"
+                  :key="row.id" size="small" :id="String(row.id)" :number="row.orderNo" :version="row.version"
+                  :supplier="row.supplier" :submitted="row.auditStatus === '待审核'"
+                  @changed="purchaseSearchRef?.search?.()" />
+                <el-button v-if="row.auditStatus === '未审核' && row.stockStatus === '未入库'"
+                  link type="danger" @click="onDelete(row)">删除</el-button>
               </div>
             </template>
           </el-table-column>
@@ -183,6 +165,8 @@ import {
 } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowUp, ArrowDown } from '@element-plus/icons-vue'
+import { usePageRevisit } from '@/composables/usePageRevisit'
+import OrderSubmission from './OrderSubmission.vue'
 import PurchaseBookDetailDialog from './PurchaseBookDetailDialog.vue'
 import type { PurchaseOrderListQuery, PurchaseOrderListItem } from '@/apis/purchase/PurchaseBooking/order'
 import { PurchaseOrderAPI } from '@/apis/purchase/PurchaseBooking/order'
@@ -256,15 +240,15 @@ interface RowData {
 const tableData = ref<RowData[]>([])
 
 const columns = [
-  { prop: 'org', label: '所属组织', width: 120 },
   { prop: 'supplier', label: '供应商', width: 180 },
+  { prop: 'auditStatus', label: '审核状态', width: 100 },
+  { prop: 'orderNo', label: '单据编号', width: 235, sortable: true },
   { prop: 'date', label: '单据时间', width: 130, sortable: true },
-  { prop: 'orderNo', label: '单据编号', width: 200, sortable: true },
+  { prop: 'org', label: '所属组织', width: 120 },
   { prop: 'amount', label: '单据金额', width: 130, sortable: true },
   { prop: 'realAmount', label: '实际金额', width: 130, sortable: true },
   { prop: 'arrivalDate', label: '到货日期', width: 130 },
   { prop: 'contact', label: '关联人员', width: 120 },
-  { prop: 'auditStatus', label: '审核状态', width: 100 },
   { prop: 'stockStatus', label: '入库状态', width: 100 },
   { prop: 'maker', label: '制单人', width: 100 },
   { prop: 'remark', label: '备注信息', width: 180 }
@@ -439,7 +423,7 @@ const onBatchExamine = async (type: 0 | 1) => {
   const rows = [...selected.value]
   if (!rows.length) { ElMessage.warning('请先选择要操作的单据'); return }
   const requiredStatus = type === 0 ? '未审核' : '已审核'
-  if (rows.some(row => row.auditStatus !== requiredStatus)) {
+  if (rows.some(row => row.auditStatus !== requiredStatus && !(type === 0 && row.auditStatus === '待审核'))) {
     batchAuditError.value = '选中订单状态不符合本次操作，本次未处理任何订单，请核对全部选择'
     return
   }
@@ -569,6 +553,8 @@ const handleSizeChange = (size: number) => {
   currentPage.value = 1
   // 分页变化会自动触发 PurchaseSearchForm 的搜索
 }
+
+usePageRevisit(() => purchaseSearchRef.value?.search?.())
 
 onMounted(async () => {
   // 初始化加载数据（通过搜索组件触发）
@@ -733,64 +719,13 @@ onBeforeUnmount(() => {
   color: #409eff;
 }
 
-/* 相关操作三按钮：灰描边、黑白配、无缝拼接、hover 蓝高亮 */
 .op-row {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   justify-content: center;
+  gap: 10px;
 }
-
-/* 通用按钮外观 */
-.op-btn {
-  height: 28px;
-  line-height: 26px;
-  background: #fff;
-  color: #606266;
-  border: 1px solid #dcdfe6;
-  border-radius: 0;
-  padding: 0 10px;
-  transition: all 0.15s ease;
-}
-/* 消除相邻边框双线，确保删除与下拉"贴合"（el-dropdown 也参与） */
-.op-row > * + * {
-  margin-left: -1px;
-}
-.op-btn + .op-btn {
-  margin-left: -1px;
-}
-
-/* 仅两端保留圆角：第一个按钮左圆角，最后一个按钮右圆角 */
-.op-row > :first-child .op-btn,
-.op-row > :first-child.op-btn {
-  border-top-left-radius: 4px;
-  border-bottom-left-radius: 4px;
-}
-/* 下拉按钮去左圆角 */
-:deep(.op-row .el-dropdown .el-button) {
-  border-radius: 0 !important;
-}
-/* 下拉按钮位于末端时给右圆角 */
-:deep(.op-row .el-dropdown:last-child .el-button) {
-  border-top-right-radius: 4px !important;
-  border-bottom-right-radius: 4px !important;
-}
-
-/* hover / focus 高亮 */
-.op-btn:hover,
-.op-btn:focus {
-  border-color: #409eff;
-  color: #409eff;
-}
-:deep(.op-row .el-dropdown .el-button:hover),
-:deep(.op-row .el-dropdown .el-button:focus) {
-  border-color: #409eff;
-  color: #409eff;
-}
-
-/* 下拉菜单仅展示：不可交互 */
-.info-dropdown {
-  pointer-events: none;
-}
+.op-row :deep(.el-button) { margin: 0; }
 
 /* 底部状态栏（贴底） */
 .status-bar {

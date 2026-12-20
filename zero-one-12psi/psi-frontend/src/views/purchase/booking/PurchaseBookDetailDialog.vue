@@ -16,7 +16,7 @@
           <label class="form-label">供应商</label>
           <el-input
             v-model="supplierModel.name"
-            :disabled="isApproved"
+            :disabled="readOnlyOrder"
             placeholder="请选择供应商"
             readonly
             clearable
@@ -26,7 +26,7 @@
             @clear="handleClearSupplier"
           >
             <template #suffix>
-              <el-icon @click.stop="showSupplierDialog = true" style="cursor: pointer">
+              <el-icon v-if="!readOnlyOrder" @click.stop="showSupplierDialog = true" style="cursor: pointer">
                 <ArrowDown />
               </el-icon>
             </template>
@@ -58,7 +58,7 @@
           <label class="form-label">单据日期</label>
           <el-date-picker
             v-model="header.documentDate"
-            :disabled="isApproved"
+            :disabled="readOnlyOrder"
             type="date"
             placeholder="2025-10-26"
             format="YYYY-MM-DD"
@@ -72,7 +72,7 @@
           <label class="form-label">单据编号</label>
           <el-input
             v-model="header.documentNumber"
-            :disabled="isApproved"
+            :disabled="readOnlyOrder"
             placeholder="CGDD2510262244385"
             clearable
             class="number-input"
@@ -98,21 +98,9 @@
           <el-button class="ml8" :loading="auditBusy" @click="toggleApprove">反审核</el-button>
         </template>
 
-        <!-- 未审核时：显示 生成 + 审核 -->
         <template v-else>
-          <el-dropdown>
-            <el-button type="primary">
-              生成
-              <el-icon class="el-icon--right"><ArrowDown /></el-icon>
-            </el-button>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item @click="handleGeneratePurchaseOrder">采购单</el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
-
-          <el-button class="ml8" :loading="auditBusy" @click="toggleApprove">审核</el-button>
+          <el-tag v-if="isSubmitted" type="warning">待审核</el-tag>
+          <el-button type="primary" class="ml8" :loading="auditBusy" @click="toggleApprove">审核</el-button>
         </template>
       </div>
     </div>
@@ -142,14 +130,14 @@
             <template #default="scope">
               <el-button
                 v-if="!scope.row.productName"
-                :disabled="isApproved"
+                :disabled="readOnlyOrder"
                 type="text"
                 size="small"
                 @click="openProductPopup(scope.$index)"
               >
                 <el-icon><Edit /></el-icon>
               </el-button>
-              <el-button v-else :disabled="isApproved" type="text" size="small" @click="deleteRow(scope.$index)">
+              <el-button v-else :disabled="readOnlyOrder" type="text" size="small" @click="deleteRow(scope.$index)">
                 <el-icon><Delete /></el-icon>
               </el-button>
             </template>
@@ -192,7 +180,7 @@
                 >
                   <Warehouse @confirm="handleBatchWarehouseSelect" />
                   <template #reference>
-                    <el-button :disabled="isApproved" type="text" size="small">
+                    <el-button :disabled="readOnlyOrder" type="text" size="small">
                       <el-icon><Refresh /></el-icon>
                     </el-button>
                   </template>
@@ -211,7 +199,7 @@
               >
                 <Warehouse @confirm="handleWarehouseConfirm" />
                 <template #reference>
-                  <el-button :disabled="isApproved" type="text" size="small">
+                  <el-button :disabled="readOnlyOrder" type="text" size="small">
                     {{ scope.row.warehouse || '选择仓库' }}
                   </el-button>
                 </template>
@@ -223,7 +211,7 @@
           <el-table-column label="单价" min-width="120" align="center">
             <template #default="{ row }">
               <div
-                :contenteditable="!isApproved"
+                :contenteditable="!readOnlyOrder"
                 class="editable-cell"
                 @input="onEditableInput(row, 'price', $event)"
                 @blur="onEditableBlur(row, 'price', $event)"
@@ -237,7 +225,7 @@
           <el-table-column label="数量" min-width="110" align="center">
             <template #default="{ row }">
               <div
-                :contenteditable="!isApproved"
+                :contenteditable="!readOnlyOrder"
                 class="editable-cell"
                 @input="onEditableInput(row, 'quantity', $event)"
                 @blur="onEditableBlur(row, 'quantity', $event)"
@@ -249,7 +237,7 @@
 
           <el-table-column label="减免(%)" align="center" width="110">
             <template #default="{ row }">
-              <el-input v-if="row.productName" v-model="row.discount" aria-label="减免百分比" :disabled="isApproved" @change="recalculate(row)" />
+              <el-input v-if="row.productName" v-model="row.discount" aria-label="减免百分比" :disabled="readOnlyOrder" @change="recalculate(row)" />
             </template>
           </el-table-column>
 
@@ -275,7 +263,7 @@
             <template #header>
               <div class="flex-center">
                 <span>税率(%)</span>
-                <el-button :disabled="isApproved" type="text" size="small" @click="showTaxBatch = true">
+                <el-button :disabled="readOnlyOrder" type="text" size="small" @click="showTaxBatch = true">
                   <el-icon><Refresh /></el-icon>
                 </el-button>
               </div>
@@ -284,7 +272,7 @@
             <!-- 单行编辑 -->
             <template #default="{ row }">
               <div
-                :contenteditable="!isApproved"
+                :contenteditable="!readOnlyOrder"
                 class="editable-cell"
                 @input="onEditableInput(row, 'taxRate', $event)"
                 @blur="onEditableBlur(row, 'taxRate', $event)"
@@ -312,7 +300,7 @@
           <el-table-column label="备注信息" min-width="200" align="center">
             <template #default="{ row }">
               <div
-                :contenteditable="!isApproved"
+                :contenteditable="!readOnlyOrder"
                 class="editable-cell"
                 @input="onEditableInput(row, 'remark', $event)"
                 @blur="onEditableBlur(row, 'remark', $event)"
@@ -380,14 +368,14 @@
       <div class="divider"></div>
 
       <!-- 底部表单 -->
-      <DocumentForm ref="documentFormRef" :fields="purchaseBookFields" :optional-fields="['relatedPerson', 'logistics']" :computed-amounts="true" :disabled="isApproved" />
-      <PurchaseOrderAttachments :key="String(orderId)" :order-id="String(orderId)" :version="documentVersion" :items="attachments" :disabled="isApproved || hasUnsavedChanges || saveBusy || auditBusy" :legacy="!!originalFile && originalFile !== '[]'" @updated="attachmentUpdated" @busy="attachmentBusy = $event" />
+      <DocumentForm ref="documentFormRef" :fields="purchaseBookFields" :optional-fields="['relatedPerson', 'logistics']" :computed-amounts="true" :disabled="readOnlyOrder" />
+      <PurchaseOrderAttachments :key="String(orderId)" :order-id="String(orderId)" :version="documentVersion" :items="attachments" :disabled="readOnlyOrder || hasUnsavedChanges || saveBusy || auditBusy" :legacy="!!originalFile && originalFile !== '[]'" @updated="attachmentUpdated" @busy="attachmentBusy = $event" />
     </div>
 
     <template #footer>
       <div class="dialog-footer">
         <el-button @click="innerVisible = false">关闭</el-button>
-        <el-button type="primary" :loading="saveBusy" :disabled="isApproved || auditBusy || saveBusy" @click="save">保存</el-button>
+        <el-button type="primary" :loading="saveBusy" :disabled="readOnlyOrder || auditBusy || saveBusy" @click="save">保存</el-button>
       </div>
     </template>
   </el-dialog>
@@ -590,6 +578,8 @@ function editableSnapshot() {
 }
 const hasUnsavedChanges = computed(() => savedSnapshot.value !== null && editableSnapshot() !== savedSnapshot.value)
 const isApproved = ref(false)
+const isSubmitted = ref(false)
+const readOnlyOrder = computed(() => isApproved.value || isSubmitted.value)
 const auditBusy = ref(false)
 const auditError = ref('')
 const toggleApprove = async () => {
@@ -604,6 +594,7 @@ const toggleApprove = async () => {
     if (result.code !== 10000) throw new Error(result.message || '审核操作失败')
     const actual = await PurchaseOrderAPI.orderStatus(orderId.value)
     if (actual.code !== 10000 || !actual.data) throw new Error(actual.message || '状态读取失败，请关闭详情重新查询')
+    isSubmitted.value = !!actual.data.submitted
     isApproved.value = Number(actual.data.examine) === 1
     documentVersion.value = actual.data.version || ''
     if (!/^[0-9a-f]{64}$/.test(documentVersion.value)) throw new Error('已提交操作，但当前版本读取失败，请关闭详情重新核对')
@@ -736,6 +727,7 @@ watch(
       fillDetailData(newRecord.detailData)
       
       const actualItems = Array.isArray(newRecord.detailData) ? newRecord.detailData : [newRecord.detailData]
+      isSubmitted.value = !!actualItems[0]?.purchaseOrderOtherDetailDTO?.submitted
       const actualStatus = actualItems[0]?.purchaseOrderOtherDetailDTO?.examine
       if (actualStatus !== undefined) {
         isApproved.value = Number(actualStatus) === 1
@@ -786,6 +778,7 @@ function resetForm() {
   footer.arrivalDate = ''
   footer.logistics = ''
   footer.remark = ''
+  isSubmitted.value = false
   isApproved.value = false
   orderId.value = ''
   
@@ -1116,7 +1109,7 @@ function convertTableRowToOrderInfo(row: TableRowData): any {
 
 /* 保存 */
 const save = async () => {
-  if (saveBusy.value || isApproved.value || auditBusy.value || attachmentBusy.value) return
+  if (saveBusy.value || readOnlyOrder.value || auditBusy.value || attachmentBusy.value) return
   auditError.value = ''
   try {
     // 验证必填字段
