@@ -112,6 +112,36 @@ public class SaleOrderRelations {
             throw new IllegalArgumentException("订单已生成销售单，请先处理关联销售单再反审核");
     }
 
+    /** Show each saved shipment once. A draft reserves quantities but does not move stock. */
+    @Transactional(readOnly=true,isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public Map<String,Object> shipments(String id) {
+        UserDTO actor=access.authorize("/sale/order/saleOrdersList");
+        List<Map<String,Object>> orders=db.queryForList(
+            "SELECT id,frame,customer,CAST(state AS SIGNED) AS state FROM sor WHERE id=? AND examine=1",id);
+        if(orders.size()!=1)throw new IllegalArgumentException("订单状态已变化，请重新打开销售订单");
+        Map<String,Object> order=orders.get(0);
+        access.requireFrame(actor,text(order.get("frame")));
+        int state=Integer.parseInt(text(order.get("state")));
+        long available=state==0 || state==1
+            ? remaining(id,null,false).stream().filter(row->decimal(row.get("available")).signum()>0).count() : 0;
+        boolean visible=true;
+        try {
+            access.authorize("/sale/form/getSaleList");
+        } catch(org.springframework.web.server.ResponseStatusException denied) {
+            if(denied.getStatus()!=org.springframework.http.HttpStatus.FORBIDDEN)throw denied;
+            visible=false;
+        }
+        Map<String,Object> result=new LinkedHashMap<>();
+        result.put("state",state);
+        result.put("availableLines",available);
+        result.put("hasShipments",!db.queryForList("SELECT id FROM sell WHERE source=? LIMIT 1",id).isEmpty());
+        result.put("documents",visible ? db.queryForList(
+            "SELECT id,number,CAST(examine AS SIGNED) AS posted,CAST(`check` AS SIGNED) AS checked "
+            +"FROM sell WHERE source=? AND frame=? AND customer=? ORDER BY examine,time DESC,number,id",
+            id,order.get("frame"),order.get("customer")) : Collections.emptyList());
+        return result;
+    }
+
     /** Copy the reviewed values only. A supplier must be chosen from the purchase catalog. */
     @Transactional(readOnly=true)
     public Map<String,Object> approved(String id) {

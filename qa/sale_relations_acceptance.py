@@ -94,6 +94,12 @@ def linked_shipments(s):
     s.sale('POST',verify,dict(ids=[order],num=1,versions=versions))
     def remaining():
         return s.sale('GET','/sale/order/approved?id='+order)['items'][0]
+    def shipments(available,state,expected):
+        progress=s.sale('GET','/sale/order/shipments?id='+order)
+        assert progress['state']==state and progress['availableLines']==available
+        assert progress['hasShipments']==bool(expected)
+        assert {doc['id']:doc['posted'] for doc in progress['documents']}==expected
+    shipments(1,0,{})
     line=remaining()
     assert line['available']==line['nums']==5
     def shipment(qty):
@@ -111,6 +117,7 @@ def linked_shipments(s):
     assert add(dict(shipment(3),items=shipment(3)['items']*2))['code']!=10000
     first=s.create(shipment(2))
     assert remaining()['available']==3 and s.inventory()==10
+    shipments(1,0,{first:0})
     assert s.request('POST',verify,dict(ids=[order],num=0,versions=versions),'sale')['code']!=10000
     detail=s.sale('GET','/sale/form/document/'+first)
     assert detail['header']['sourceNumber']==body['number'] and detail['header']['actual']==203.4
@@ -134,8 +141,10 @@ def linked_shipments(s):
         attempts=list(pool.map(add,[shipment(3),shipment(3)]))
     second,=[r['data']['id'] for r in attempts if r['code']==10000]
     assert remaining()['available']==0
+    shipments(0,1,{first:1,second:0})
     post(second)
     check(2,5,'508.5')
+    shipments(0,2,{first:1,second:1})
     assert add(shipment(1))['code']!=10000
     assert s.post([second],False)['code']==10000
     check(1,2,'203.4')
@@ -147,7 +156,9 @@ def linked_shipments(s):
         s.sale('POST','/sale/form/check?check=false',[identifier])
         s.sale('DELETE','/sale/form/deleteSales',[identifier])
         assert remaining()['available']==left
+    shipments(1,0,{})
     s.sale('POST',verify,dict(ids=[order],num=0,versions=versions))
+    assert s.request('GET','/sale/order/shipments?id='+order,service='sale')['code']!=10000
     print('PASS 5 units, 10% discount, 13% tax, 2+3 shipments, concurrent drafts, stock/AR, reversal, release')
 
 
@@ -159,11 +170,11 @@ def ui_posting(page,s,order,number,sale,second):
         s.audit(entry,1)
     s.goods=original
     bill=sql(s.state,'SELECT number FROM sell WHERE id='+literal(sale))
-    page.goto(ROOT+'/sales-order-report?number='+bill,wait_until='domcontentloaded')
-    row=page.locator('.el-table__row:visible').filter(has_text=bill).first
-    row.get_by_text('详情',exact=True).click()
-    dialog=page.locator('.el-dialog:visible').last
+    page.wait_for_url('**/sales-order-report?**')
+    assert sale in page.url
+    dialog=page.locator('.sb-detail-dialog:visible')
     expect(dialog).to_contain_text('来源订单 '+number)
+    expect(dialog.get_by_role('button',name='审核',exact=True)).to_be_disabled()
     def action(label,endpoint):
         dialog.get_by_role('button',name=label,exact=True).first.click()
         confirm=page.locator('.el-message-box:visible')
@@ -179,14 +190,52 @@ def ui_posting(page,s,order,number,sale,second):
         for product in [original,second]:
             assert Decimal(sql(s.state,'SELECT SUM(nums) FROM room WHERE warehouse='+literal(s.warehouse)+' AND goods='+literal(product)))==stock
         assert Decimal(sql(s.state,'SELECT COALESCE(balance,0) FROM customer WHERE id='+literal(s.customer)))==receivable
+    def reopen_from_order(label):
+        dialog.get_by_role('button',name='返回销售订单').click()
+        panel=page.locator('.sales-entry .fulfillment')
+        expect(panel).to_contain_text(bill)
+        expect(panel.get_by_role('button',name='开销售单',exact=True)).to_have_count(0)
+        panel.get_by_role('button',name=label).click()
+        expect(dialog).to_contain_text('来源订单 '+number)
+        assert sale in page.url
+    reopen_from_order('去核对销售单')
+    sale_note=dialog.get_by_placeholder('请输入备注信息')
+    sale_note.fill('QA dispatch change')
+    expect(dialog.get_by_role('button',name='核对',exact=True)).to_be_disabled()
+    with page.expect_response('**/sale/form/document/'+sale):
+        with page.expect_response('**/sale/form/updateSale*') as update:
+            dialog.get_by_role('button',name='保存修改').first.click()
+        assert update.value.json()['code']==10000
+    expect(sale_note).to_have_value('QA dispatch change')
+    assert sql(s.state,'SELECT data FROM sell WHERE id='+literal(sale))=='QA dispatch change'
     action('核对','check')
     check(0,4,0)
+    reopen_from_order('去审核出库')
     expect(dialog.get_by_role('button',name='反核对',exact=True)).to_be_visible()
     action('审核','examine')
     check(2,3,55)
     expect(dialog.get_by_role('button',name='反审核',exact=True)).to_be_visible()
+    dialog.get_by_role('button',name='返回销售订单').click()
+    entry=page.locator('.sales-entry')
+    expect(entry).to_contain_text('已全部出库')
+    expect(entry).to_contain_text(bill)
+    expect(entry.get_by_role('button',name='开销售单')).to_have_count(0)
+    entry.get_by_role('button',name='查看出库单').click()
+    expect(dialog).to_contain_text('来源订单 '+number)
     action('反审核','examine')
     check(0,4,0)
+    dialog.get_by_role('button',name='返回销售订单').click()
+    expect(entry).to_contain_text(bill)
+    expect(entry.locator('.shipment .el-tag')).to_have_text('已核对')
+    entry.get_by_role('button',name='去审核出库').click()
+    expect(dialog).to_contain_text('来源订单 '+number)
+    action('反核对','check')
+    check(0,4,0)
+    dialog.get_by_role('button',name='返回销售订单').click()
+    expect(entry.locator('.shipment .el-tag')).to_have_text('草稿')
+    expect(entry.get_by_role('button',name='去核对销售单')).to_be_visible()
+    expect(entry.get_by_role('button',name='反审核后修改')).to_have_count(0)
+    expect(entry.get_by_role('button',name='开销售单')).to_have_count(0)
     print('PASS browser check, audit and reverse restore both product stocks, source quantities, order state and receivable')
 
 
@@ -232,13 +281,19 @@ def ui(page,s):
         for suffix in 'AB':
             page.locator('.el-table__row:visible').filter(has_text=goods+suffix).first.locator('.el-checkbox').first.click()
         page.get_by_text('确认选择（2）').click()
+        entry=page.locator('.sales-entry')
+        expect(entry.locator('.sale-line')).to_have_count(2)
+        expect(entry.get_by_role('button',name='保存订单')).to_be_disabled()
+        entry.locator('input[aria-label="统一出库仓库"]').fill(warehouse)
+        page.locator('.el-select-dropdown__item:visible').filter(has_text=warehouse).first.click()
         for suffix in 'AB':
-            row=page.locator('.el-table__row:visible').filter(has_text=goods+suffix).first
-            row.locator('input[aria-label="销售仓库"]').fill(warehouse)
-            page.locator('.el-select-dropdown__item:visible').filter(has_text=warehouse).first.click()
-            expect(page.locator('.el-select-dropdown__item:visible').filter(has_text=warehouse)).to_have_count(0)
+            expect(entry.locator('.sale-line').filter(has_text=goods+suffix)).to_contain_text(warehouse)
+        for width in [1280,390,1600]:
+            page.set_viewport_size(dict(width=width,height=920))
+            page.wait_for_timeout(200)
+            assert entry.evaluate('el=>el.scrollWidth<=el.clientWidth+1'),width
         with page.expect_response('**/sale/order/draft*') as result:
-            page.get_by_role('button',name='保存',exact=True).first.click()
+            entry.get_by_role('button',name='保存订单').click()
         data=result.value.json()
         assert data['code']==10000, data.get('message')
         order=data['data']['id']
@@ -248,17 +303,46 @@ def ui(page,s):
         assert sql(s.state,'SELECT COUNT(*) FROM sor_info WHERE pid='+literal(order)+' AND warehouse='+literal(s.warehouse))=='2'
         assert float(sql(s.state,'SELECT actual FROM sor WHERE id='+literal(order)))==55
         editor_note=page.get_by_placeholder('请输入备注信息')
+        qty_input=entry.locator('.sale-line').filter(has_text=goods+'A').locator('input[aria-label="数量"]')
+        qty_input.fill('2')
+        qty_input.press('Tab')
+        expect(entry.locator('.next')).to_contain_text('85.0000')
+        entry.get_by_role('button',name='销售订单列表').click()
+        page.locator('.el-message-box:visible').get_by_role('button',name='继续编辑').click()
+        expect(qty_input).to_have_value('2.0000')
         editor_note.fill('unsaved change')
-        page.get_by_role('button',name='审核',exact=True).first.click()
-        expect(page.locator('.el-message:visible').filter(has_text='请先保存')).to_be_visible()
+        expect(entry.get_by_role('button',name='审核订单')).to_have_count(0)
+        expect(entry.get_by_role('button',name='保存修改')).to_be_enabled()
         assert sql(s.state,'SELECT examine FROM sor WHERE id='+literal(order))=='0'
-        page.goto(ROOT+'/sales-booking-report',wait_until='domcontentloaded')
+        with page.expect_response('**/sale/order/draft*') as update:
+            entry.get_by_role('button',name='保存修改').click()
+        assert update.value.json()['data']['id']==order
+        page.reload(wait_until='domcontentloaded')
+        expect(editor_note).to_have_value('unsaved change')
+        expect(qty_input).to_have_value('2.0000')
+        assert float(sql(s.state,'SELECT actual FROM sor WHERE id='+literal(order)))==85
+        qty_input.fill('1')
+        qty_input.press('Tab')
+        with page.expect_response('**/sale/order/draft*') as restored:
+            entry.get_by_role('button',name='保存修改').click()
+        assert restored.value.json()['data']['id']==order
+        assert float(sql(s.state,'SELECT actual FROM sor WHERE id='+literal(order)))==55
+        entry.get_by_role('button',name='审核订单').click()
+        expect(entry.get_by_role('button',name='开销售单')).to_be_enabled()
+        expect(qty_input).not_to_be_editable()
+        entry.get_by_role('button',name='反审核后修改').click()
+        page.locator('.el-message-box:visible').get_by_role('button',name='反审核并修改').click()
+        expect(entry.get_by_role('button',name='审核订单')).to_be_enabled()
+        assert sql(s.state,'SELECT examine FROM sor WHERE id='+literal(order))=='0'
+        expect(qty_input).to_be_editable()
+        print('PASS unified warehouse, qty 1-2-1, total 55-85-55, cancel leaving, refresh, approve and unlock')
+        entry.get_by_role('button',name='销售订单列表').click()
         query=page.locator('.quick-field input[placeholder="请输入单据编号"]').first
         query.fill(number)
         query.press('Enter')
         row=page.locator('.el-table__row:visible').filter(has_text=number).first
         expect(row).to_contain_text(customer)
-        row.get_by_text('详情',exact=True).click()
+        row.get_by_text('编辑 / 审核',exact=True).click()
         dialog=page.locator('.el-dialog:visible').last
         for suffix in 'AB':
             expect(dialog).to_contain_text(goods+suffix)
@@ -266,9 +350,11 @@ def ui(page,s):
         qty=dialog.locator('.el-table__row:visible').filter(has_text=goods+'A').first.locator('.editable-cell').nth(1)
         qty.fill('3')
         qty.press('Tab')
-        dialog.get_by_role('button',name='审核',exact=True).first.click()
-        expect(page.locator('.el-message:visible').filter(has_text='请先保存')).to_be_visible(timeout=3500)
+        expect(dialog.get_by_role('button',name='审核订单')).to_be_disabled()
         assert sql(s.state,'SELECT examine FROM sor WHERE id='+literal(order))=='0'
+        dialog.get_by_role('button',name='关闭',exact=True).last.click()
+        page.locator('.el-message-box:visible').get_by_role('button',name='继续编辑').click()
+        expect(qty).to_have_text('3')
         qty.fill('1')
         qty.press('Tab')
         from datetime import date,timedelta
@@ -279,55 +365,47 @@ def ui(page,s):
         note='QA reviewed '+number
         dialog.get_by_placeholder('请输入备注信息').fill(note)
         with page.expect_response('**/sale/order/saleOrdersList'):
-            with page.expect_response('**/sale/order/saleOrdersUpdate') as updated:
-                dialog.get_by_role('button',name='保存',exact=True).first.click()
+            with page.expect_response('**/sale/order/draft*') as updated:
+                dialog.get_by_role('button',name='保存修改',exact=True).click()
             assert updated.value.json()['code']==10000, updated.value.json().get('message')
+        expect(dialog.get_by_role('button',name='审核订单')).to_be_enabled()
+        dialog.get_by_role('button',name='关闭',exact=True).last.click()
         expect(dialog).to_have_count(0)
         assert sql(s.state,'SELECT arrival FROM sor WHERE id='+literal(order))==arrival
         assert sql(s.state,'SELECT data FROM sor WHERE id='+literal(order))==note
-        row.get_by_text('详情',exact=True).click()
+        row.get_by_text('编辑 / 审核',exact=True).click()
         expect(dialog.get_by_placeholder('请输入备注信息')).to_have_value(note)
         expect(dialog.get_by_placeholder('请选择到货日期')).to_have_value(arrival)
         print('PASS browser refuses unsaved approval and persists changed delivery date and remarks')
         print('PASS browser customer and two goods, warehouse, sale price and persisted list/detail')
-        dialog.get_by_role('button',name='审核',exact=True).first.click()
-        expect(dialog).to_have_count(0)
-        for label in ['销售单','采购订单']:
-            if label=='采购订单':
-                page.goto(ROOT+'/sales-booking-report',wait_until='domcontentloaded')
-                query.fill(number)
-                query.press('Enter')
-            row.get_by_text('详情',exact=True).click()
-            expect(dialog).to_contain_text(goods+'A')
-            dialog.get_by_role('button',name='生成',exact=True).first.hover()
-            page.locator('.el-dropdown-menu:visible').get_by_text(label,exact=True).click()
-            if label=='销售单':
-                page.wait_for_url('**/sales-order')
-                expect(page.locator('.customer-select input:visible').first).to_have_value(customer)
-                for suffix in 'AB':
-                    expect(page.locator('.el-table__row:visible').filter(has_text=goods+suffix).first).to_contain_text(warehouse)
-                with page.expect_response('**/sale/form/addSale') as saved:
-                    page.get_by_role('button', name='保存草稿', exact=True).first.click()
-                reply = saved.value.json()
-                assert reply['code'] == 10000, reply.get('message')
-                sale = reply['data']['id']
-                assert sql(s.state, 'SELECT customer FROM sell WHERE id='+literal(sale)) == s.customer
-                assert sql(s.state, 'SELECT COUNT(*) FROM sell_info WHERE pid='+literal(sale)) == '2'
-                assert sql(s.state, 'SELECT source FROM sell WHERE id='+literal(sale)) == order, 'Sales order link missing'
-                assert sql(s.state, 'SELECT COUNT(*) FROM sell_info si JOIN sor_info oi ON oi.id=si.source AND oi.goods=si.goods '
-                           'WHERE oi.pid='+literal(order)+' AND si.pid='+literal(sale)) == '2', 'Sales line links missing'
-                print('PASS downstream draft preserves both order and line identities')
-            else:
-                page.wait_for_url('**/purchase-booking')
-                entry=page.locator('.purchase-entry')
-                expect(entry.locator('.line')).to_have_count(2)
-                expect(entry.get_by_text('＋ 选择或关联供货商')).to_have_count(2)
-                expect(entry).not_to_contain_text(customer)
+        dialog.get_by_role('button',name='审核订单').click()
+        dialog.get_by_role('button',name='开销售单',exact=True).click()
+        page.wait_for_url('**/sales-order')
+        expect(page.locator('.customer-select input:visible').first).to_have_value(customer)
+        for suffix in 'AB':
+            expect(page.locator('.el-table__row:visible').filter(has_text=goods+suffix).first).to_contain_text(warehouse)
+        with page.expect_response('**/sale/form/addSale') as saved:
+            page.get_by_role('button', name='保存草稿并去核对', exact=True).first.click()
+        reply=saved.value.json()
+        assert reply['code']==10000,reply.get('message')
+        sale=reply['data']['id']
+        assert sql(s.state,'SELECT customer FROM sell WHERE id='+literal(sale))==s.customer
+        assert sql(s.state,'SELECT COUNT(*) FROM sell_info WHERE pid='+literal(sale))=='2'
+        assert sql(s.state,'SELECT source FROM sell WHERE id='+literal(sale))==order
+        assert sql(s.state,'SELECT COUNT(*) FROM sell_info si JOIN sor_info oi ON oi.id=si.source AND oi.goods=si.goods '
+                   'WHERE oi.pid='+literal(order)+' AND si.pid='+literal(sale))=='2'
+        print('PASS downstream draft preserves both order and line identities')
         ui_posting(page,s,order,number,sale,second)
+        entry.get_by_role('button',name='转采购订单').click()
+        page.wait_for_url('**/purchase-booking')
+        purchase=page.locator('.purchase-entry')
+        expect(purchase.locator('.line')).to_have_count(2)
+        expect(purchase.get_by_text('＋ 选择或关联供货商')).to_have_count(2)
+        expect(purchase).not_to_contain_text(customer)
         assert not errors,errors
         print('PASS approved sales order carries customer and goods into sales, only goods into purchase')
     except Exception:
-        print(page.locator('.el-message:visible,.el-alert:visible').all_inner_texts()[:5])
+        print(page.locator('.el-message:visible,.el-alert:visible,.next:visible,.fulfillment:visible').all_inner_texts()[:5])
         print(urlsplit(page.url).path,errors,page.locator('button:visible').all_inner_texts()[:14])
         raise
 

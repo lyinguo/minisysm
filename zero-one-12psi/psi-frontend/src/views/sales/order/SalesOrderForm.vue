@@ -488,6 +488,7 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch, inject } from 'vue'
 import { routeLocationKey } from 'vue-router'
+import { usePageRevisit } from '@/composables/usePageRevisit'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowUp, ArrowDown } from '@element-plus/icons-vue'
 import SalesOrderDetailDialog from './SalesOrderDetailDialog.vue'
@@ -796,11 +797,18 @@ const onImportData = (rows: any[]) => {
 
 /* 详情 */
 const detailVisible = ref(false)
-const currentRow = ref<RowData | null>(null)
+const currentRow = ref<Partial<RowData> | null>(null)
 const openDetail = (row: RowData) => {
   currentRow.value = row
   detailVisible.value = true
 }
+watch(()=>route?.path==='/sales-order-report' ? route.query.sale : undefined, (sale)=>{
+  if(typeof sale==='string' && sale){
+    currentRow.value={id:sale}
+    detailVisible.value=true
+  }
+},{immediate:true})
+usePageRevisit(()=>loadSaleList())
 const handleDetailSave = async () => {
   detailVisible.value = false
   await loadSaleList()

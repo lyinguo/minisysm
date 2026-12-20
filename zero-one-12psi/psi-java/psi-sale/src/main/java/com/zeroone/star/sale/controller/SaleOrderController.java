@@ -58,6 +58,11 @@ public class SaleOrderController implements SaleOrderApis {
         return JsonVO.success(relations.choices(kind,frame));
     }
 
+    @GetMapping("/shipments")
+    public JsonVO<java.util.Map<String,Object>> shipments(@RequestParam String id) {
+        return JsonVO.success(relations.shipments(id));
+    }
+
     @GetMapping("/approved")
     public JsonVO<java.util.Map<String,Object>> approved(@RequestParam String id) {
         return JsonVO.success(relations.approved(id));

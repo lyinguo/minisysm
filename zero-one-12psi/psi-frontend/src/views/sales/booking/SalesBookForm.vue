@@ -95,13 +95,13 @@
           </el-table-column>
 
           <!-- 操作列：灰描边、黑白配、无缝拼接、更多仅图标 -->
-          <el-table-column fixed="right" label="相关操作" width="170" align="center">
+          <el-table-column fixed="right" label="相关操作" width="216" align="center">
             <template #default="scope">
               <div class="op-row">
                 <el-button size="small" class="op-btn op-gray" @click="openDetail(scope.row)"
-                  >详情</el-button
+                  >{{ scope.row.examine === 1 ? '详情与出库' : '编辑 / 审核' }}</el-button
                 >
-                <el-button size="small" class="op-btn op-gray" @click="onDelete(scope.row)"
+                <el-button v-if="scope.row.examine===0 && scope.row.state===0" size="small" class="op-btn op-gray" @click="onDelete(scope.row)"
                   >删除</el-button
                 >
                 <el-dropdown trigger="click">
@@ -153,7 +153,7 @@
     <SalesBookDetailDialog
       v-model:visible="detailVisible"
       :record="currentRow"
-      @save="handleDetailSave"
+      @changed="loadTableData"
     />
   </div>
 </template>
@@ -197,11 +197,6 @@ const openDetail = (row: SaleOrderData) => {
   detailVisible.value = true
 }
 
-const handleDetailSave = (payload: any) => {
-  detailVisible.value = false
-  // 刷新列表
-  loadTableData()
-}
 
 // 表格数据
 const tableData = ref<SaleOrderData[]>([])

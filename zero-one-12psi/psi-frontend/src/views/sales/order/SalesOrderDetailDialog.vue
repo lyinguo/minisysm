@@ -6,12 +6,15 @@
     :close-on-press-escape="!saving"
     :show-close="!saving"
     class="sb-detail-dialog"
-    title="单据详情"
+    title="销售单详情"
+    :before-close="closeDetail"
   >
     <el-alert v-if="orgTreeError" :title="orgTreeError" type="error" :closable="false" show-icon><el-button link @click="loadOrgOptions">重新加载组织</el-button></el-alert>
     <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" show-icon><el-button link @click="loadDocument">重新加载单据</el-button></el-alert>
-    <el-alert v-if="isApproved || isChecked" :title="isApproved ? '已审核单据不能直接修改，请先按业务规则反审核。' : '已核对单据不能直接修改，请先反核对。'" type="info" :closable="false" />
-    <el-alert v-if="linkedOrder" type="info" :closable="false" :title="'来源订单 ' + (currentDocument?.header.sourceNumber || '待核实') + ' · 按订单约定开单，数量可分批调整。'" />
+    <el-alert v-if="currentDocument && !loading" :closable="false" :type="isApproved ? 'success':'info'"
+      :title="(linkedOrder ? '来源订单 ' + currentDocument.header.sourceNumber + ' · ' : '') + nextStep">
+      <el-button v-if="linkedOrder" :disabled="saving" link type="primary" @click="backToOrder">返回销售订单</el-button>
+    </el-alert>
     <!-- 顶部工具栏 -->
     <div ref="headerFormSectionRef" class="toolbar">
       <div class="left">
@@ -103,20 +106,19 @@
       <div class="right">
         <!-- 审核通过时：显示 生成 + 反审核 -->
         <template v-if="isApproved">
-          <el-button type="primary" :loading="returnPreviewLoading" :disabled="loading || saving || !!loadError" @click="generateSalesReturn">查看可退明细</el-button>
+          <el-button :loading="returnPreviewLoading" :disabled="loading || saving || !!loadError" @click="generateSalesReturn">查看可退明细</el-button>
 
           <el-button class="ml8" @click="toggleApprove">反审核</el-button>
         </template>
 
-        <!-- 未审核时：显示 保存 + 审核（隐藏“生成”） -->
         <template v-else>
-          <el-button type="primary" :loading="saving" :disabled="loading || !!loadError || isApproved || isChecked" @click="save">保存修改</el-button>
-          <el-button class="ml8" @click="toggleApprove">审核</el-button>
+          <el-button v-if="!isChecked && hasUnsavedChanges" type="primary" :loading="saving" :disabled="loading || !!loadError" @click="save">保存修改</el-button>
+          <el-button :type="isChecked || hasUnsavedChanges ? 'default' : 'primary'"
+            :disabled="saving || loading || !!loadError || hasUnsavedChanges" @click="toggleCheck">
+            {{ isChecked ? '反核对' : '核对' }}
+          </el-button>
+          <el-button :type="isChecked ? 'primary' : 'default'" :disabled="!isChecked || saving || loading || !!loadError" @click="toggleApprove">审核</el-button>
         </template>
-        <!-- ✅ 无论是否审核，都显示这个“核对 / 反核对” -->
-        <el-button class="ml8" @click="toggleCheck">
-          {{ isChecked ? '反核对' : '核对' }}
-        </el-button>
       </div>
     </div>
 
@@ -369,8 +371,8 @@
 
     <template #footer>
       <div class="dialog-footer">
-        <el-button :disabled="saving" @click="innerVisible = false">关闭</el-button>
-        <el-button type="primary" :loading="saving" :disabled="loading || !!loadError || isApproved || isChecked" @click="save">保存修改</el-button>
+        <el-button :disabled="saving" @click="closeDetail()">关闭</el-button>
+        <el-button v-if="!isApproved && !isChecked && hasUnsavedChanges" type="primary" :loading="saving" :disabled="loading || !!loadError" @click="save">保存修改</el-button>
       </div>
     </template>
   </el-dialog>
@@ -529,7 +531,7 @@ const isApproved = ref(false)
 const toggleApprove = async () => { await reviewCommand(true) }
 async function reviewCommand(audit: boolean) {
   if (loading.value || saving.value || loadError.value || !currentDocument.value) return
-  if (hasUnsavedChanges.value) { ElMessage.warning('请先保存未提交的修改，再重新打开核对'); return }
+  if (hasUnsavedChanges.value) { ElMessage.warning('请先保存修改，再核对销售单'); return }
   const reviewed = currentDocument.value
   const id = String(reviewed.header.id)
   const version = reviewed.version
@@ -551,6 +553,12 @@ const returnPreviewLoading = ref(false)
 const returnPreviewVisible = ref(false)
 const returnPreview = ref<SaleReturnGenerateData | null>(null)
 const returnRouter = useRouter()
+async function backToOrder(){
+  if(!currentDocument.value || !linkedOrder.value || saving.value || loading.value)return
+  if(hasUnsavedChanges.value){ElMessage.warning('请先保存销售单修改，再返回来源订单');return}
+  const failure=await returnRouter.push({path:'/sales-booking',query:{orderId:String(currentDocument.value.header.source)}})
+  if(!failure)innerVisible.value=false
+}
 async function continueReturnDraft() {
   const preview = returnPreview.value
   if (!preview) return
@@ -880,7 +888,7 @@ watch(
   }
 )
 
-watch(() => props.visible, value => {
+watch(() => props.visible ? props.record?.id : undefined, value => {
   if (value) { void loadOrgOptions(); void loadDocument() }
   else { documentSequence++; loading.value = false; returnPreviewVisible.value = false }
 }, { immediate: true })
@@ -959,7 +967,25 @@ watch(totalSum, value => {
   if (form) form.actualAmount = Number(value)
 })
 const documentNetAmount = computed(() => tableData.value.reduce((sum, line) => sum + Number(line.amount || 0), 0))
-const save = () => persistDraft(true)
+const nextStep = computed(() => {
+  if (isApproved.value) return '已审核出库。请核对收款和应收余额。'
+  if (isChecked.value) return '已核对，点击“审核”出库并登记收款和应收。修改前请先反核对。'
+  return hasUnsavedChanges.value
+    ? '请先保存修改，再核对销售单。'
+    : '请核实商品、出库数量和收款金额，确认无误后点击“核对”。'
+})
+async function closeDetail() {
+  if (saving.value) return
+  if (hasUnsavedChanges.value && !isApproved.value && !isChecked.value) {
+    try {
+      await ElMessageBox.confirm('销售单修改尚未保存，关闭后将丢失。', '关闭销售单', {
+        confirmButtonText: '放弃修改', cancelButtonText: '继续编辑'
+      })
+    } catch { return }
+  }
+  innerVisible.value = false
+}
+const save = () => persistDraft(!linkedOrder.value)
 async function persistDraft(closeAfter: boolean): Promise<boolean> {
   if (saving.value || loading.value || !currentDocument.value || isApproved.value || isChecked.value) return false
   saving.value = true
@@ -982,16 +1008,6 @@ async function persistDraft(closeAfter: boolean): Promise<boolean> {
 
 </script>
 <style scoped>
-/* ===== 按钮图标黑白化风格 ===== */
-:deep(.el-button) {
-  color: #333; /* 图标和文字黑色 */
-}
-
-:deep(.el-button:hover) {
-  color: #000; /* 悬浮时稍微深一点 */
-  background-color: #f5f5f5;
-}
-
 :deep(.el-icon svg) {
   width: 16px;
   height: 16px;
@@ -1086,6 +1102,8 @@ async function persistDraft(closeAfter: boolean): Promise<boolean> {
 /* 顶部工具栏固定 */
 .toolbar {
   display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   padding: 12px 0;

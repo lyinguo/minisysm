@@ -3,8 +3,9 @@
     v-model="innerVisible"
     fullscreen
     :close-on-click-modal="false"
+    :before-close="closeDetail"
     class="sb-detail-dialog"
-    title="单据详情"
+    title="销售订单详情" :show-close="!verifyLoading && !saveLoading" :close-on-press-escape="!verifyLoading && !saveLoading"
   >
     <!-- 顶部工具栏 -->
     <div class="toolbar">
@@ -39,31 +40,15 @@
       </div>
 
       <div class="right">
-        <!-- 审核通过时：显示 生成 + 反审核 -->
-        <template v-if="isApproved">
-          <el-dropdown :disabled="!ready || verifyLoading">
-            <el-button type="primary">
-              生成
-              <el-icon class="el-icon--right"><ArrowDown /></el-icon>
-            </el-button>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item @click="generateTo('sale')">销售单</el-dropdown-item>
-                <el-dropdown-item @click="generateTo('purchase')">采购订单</el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
-
-          <el-button class="ml8" :disabled="!ready || saveLoading" @click="toggleApprove" :loading="verifyLoading">反审核</el-button>
-        </template>
-
-        <!-- 未审核时：显示 保存 + 审核（隐藏"生成"） -->
-        <template v-else>
-          <el-button type="primary" :disabled="readOnlyOrder || !tableData.length" @click="save" :loading="saveLoading">保存</el-button>
-          <el-button class="ml8" :disabled="!ready || saveLoading" @click="toggleApprove" :loading="verifyLoading">审核</el-button>
+        <template v-if="!isApproved">
+          <el-button v-if="changed" type="primary" :disabled="readOnlyOrder || !tableData.length" @click="save" :loading="saveLoading">保存修改</el-button>
+          <el-button type="primary" :disabled="!ready || saveLoading || changed" @click="toggleApprove" :loading="verifyLoading">审核订单</el-button>
         </template>
       </div>
     </div>
+    <OrderFulfillment v-if="isApproved && ready && record?.id" :order-id="record.id" :disabled="verifyLoading || saveLoading"
+      @reverse="toggleApprove" @leave="innerVisible=false" />
+    <el-alert v-else-if="ready" :title="changed ? '订单有未保存的修改，请先保存再审核。' : '可直接修改客户、商品和数量。核对后点击“审核订单”，再开销售单。'" type="info" :closable="false" />
 
     <!-- 分割线 -->
     <div class="divider"></div>
@@ -269,10 +254,7 @@
           @close="showProductPopup = false"
         />
 
-        <!-- 已审核印章 -->
-        <transition name="fade-zoom">
-          <div v-if="isApproved" class="approved-stamp">已审核</div>
-        </transition>
+
 
         <!-- 状态栏 -->
         <div class="grid-status">
@@ -289,8 +271,7 @@
 
     <template #footer>
       <div class="dialog-footer">
-        <el-button @click="innerVisible = false">关闭</el-button>
-        <el-button type="primary" :disabled="readOnlyOrder || !tableData.length" @click="save">保存</el-button>
+        <el-button :disabled="verifyLoading || saveLoading" @click="closeDetail()">关闭</el-button>
       </div>
     </template>
   </el-dialog>
@@ -299,7 +280,7 @@
 <script setup lang="ts">
 import { ref, reactive, computed, watch, onMounted, getCurrentInstance } from 'vue'
 import { Search, ArrowDown } from '@element-plus/icons-vue'
-import { copyApprovedOrder } from '../orderCopy'
+import OrderFulfillment from './OrderFulfillment.vue'
 import SalesCustomerPicker from '../SalesCustomerPicker.vue'
 import { orderAmounts, orderFooter, restoreOrderFooter, reviewedLines } from './orderEditor'
 import { useSalesChoices, orderItems } from '../salesChoices'
@@ -307,10 +288,10 @@ import { useSalesChoices, orderItems } from '../salesChoices'
 const {customers, warehouseOptions, frame:choiceFrame, load:loadChoices, loading:choiceLoading, error:choiceError}=useSalesChoices('order')
 import OperationPopTable from '@/components/operationpoptable/OperationPopTable.vue'
 import { Setting, Edit, Delete, Refresh } from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { nextTick } from 'vue'
 import DocumentForm from '@/components/documentform/DocumentForm.vue'
-import { useRouter } from 'vue-router'
+
 
 
 // 导入API
@@ -358,7 +339,7 @@ const formatDateOnly = (dateString: string): string => {
 const saveLoading = ref(false)
 const verifyLoading = ref(false)
 
-const router = useRouter()
+const reviewedVersion = ref('')
 
 /* 审核状态 */
 const isApproved = ref(false)
@@ -371,6 +352,20 @@ function currentFields() {
     orderItems(tableData.value), orderFooter(documentFormRef.value?.formdata,header.documentDate)])
 }
 
+const changed = computed(() => ready.value && !isApproved.value && currentFields()!==savedFields.value)
+async function closeDetail() {
+  if (saveLoading.value || verifyLoading.value) return
+  if (changed.value) {
+    try {
+      await ElMessageBox.confirm('订单修改尚未保存，关闭后将丢失。', '关闭销售订单', {
+        confirmButtonText: '放弃修改', cancelButtonText: '继续编辑'
+      })
+    } catch {
+      return
+    }
+  }
+  innerVisible.value = false
+}
 const toggleApprove = async () => {
   if(!ready.value || verifyLoading.value || saveLoading.value)return
   if(savedFields.value!==currentFields()){
@@ -384,31 +379,27 @@ const toggleApprove = async () => {
 
   try {
     verifyLoading.value = true
+    if(isApproved.value) await ElMessageBox.confirm('反审核后才能修改订单，修改后需要重新审核。','反审核销售订单',{ confirmButtonText:'反审核并修改',cancelButtonText:'取消' })
     const num = isApproved.value ? 0 : 1 // 当前已审核则反审核，未审核则审核
     const response = await salesBookApi.verifySaleOrders({
       ids: [props.record.id],
-      versions: { [props.record.id]: props.record.version || '' },
+      versions: { [props.record.id]: reviewedVersion.value },
       num
     })
     if (response.code === 10000) {
       isApproved.value = !isApproved.value
       ElMessage.success(isApproved.value ? '审核成功' : '反审核成功')
-      emit('save', { ...props.record, examine: isApproved.value ? 1 : 0 })
+      emit('changed')
     } else {
       ElMessage.error(response.message || '操作失败')
     }
   } catch (error) {
-    console.error('操作失败:', error)
-    ElMessage.error('操作失败')
+    if(error!=='cancel' && error!=='close')ElMessage.error(error instanceof Error ? error.message : '操作失败')
   } finally {
     verifyLoading.value = false
   }
 }
 
-/* 生成下拉：携带数据并跳转 */
-function generateTo(type:'sale'|'purchase'){
-  return copyApprovedOrder(router,props.record?.id,type)
-}
 
 /** 计算 el 内（纯文本）的光标位置 */
 function getCaretPosition(el: HTMLElement): number {
@@ -717,7 +708,7 @@ interface Props {
   record?: SaleOrderData | null
 }
 const props = defineProps<Props>()
-const emit = defineEmits(['update:visible', 'save'])
+const emit = defineEmits(['update:visible', 'changed'])
 
 /* v-model:visible */
 const innerVisible = computed({
@@ -760,6 +751,7 @@ watch(
     const sequence=++loadSequence
     ready.value=false
     if (newRecord && newRecord.id) {
+      reviewedVersion.value=newRecord.version || ''
       footerKey.value++
       isApproved.value=newRecord.examine===1
       tableData.value=[]
@@ -838,23 +830,19 @@ const save = async () => {
     examine: isApproved.value ? 1 : 0,
     state: 0, // 未出库
     ...footer,
-    version: props.record.version,
+    version: reviewedVersion.value,
     frame: props.record.frame
   }
 
   try {
     saveLoading.value = true
-    let response
-    if (saveData.id) {
-      response = await salesBookApi.updateSaleOrder(saveData)
-    } else {
-      response = await salesBookApi.addSaleOrder(saveData)
-    }
-
-    if (response.code === 10000) {
-      ElMessage.success('保存成功')
-      emit('save', saveData)
-      innerVisible.value = false
+    const submitted=currentFields()
+    const response=await salesBookApi.saveDraft(saveData)
+    if (response.code === 10000 && response.data?.id===props.record.id && response.data?.version) {
+      reviewedVersion.value=response.data.version
+      savedFields.value=submitted
+      ElMessage.success('已保存修改，可继续审核订单')
+      emit('changed')
     } else {
       ElMessage.error(response.message || '保存失败')
     }
@@ -868,16 +856,6 @@ const save = async () => {
 </script>
 
 <style scoped>
-/* ===== 按钮图标黑白化风格 ===== */
-:deep(.el-button) {
-  color: #333; /* 图标和文字黑色 */
-}
-
-:deep(.el-button:hover) {
-  color: #000; /* 悬浮时稍微深一点 */
-  background-color: #f5f5f5;
-}
-
 :deep(.el-icon svg) {
   width: 16px;
   height: 16px;
@@ -945,6 +923,8 @@ const save = async () => {
 /* 顶部工具栏固定 */
 .toolbar {
   display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   padding: 12px 0;

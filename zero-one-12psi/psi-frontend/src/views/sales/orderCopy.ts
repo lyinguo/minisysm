@@ -47,6 +47,7 @@ export async function copyApprovedOrder(router: Router, id: string | undefined, 
     transfer = { target, order: result.data }
     await router.push(path)
     if (router.currentRoute.value.path !== path) transfer = undefined
+    else return true
   } catch (error) {
     transfer = undefined
     ElMessage.error(error instanceof Error ? error.message : '无法带入订单')

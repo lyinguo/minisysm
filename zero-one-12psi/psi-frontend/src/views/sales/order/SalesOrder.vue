@@ -2,7 +2,7 @@
   <div class="page-container">
     <el-alert v-if="orgTreeError" :title="orgTreeError" type="error" :closable="false" show-icon><el-button link @click="loadOrgOptions">重新加载组织</el-button></el-alert>
     <el-alert v-if="sourceOrder" type="info" :closable="false" show-icon
-      :title="'来源订单 ' + sourceOrder.number + ' · 可分批开单。草稿占用可开数量，审核后扣库存。'" />
+      :title="'来源订单 ' + sourceOrder.number + ' · 核实本次出库数量，可分批发货。点击“保存草稿并去核对”，审核销售单后才扣库存。'" />
     <!-- 商品表格区域 -->
     <div class="table-section">
       <!-- 表单和按钮行 -->
@@ -97,7 +97,7 @@
         <div class="action-buttons-container">
           <!-- 未审核状态：显示保存和刷新 -->
           <ButtonGroup v-if="!isAudited" align="right" gap="0px">
-            <BusinessButton action-type="save" custom-text="保存草稿" :loading="saving" :disabled="saving" @action="handleSave" />
+            <BusinessButton action-type="save" :custom-text="sourceOrder ? '保存草稿并去核对' : '保存草稿'" :loading="saving" :disabled="saving" @action="handleSave" />
             <el-button :disabled="saving" @click="startNewSale">新开一单</el-button>
           </ButtonGroup>
 
@@ -1579,7 +1579,12 @@ async function handleSave() {
       isAudited.value = Boolean(response.data?.examine)
       validTableData.forEach((row, index) => { row.id = response.data?.items?.[index]?.id })
 
-      ElMessage.success(`销售草稿已保存。核对或审核请进入“查询已保存单据”。`)
+      if(sourceOrder.value && savedId.value){
+        const sale=savedId.value
+        const failure=await router.push({path:'/sales-order-report',query:{sale,number:headerForm.documentNumber}})
+        if(!failure)await clearSale()
+        else ElMessage.warning('销售单已保存，请从销售单列表打开并核对')
+      } else ElMessage.success('销售草稿已保存，可在销售单列表核对、审核。')
     } else {
       ElMessage.error(response.message || '保存失败')
     }
@@ -1597,6 +1602,10 @@ async function startNewSale() {
     await ElMessageBox.confirm('已保存的草稿仍可在销售单列表查看，未保存的输入将清空。', '新开一单',
       {confirmButtonText:'新开一单',cancelButtonText:'继续编辑'})
   } catch { return }
+  await clearSale()
+}
+
+async function clearSale() {
   sourceOrder.value=undefined
   savedId.value=savedVersion.value=''
   isAudited.value=isChecked.value=false
