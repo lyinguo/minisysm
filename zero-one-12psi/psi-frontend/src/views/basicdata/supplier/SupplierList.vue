@@ -46,9 +46,10 @@
         <el-table-column label="应付余额（元）" min-width="136" align="right">
           <template #default="{row}">{{ formatAmount(row.balance) }}</template>
         </el-table-column>
-        <el-table-column label="操作" fixed="right" width="174" align="center">
+        <el-table-column label="操作" fixed="right" width="248" align="center">
           <template #default="{row}">
             <div v-if="row.id" class="actions">
+              <el-button link type="primary" @click="catalogSupplier=row">供应商品</el-button>
               <el-button link type="primary" @click="openSupplier(row, 'view')">详情</el-button>
               <el-button link type="primary" @click="openSupplier(row, 'edit')">编辑</el-button>
               <el-button link type="danger" @click="remove(row)">删除</el-button>
@@ -57,6 +58,7 @@
         </el-table-column>
       </template>
     </NormalTable>
+    <SupplyLinks v-if="catalogSupplier" :subject="{id:String(catalogSupplier.id),name:catalogSupplier.name || '',number:catalogSupplier.number}" reverse @close="catalogSupplier=null" />
     <nav class="supplier-pager" aria-label="供应商分页">
       <span class="page-summary" role="status">
         {{ loading ? `正在加载第 ${requestedPage} 页…` : `共 ${page.total} 条 · 第 ${page.pageIndex} / ${pageCount} 页` }}
@@ -171,10 +173,12 @@ import NormalTable from '@/components/normaltable/NormalTable.vue'
 import { createPageDTO } from '@/components/normaltable/type'
 import { SupplierAPI, type Supplier } from '@/apis/basicdata/supplier'
 import { CustomerAPI } from '@/apis/basicdata/customer'
+import SupplyLinks from '../SupplyLinks.vue'
 import OwnershipFields from '../customer/OwnershipFields.vue'
 import { buildDirectory, type Directory } from '../customer/ownership'
 import { readContacts, writeContacts, ratePercent, storedRate, type Contact } from './supplierFields'
 
+const catalogSupplier = ref<Supplier|null>(null)
 const emptySearch = () => ({ name: '', code: '', category: '', frame: '', belongUser: '', remark: '' })
 const search = reactive(emptySearch())
 const filters = ref(emptySearch())

@@ -138,6 +138,8 @@
     </div>
   </div>
 
+  <SupplyLinks v-if="supplyProduct" :subject="{id:String(supplyProduct.id), name:supplyProduct.name, number:supplyProduct.code}"
+    @close="supplyProduct=null" />
   <!-- 商品编辑对话框 -->
   <el-dialog
     v-model="dialogVisible"
@@ -642,6 +644,7 @@ import {
   type MyTableColumn,
   type MyTableOperationsBtn
 } from '@/components/normaltable/type'
+import SupplyLinks from '../SupplyLinks.vue'
 import { ProductAPI } from '@/apis/basicdata/product'
 import { downloadTemplate, productHeaders, exportRecords } from '@/utils/masterWorkbook'
 import type { ProductQuery, AddProductRequest } from '@/apis/basicdata/product'
@@ -931,11 +934,13 @@ const tabdatacolumns: MyTableColumn[] = [
   { prop: 'unit', label: '商品单位', width: 80 },
   { prop: 'barcode', label: '商品条码', width: 150 },
   { prop: 'remark', label: '备注' },
-  { prop: 'operate', label: '相关操作', width: 150, fixed: 'right' }
+  { prop: 'operate', label: '相关操作', width: 225, fixed: 'right' }
 ]
 
 // 表格操作按钮配置
+const supplyProduct = ref<Product|null>(null)
 const taboperbtns: MyTableOperationsBtn[] = [
+  { text:'供货商', attr:{size:'small',type:'primary'}, evtname:'suppliers' },
   {
     text: '详情',
     attr: {
@@ -967,7 +972,9 @@ const taboperbtns: MyTableOperationsBtn[] = [
 
 // 表格操作处理函数
 const handleTableOperClick = (index: number, row: Product, evtname: string) => {
-  if (evtname === 'view') {
+  if (evtname === 'suppliers') {
+    supplyProduct.value = row
+  } else if (evtname === 'view') {
     handleView(row)
   } else if (evtname === 'delete') {
     handleDelete(row)

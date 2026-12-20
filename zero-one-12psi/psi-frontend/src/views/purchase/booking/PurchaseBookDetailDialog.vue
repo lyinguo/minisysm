@@ -43,7 +43,16 @@
             destroy-on-close
           >
             <div @click.stop @mousedown.stop @mouseup.stop>
-              <Supplier @search="handleSupplierSearch" />
+              <p>这里仅列出能供应本单全部商品的供货商。缺少关系时，请先在商品管理中关联。</p>
+              <el-input v-model="supplierSearch" placeholder="按供应商名称或编号搜索" clearable />
+              <el-alert v-if="supplierError" type="error" :title="supplierError" :closable="false" />
+              <el-table v-loading="loadingSuppliers" :data="matchingSuppliers" max-height="300" empty-text="没有匹配的供货商">
+                <el-table-column prop="name" label="供应商" />
+                <el-table-column prop="number" label="编号" />
+                <el-table-column label="操作" width="90">
+                  <template #default="{row}"><el-button link type="primary" @click="handleSupplierSearch(row)">选用</el-button></template>
+                </el-table-column>
+              </el-table>
             </div>
             <template #footer>
               <div @click.stop @mousedown.stop @mouseup.stop>
@@ -385,7 +394,6 @@
 <script setup lang="ts">
 import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { ArrowDown, Setting, Edit, Delete, Refresh } from '@element-plus/icons-vue'
-import Supplier from '@/components/goodSearchConpoent/Supplier.vue'
 import OperationPopTable from '@/components/operationpoptable/OperationPopTable.vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { nextTick } from 'vue'
@@ -449,6 +457,25 @@ const orderId = ref<string | number>('')
 
 // 供应商选择对话框
 const showSupplierDialog = ref(false)
+const loadingSuppliers = ref(false), supplierError=ref(''),supplierSearch=ref('')
+const supplierList=ref<Array<{id:string;name:string;number:string}>>([])
+const matchingSuppliers=computed(()=>supplierList.value.filter(row=>
+  [row.name,row.number].some(value=>value?.toLowerCase().includes(supplierSearch.value.trim().toLowerCase()))))
+watch(showSupplierDialog,async visible=>{
+  if(!visible)return
+  supplierList.value=[]
+  supplierSearch.value=''
+  supplierError.value=''
+  loadingSuppliers.value=true
+  try{
+    const goods=tableData.value.filter(r=>r.productName).map(r=>String(r.goodsId || ''))
+    const result=await PurchaseOrderAPI.eligibleSuppliers({order:String(orderId.value),goods})
+    if(result.code!==10000 || !result.data)throw new Error(result.message || '查询可选供货商失败')
+    supplierList.value=result.data
+  }catch(error){
+    supplierError.value=error instanceof Error ? error.message : '查询可选供货商失败'
+  }finally{loadingSuppliers.value=false}
+})
 
 // 处理供应商搜索
 function handleSupplierSearch(params: any) {

@@ -26,6 +26,10 @@ class SubmissionSuite(SplitSuite, ReceiveSuite):
         body = self.body()
         first, second = self.split(body)['data']
         self.source = first['id']
+        candidates = dict(order=self.source, goods=[self.goods,self.goods])
+        assert {row['id'] for row in self.call('POST', 'supply/eligible', candidates)['data']} == {self.supplier,self.other}
+        candidates['goods'].append(uuid4().hex)
+        assert not self.call('POST', 'supply/eligible', candidates)['data']
         self.lines = sql(self.state, 'SELECT id FROM bor_info WHERE pid=' + literal(self.source)).splitlines()
         assert self.link(self.supplier, False)['code'] == 10000
         assert self.send(first)['code'] != 10000
@@ -98,6 +102,9 @@ class SubmissionSuite(SplitSuite, ReceiveSuite):
         options = self.call('GET', 'supply/options?goods=' + self.goods)['data']
         ids = {s['id'] for s in options}
         assert self.other not in ids and self.supplier in ids
+        assert self.call('GET','supply/products?supplier='+self.other)['code'] != 10000
+        eligible = {s['id'] for s in self.call('POST','supply/eligible',{})['data']}
+        assert self.other not in eligible and self.supplier in eligible
         self.unchanged()
         print('PASS storage failure rollback, retry, buyer submits own order only, approval and catalog permissions separate')
 
@@ -144,6 +151,30 @@ def browser_flow(page, suite):
     page.goto(ROOT+'/login', wait_until='domcontentloaded')
     sign_in(page)
     page.locator('.dashboard-section-heading').first.wait_for()
+    page.goto(ROOT+'/product-manage', wait_until='domcontentloaded')
+    query = page.locator('.operation-left input:visible').first
+    query.fill(goods+'B')
+    query.press('Enter')
+    page.locator('.el-table__row:visible').filter(has_text=goods+'B').first.get_by_text('供货商',exact=True).click()
+    dlg = page.locator('.el-dialog:visible').last
+    dlg.get_by_placeholder('按供应商名称或编号搜索').fill(supplier+'B')
+    with page.expect_response('**/purchase-order/supply') as linked:
+        dlg.get_by_text('关联',exact=True).click()
+    assert linked.value.json()['code']==10000
+    dlg.get_by_text('关闭',exact=True).click()
+    page.goto(ROOT+'/supplier-manage', wait_until='domcontentloaded')
+    query = page.get_by_placeholder('供应商名称',exact=True)
+    query.fill(supplier+'B')
+    query.press('Enter')
+    page.locator('.el-table__row:visible').filter(has_text=supplier+'B').first.get_by_text('供应商品',exact=True).click()
+    dlg.get_by_placeholder('按商品名称或编号搜索').fill(goods+'B')
+    expect(dlg.locator('.el-table__row:visible').first).to_contain_text('已关联')
+    dlg.get_by_text('停用',exact=True).click()
+    with page.expect_response('**/purchase-order/supply') as stopped:
+        page.locator('.el-message-box:visible .el-button--primary').click()
+    assert stopped.value.json()['code']==10000
+    expect(dlg.locator('.el-table__row:visible').first).to_contain_text('已停用')
+    print('PASS product to supplier, reverse lookup and disable')
     page.goto(ROOT+'/purchase-booking', wait_until='domcontentloaded')
     entry = page.locator('.purchase-entry')
     entry.get_by_text('添加商品', exact=True).click()
@@ -156,9 +187,9 @@ def browser_flow(page, suite):
     first = entry.locator('.line').filter(has_text=goods+'A')
     other = entry.locator('.line').filter(has_text=goods+'B')
     expect(first.locator('.supplier')).to_contain_text(supplier+'A')
-    other.get_by_text('＋ 关联供货商').click()
+    other.get_by_text('＋ 选择或关联供货商').click()
     page.get_by_placeholder('按供应商名称或编号搜索').fill(supplier+'B')
-    page.locator('.el-table__row:visible').filter(has_text=supplier+'B').get_by_text('关联并选用').click()
+    page.locator('.el-table__row:visible').filter(has_text=supplier+'B').get_by_text('启用并选用').click()
     expect(other.locator('.supplier')).to_contain_text(supplier+'B')
     assert sql(suite.state, 'SELECT supplier FROM psi_goods_supplier WHERE goods='+literal(second)+' AND enabled=1') == suite.other
     for row in (first, other):

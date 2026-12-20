@@ -18,20 +18,57 @@ public class PurchaseSupplyService {
     }
     private void valid(String goods,String supplier,String frame) {
         if(goods==null || db.queryForObject("SELECT COUNT(*) FROM goods WHERE id=?",Integer.class,goods)!=1) throw new IllegalArgumentException("商品不存在，请重新选择");
+        validFrame(frame);
+        if(supplier!=null)validSupplier(supplier,frame);
+    }
+    private void validFrame(String frame){
         if(frame==null || "0".equals(frame) || db.queryForObject("SELECT COUNT(*) FROM frame WHERE id=?",Integer.class,frame)!=1) throw new IllegalArgumentException("请先为当前账号设置实际制单组织");
-        if(supplier!=null && db.queryForObject("SELECT COUNT(*) FROM supplier WHERE id=? AND (frame=? OR frame='0')",Integer.class,supplier,frame)!=1) throw new IllegalArgumentException("供应商不存在或不属于当前组织");
+    }
+    private void validSupplier(String supplier,String frame){
+        if(supplier==null || db.queryForObject("SELECT COUNT(*) FROM supplier WHERE id=? AND (frame=? OR frame='0')",Integer.class,supplier,frame)!=1) throw new IllegalArgumentException("该供应商不属于当前制单组织或已不存在，请先核实供应商的所属组织");
     }
     public List<Map<String,Object>> list(String goods) {
         UserDTO actor=access.authorize("/purchase-order/add");valid(goods,null,actor.getFrameId());
         return db.queryForList("SELECT s.id,s.name,s.number,c.enabled FROM psi_goods_supplier c JOIN supplier s ON s.id=c.supplier WHERE c.frame=? AND c.goods=? AND (s.frame=? OR s.frame='0') ORDER BY c.enabled DESC,s.number,s.id",actor.getFrameId(),goods,actor.getFrameId());
     }
     public List<Map<String,Object>> options(String goods) {
-        access.authorize("/purchase-order/add");
         String frame=access.authorize("/purchase-order/supply/manage").getFrameId();
         valid(goods,null,frame);
         return db.queryForList("SELECT s.id,s.name,s.number,CAST(c.enabled AS SIGNED) AS enabled FROM supplier s "
             +"LEFT JOIN psi_goods_supplier c ON c.supplier=s.id AND c.goods=? AND c.frame=? "
             +"WHERE s.frame=? OR s.frame='0' ORDER BY c.enabled DESC,s.number,s.id",goods,frame,frame);
+    }
+    /** The same catalog, viewed from the supplier side. A public supplier still has per-frame links. */
+    public List<Map<String,Object>> products(String supplier) {
+        String frame=access.authorize("/purchase-order/supply/manage").getFrameId();
+        validFrame(frame);
+        validSupplier(supplier,frame);
+        return db.queryForList("SELECT g.id,g.name,g.number,g.spec,g.unit,CAST(c.enabled AS SIGNED) AS enabled FROM goods g "
+            +"LEFT JOIN psi_goods_supplier c ON c.goods=g.id AND c.supplier=? AND c.frame=? "
+            +"ORDER BY c.enabled DESC,g.number,g.id",supplier,frame);
+    }
+    /** A direct receipt uses the actor's frame. Revised orders need one supplier covering every line. */
+    public List<Map<String,Object>> eligible(String order,List<String> goods) {
+        if(order==null){
+            String frame=access.authorize("/purchase-note/add").getFrameId();
+            validFrame(frame);
+            return db.queryForList("SELECT id,name,number FROM supplier WHERE frame=? OR frame='0' ORDER BY number,id",frame);
+        }
+        UserDTO actor=access.authorize("/purchase-order/update");
+        List<String> frames=db.queryForList("SELECT frame FROM bor WHERE id=?",String.class,order);
+        if(frames.size()!=1)throw new IllegalArgumentException("采购订单不存在");
+        String frame=frames.get(0);
+        access.requireFrame(actor,frame);
+        validFrame(frame);
+        if(goods==null || goods.isEmpty() || goods.size()>200 || goods.stream().anyMatch(id->id==null || id.trim().isEmpty()))
+            throw new IllegalArgumentException("请先选择订单商品");
+        Set<String> unique=new LinkedHashSet<>(goods);
+        List<Object> args=new ArrayList<>();
+        args.add(frame);args.add(frame);args.addAll(unique);args.add(unique.size());
+        String placeholders=String.join(",",Collections.nCopies(unique.size(),"?"));
+        return db.queryForList("SELECT s.id,s.name,s.number FROM supplier s JOIN psi_goods_supplier c ON c.supplier=s.id "
+            +"WHERE c.frame=? AND (s.frame=? OR s.frame='0') AND c.enabled=1 AND c.goods IN ("+placeholders+") "
+            +"GROUP BY s.id,s.name,s.number HAVING COUNT(DISTINCT c.goods)=? ORDER BY s.number,s.id",args.toArray());
     }
     private void lock(String frame) {
         String scope="supply:"+frame;

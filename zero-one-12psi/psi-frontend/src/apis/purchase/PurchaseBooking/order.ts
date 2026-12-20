@@ -315,7 +315,7 @@ export interface PurchaseOrderGenerateDataDTO {
  * 采购订单 API
  */
 export class PurchaseOrderAPI {
-  private static http = useHttp()
+  private static get http() { return useHttp() }
   private static orderError(error: any, fallback: string): Error {
     const payload = error?.response?.data ?? error?.data ?? error?.responseData
     const message = typeof payload?.data === 'string' && payload.data.trim()
@@ -364,6 +364,12 @@ export class PurchaseOrderAPI {
 
   static submission(id: string, version: string, submit: boolean) {
     return this.http.post<{submitted:boolean; version:string}>(`${currBaseUrl}/submission`, {id, version, submit}, {upType:DataUpType.json})
+  }
+  static supplyProducts(supplier: string) {
+    return this.http.get<Array<{id:string; name:string; number:string; spec?:string; enabled?:number|null}>>(`${currBaseUrl}/supply/products?supplier=${encodeURIComponent(supplier)}`)
+  }
+  static eligibleSuppliers(revision?: {order:string; goods:string[]}) {
+    return this.http.post<Array<{id:string; name:string; number:string}>>(`${currBaseUrl}/supply/eligible`, revision || {}, {upType:DataUpType.json})
   }
   static supplyOptions(goods: string) {
     return this.http.get<Array<{id:string;name:string;number:string;enabled?:number|null}>>(`${currBaseUrl}/supply/options?goods=${encodeURIComponent(goods)}`)

@@ -9,24 +9,9 @@
           <!-- 供应商 -->
           <div class="form-item">
             <label class="form-label">供应商</label>
-            <el-select
-              v-model="supplierId"
-              filterable
-              clearable
-              placeholder="请选择供应商"
-              class="supplier-input"
-              style="width: 220px"
-              :loading="supplierLoading"
-              @change="handleSupplierSelectChange"
-              @clear="handleClearSupplier"
-            >
-              <el-option
-                v-for="item in supplierOptions"
-                :key="item.id"
-                :label="`${item.name}${item.code ? ' (' + item.code + ')' : ''}`"
-                :value="item.id"
-              />
-            </el-select>
+            <el-select-v2 v-model="supplierId" filterable clearable placeholder="请选择本组织或公共供应商"
+              class="supplier-input" style="width: 250px" :loading="supplierLoading"
+              :options="supplierChoices" @change="handleSupplierSelectChange" @clear="handleClearSupplier" />
           </div>
 
           <!-- 单据日期 -->
@@ -372,11 +357,14 @@ import Price from '@/components/ag-Grid/Price.vue'
 
 import { nextTick } from 'vue'
 import { ArrowDown } from '@element-plus/icons-vue'
-import { SupplierAPI } from '@/apis/basicdata/supplier'
+import { PurchaseOrderAPI } from '@/apis/purchase/PurchaseBooking/order'
 import { CommonAPI } from '@/apis/common/api'
 
 const supplierOptions = ref<Array<{ id: string; name: string; code: string }>>([])
 const supplierLoading = ref(false)
+const supplierChoices = computed(() => supplierOptions.value.map(item => ({
+  value:item.id, label:item.code ? `${item.name} (${item.code})` : item.name
+})))
 const warehouseOptions = ref<Array<{ id: string; name: string }>>([])
 const batchWarehouseId = ref<string | null>(null)
 const supplierId = ref<string | null>(null)
@@ -384,8 +372,9 @@ const supplierId = ref<string | null>(null)
 async function loadSupplierOptions() {
   supplierLoading.value = true
   try {
-    const result = await SupplierAPI.getSupplierList({ pageIndex: 1, pageSize: 500 })
-    const rows = result?.data?.rows || []
+    const result = await PurchaseOrderAPI.eligibleSuppliers()
+    if (result.code !== 10000 || !Array.isArray(result.data)) throw new Error(result.message || '加载供应商失败')
+    const rows = result.data
     supplierOptions.value = rows
       .map((row: any) => ({
         id: String(row.id ?? ''),

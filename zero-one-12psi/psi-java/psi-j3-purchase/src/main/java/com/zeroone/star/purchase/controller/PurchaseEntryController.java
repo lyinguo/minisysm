@@ -21,6 +21,15 @@ public class PurchaseEntryController {
     public JsonVO<List<Map<String,Object>>> options(@RequestParam String goods) {
         return JsonVO.success(supply.options(goods));
     }
+    @GetMapping("/supply/products")
+    public JsonVO<List<Map<String,Object>>> products(@RequestParam String supplier) {
+        return JsonVO.success(supply.products(supplier));
+    }
+    @Data public static class EligibilityRequest {private String order;private List<String> goods;}
+    @PostMapping("/supply/eligible")
+    public JsonVO<List<Map<String,Object>>> eligible(@RequestBody EligibilityRequest request) {
+        return JsonVO.success(supply.eligible(request.order,request.goods));
+    }
     @Data public static class SubmissionRequest {private String id,version;private Boolean submit;}
     @PostMapping("/submission")
     public JsonVO<Map<String,Object>> submission(@RequestBody SubmissionRequest request) {

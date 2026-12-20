@@ -97,11 +97,11 @@
                 >
               </el-select>
               <el-button link type="primary" :disabled="saving" @click="openSupply(row)"
-                >管理</el-button
+                >更多供货商</el-button
               >
             </template>
             <el-button v-else type="primary" plain :disabled="saving" @click="openSupply(row)"
-              >＋ 关联供货商</el-button
+              >＋ 选择或关联供货商</el-button
             >
           </div>
         </div>
@@ -173,10 +173,8 @@
       />
       <div v-if="missingSuppliers" class="warning">
         还有
-        {{
-          missingSuppliers
-        }}
-        行未选供货商。没有可选项时，请点击该行「关联供货商」，确认对方能供应这个商品。
+        {{ missingSuppliers }}
+        行未选供货商。没有可选项时，请点击该行「选择或关联供货商」，确认对方能供应这个商品。
       </div>
     </section>
 
@@ -197,65 +195,19 @@
       <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
     </section>
     <OperationPopTable v-if="productsOpen" @confirm="addProducts" @close="productsOpen = false" />
-    <el-dialog
-      v-model="supplyOpen"
-      title="选择供货商"
-      width="min(690px,94vw)"
-      destroy-on-close
-      :close-on-click-modal="false"
-      :show-close="!linking"
-      :close-on-press-escape="!linking"
-    >
-      <template v-if="supplyRow">
-        <strong>{{ supplyRow.productName }} · {{ supplyRow.productCode }}</strong>
-        <p>
-          仅列出本组织和公共供应商。确认能供货后，点击「关联并选用」，下次采购该商品时就可以直接选择。
-        </p>
-        <el-input v-model="keyword" clearable placeholder="按供应商名称或编号搜索" />
-        <el-alert v-if="linkError" :title="linkError" type="error" :closable="false" />
-        <el-table
-          v-loading="loadingLinks"
-          :data="optionsPage"
-          max-height="340"
-          empty-text="没有可选供应商，请核对搜索条件和供应商所属组织"
-        >
-          <el-table-column prop="name" label="供应商" min-width="145" />
-          <el-table-column prop="number" label="编号" min-width="100" />
-          <el-table-column label="供货关系" width="90">
-            <template #default="{ row }">{{
-              row.enabled == null ? '未关联' : row.enabled ? '已关联' : '已停用'
-            }}</template>
-          </el-table-column>
-          <el-table-column label="操作" width="142" align="center">
-            <template #default="{ row }">
-              <el-button type="primary" link :disabled="linking" @click="choose(row)">
-                {{ row.enabled == null ? '关联并选用' : row.enabled ? '选用' : '启用并选用' }}
-              </el-button>
-              <el-button
-                v-if="row.enabled"
-                link
-                type="danger"
-                :disabled="linking"
-                @click="disable(row)"
-                >停用</el-button
-              >
-            </template>
-          </el-table-column>
-        </el-table>
-        <el-pagination
-          v-if="filteredOptions.length > pageSize"
-          v-model:current-page="supplyPage"
-          :page-size="pageSize"
-          :total="filteredOptions.length"
-          layout="total, prev, pager, next"
-          small
-        />
-      </template>
-      <template #footer>
-        <el-button :disabled="linking" @click="goManage">供应商资料</el-button>
-        <el-button :disabled="linking" @click="supplyOpen = false">关闭</el-button>
-      </template>
-    </el-dialog>
+    <SupplyLinks
+      v-if="supplyRow"
+      :subject="{
+        id: goodsId(supplyRow),
+        name: supplyRow.productName,
+        number: supplyRow.productCode
+      }"
+      pick
+      @select="choose"
+      @changed="loadSupply(supplyRow)"
+      @close="supplyRow = null"
+      @manage="goManage"
+    />
   </section>
 </template>
 <script setup lang="ts">
@@ -268,7 +220,7 @@ import { PurchaseOrderAPI } from '@/apis/purchase/PurchaseBooking/order'
 import { purchaseSelectionRows } from '@/utils/purchaseEntry'
 import OperationPopTable from '@/components/operationpoptable/OperationPopTable.vue'
 import OrderSubmission from './OrderSubmission.vue'
-import { ElMessageBox } from 'element-plus'
+import SupplyLinks from '@/views/basicdata/SupplyLinks.vue'
 type Row = Record<string, any>
 type Supplier = { id: string; name: string; number: string; enabled: number }
 const router = useRouter(),
@@ -300,29 +252,7 @@ const warehouseOptions = computed(() =>
 )
 const catalog = reactive<Record<string, Supplier[]>>({}),
   supplyError = reactive<Record<string, string>>({})
-type Option = Omit<Supplier, 'enabled'> & { enabled?: number | null }
-const supplyOpen = ref(false),
-  supplyRow = ref<Row | null>(null),
-  linking = ref(false),
-  linkError = ref('')
-const options = ref<Option[]>([]),
-  keyword = ref(''),
-  loadingLinks = ref(false)
-const filteredOptions = computed(() => {
-  const query = keyword.value.trim().toLowerCase()
-  if (!query) return options.value
-  return options.value.filter((s) =>
-    [s.name, s.number].some((value) => value?.toLowerCase().includes(query))
-  )
-})
-const pageSize = 10
-const supplyPage = ref(1)
-const optionsPage = computed(() =>
-  filteredOptions.value.slice((supplyPage.value - 1) * pageSize, supplyPage.value * pageSize)
-)
-watch(keyword, () => {
-  supplyPage.value = 1
-})
+const supplyRow = ref<Row | null>(null)
 const saved = ref<
   Array<{
     id: string
@@ -415,80 +345,25 @@ function selectSupplier(row: Row, id: string) {
   row.supplierId = id || ''
   row.supplierName = activeSupply(row).find((s) => s.id === id)?.name || ''
 }
-let optionRequest = 0
-async function openSupply(row: Row) {
-  const current = ++optionRequest
+function openSupply(row: Row) {
   supplyRow.value = row
-  supplyPage.value = 1
-  keyword.value = ''
-  linkError.value = ''
-  options.value = []
-  supplyOpen.value = true
-  loadingLinks.value = true
-  try {
-    const result = await PurchaseOrderAPI.supplyOptions(goodsId(row))
-    if (current !== optionRequest) return
-    if (result.code === 403)
-      throw new Error('当前账号不能维护供货关系，请联系有权限的同事关联商品和供应商。')
-    if (result.code !== 10000 || !Array.isArray(result.data))
-      throw new Error(result.message || '供应商加载失败')
-    options.value = result.data
-  } catch (e) {
-    if (current === optionRequest)
-      linkError.value = e instanceof Error ? e.message : '请检查供货关系管理权限或重试'
-  } finally {
-    if (current === optionRequest) loadingLinks.value = false
-  }
 }
 function goManage() {
   persist()
-  supplyOpen.value = false
+  supplyRow.value = null
   void router.push('/supplier-manage')
 }
-async function disable(supplier: Option) {
-  try {
-    await ElMessageBox.confirm(
-      `停用后，本组织将不能再向「${supplier.name}」采购该商品，未审核订单也会受到影响。确认停用？`,
-      '停用供货关系',
-      { type: 'warning' }
-    )
-  } catch {
-    return
-  }
-  await changeSupply(supplier, false)
-}
-async function choose(supplier: Option) {
-  if (!supplyRow.value) return
-  if (!supplier.enabled || !activeSupply(supplyRow.value).some((item) => item.id === supplier.id)) {
-    await changeSupply(supplier, true)
-    return
-  }
-  selectSupplier(supplyRow.value, supplier.id)
-  supplyOpen.value = false
-}
-async function changeSupply(supplier: Option, enabled: boolean) {
-  if (linking.value || !supplyRow.value) return
+async function choose(id: string) {
   const row = supplyRow.value
-  linking.value = true
-  linkError.value = ''
-  try {
-    const result = await PurchaseOrderAPI.setSupply(goodsId(row), supplier.id, enabled)
-    if (result.code !== 10000) throw new Error(result.message || '供货关系保存失败')
-    supplier.enabled = enabled ? 1 : 0
-    await loadSupply(row)
-    if (supplyError[goodsId(row)]) throw new Error('关系已保存，请关闭后重新加载供货商')
-    if (enabled) {
-      if (!activeSupply(row).some((s) => s.id === supplier.id))
-        throw new Error('供货关系已变化，请重新选择')
-      selectSupplier(row, supplier.id)
-      supplyOpen.value = false
-      error.value = ''
-    }
-  } catch (e) {
-    linkError.value = e instanceof Error ? e.message : '供货关系保存失败'
-  } finally {
-    linking.value = false
+  if (!row) return
+  supplyRow.value = null
+  await loadSupply(row)
+  if (!activeSupply(row).some((s) => s.id === id)) {
+    error.value = supplyError[goodsId(row)] || '供货关系已变化，请重新选择'
+    return
   }
+  selectSupplier(row, id)
+  error.value = ''
 }
 async function save() {
   if (saving.value) return
