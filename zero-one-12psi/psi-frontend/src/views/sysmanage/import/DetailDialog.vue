@@ -7,27 +7,24 @@
       </el-descriptions-item>
 
       <el-descriptions-item label="存储方式">
-        {{ currentFormData.saveType || '' }}
+        {{ currentFormData.saveType === 'local' ? '本地存储' : currentFormData.saveType?.includes('/') ? '历史记录' : currentFormData.saveType }}
       </el-descriptions-item>
 
-      <el-descriptions-item label="数据状态">
+      <el-descriptions-item label="登记状态">
         <el-tag :type="currentFormData.status === 1 ? 'success' : 'info'">
           {{ getDataStatusText(currentFormData.status || 0) }}
         </el-tag>
       </el-descriptions-item>
 
       <el-descriptions-item label="备注">
-        {{ currentFormData.remark || '' }}
+        {{ currentFormData.remark && currentFormData.remark !== 'null' ? currentFormData.remark : '未填写' }}
       </el-descriptions-item>
     </el-descriptions>
 
     <!-- 文件预览区域 -->
     <div class="file-preview" v-if="currentFormData.savePath || currentFormData.downloadUrl">
       <div class="preview-title">文件操作</div>
-      <el-button type="primary" @click="handleDownload" :disabled="!currentFormData.id">
-        <el-icon><Download /></el-icon>
-        下载文件
-      </el-button>
+      <TemplateDownload v-if="visible" :id="currentFormData.id" :name="currentFormData.templateName" @examples="emit('examples')" />
     </div>
 
     <template #footer>
@@ -40,10 +37,9 @@
 
 <script lang="ts" setup>
 import { ref, computed, watch } from 'vue'
-import { ElMessage } from 'element-plus'
-import { Download } from '@element-plus/icons-vue'
+import TemplateDownload from './TemplateDownload.vue'
 import type { ImportTemplateList } from '@/apis/sysmanage/import/type'
-import { downloadTemplateFile } from '@/apis/sysmanage/import'
+
 
 const props = defineProps<{
   visible: boolean
@@ -53,6 +49,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'update:visible', value: boolean): void
   (e: 'close'): void
+  (e: 'examples'): void
 }>()
 
 const visible = ref(props.visible)
@@ -75,28 +72,6 @@ const getDataStatusText = (status: number): string => {
     1: '使用中'
   }
   return dataStatusMap[status] || '未知'
-}
-
-// 下载文件（走网关鉴权，避免新标签页无 Token 或 FastDFS 500 白页）
-const handleDownload = async (): Promise<void> => {
-  const id = currentFormData.value.id
-  if (!id) {
-    ElMessage.warning('无法下载：缺少文件信息')
-    return
-  }
-  try {
-    const name = currentFormData.value.templateName || 'template'
-    await downloadTemplateFile(id, name)
-    ElMessage.success('开始下载文件')
-  } catch (error) {
-    console.error('下载失败:', error)
-    const msg = error instanceof Error ? error.message : '下载失败，请重试'
-    ElMessage.error(
-      msg.includes('FastDFS') || msg.includes('历史')
-        ? '该模板文件无法下载（旧存储不可用），请编辑并重新上传后再下载'
-        : msg
-    )
-  }
 }
 
 // 监听 visible 变化

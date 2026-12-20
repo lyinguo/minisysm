@@ -1,90 +1,62 @@
-<!--
- * @Author: f1-duanhong 1271736670@qq.com
- * @Date: 2025-10-25 13:25:14
- * @LastEditors: f1-duanhong 1271736670@qq.com
- * @LastEditTime: 2025-11-10 19:48:36
- * @FilePath: \psi-frontend\src\views\sysmanage\import\Index.vue
- * @Description: 系统配置-导入模板主页面
--->
 <template>
-  <div class="menu area">
-    <el-alert
-      title="这里管理 Excel 模板文件；导入业务数据，请进入对应业务页面。"
-      type="info"
-      :closable="false"
-      show-icon
-      class="template-notice"
-    />
-    <el-collapse v-model="helpPanels" class="template-help">
-      <el-collapse-item title="第一次使用：模板是什么？怎样导入数据？" name="usage">
-        <p>模板是一份预先设置好列名和格式的 Excel 表格，例如供应商模板会规定供应商名称、编号等字段。它让系统知道每列数据代表什么。</p>
-        <ol>
-          <li>进入需要导入数据的业务页面，找到“下载模板”（有些页面在“批量操作”里）。优先使用该业务页面提供的模板。</li>
-          <li>用 Excel 或 WPS 打开下载的文件，按说明填写必填项；保留原来的列名、工作表和格式，不要直接拿其他模块的模板套用。</li>
-          <li>保存填写后的文件，回到同一个业务页面，点击“导入”并选择文件。首次可先填一条测试记录，导入后检查列表结果。</li>
-        </ol>
-        <p>若管理员已在本页保存了对应模板，可点击该行“详情 → 下载文件”。本页的“新增”只登记模板文件，不会导入其中的业务记录，也不会自动改变其他模块的导入规则。</p>
-        <div class="business-links">
-          <el-button @click="router.push('/supplier-manage')">去供应商管理</el-button>
-          <el-button @click="router.push('/customer-manage')">去客户管理</el-button>
-          <el-button @click="router.push('/product-manage')">去商品管理</el-button>
-        </div>
-      </el-collapse-item>
-      <el-collapse-item title="管理员：如何新增和维护模板？" name="management">
-        <ol>
-          <li>先从对应业务模块获取正确模板，保留空白格式及填写说明，不要上传包含真实客户或业务记录的文件。</li>
-          <li>点击“新增”，选择 .xls 或 .xlsx 文件，填写易辨认的名称，如“供应商导入模板”。存储方式通常保持默认 local（本地存储）。</li>
-          <li>在备注中写明适用模块、必填字段和填写要求，再点击“添加”。如状态显示“未使用”，可通过“编辑”将其改为“使用中”。</li>
-          <li>通过“详情 → 下载文件”检查上传结果。若历史模板提示旧存储不可用，需要重新上传正确文件后再下载。</li>
-        </ol>
-      </el-collapse-item>
-    </el-collapse>
-    <div class="layout">
-      <SearchPopover v-model="searchFrom" @search="handleSearch(1)" />
-      <el-button-group>
-        <el-button @click="handleAdd">新增</el-button>
-        <el-button @click="handleReload">刷新</el-button>
-      </el-button-group>
-    </div>
-    <el-divider />
-
-    <NormalTable
-      :tabdatacolumns="tableColumns"
-      :tabdata="tablePageData"
-      :taboperbtns="tableOperBtns"
-      @update:tabdata="handlePageChange"
-      @taboper-click="handleTableOperClick"
-    >
-      <!-- 自定义操作列插槽 -->
-      <template #customercell="{ column, prop, row }">
-        <template v-if="prop === 'operate'">
+  <div class="template-page area">
+    <el-tabs v-model="active" class="tabs" @tab-change="openPanel">
+      <el-tab-pane name="business" label="业务模板">
+        <BusinessTemplates />
+      </el-tab-pane>
+      <el-tab-pane name="uploaded" label="已上传的模板" lazy>
+        <p class="archive-info">这里仅保存文件。上传、启用或停用文件不会导入资料，也不会更改业务页面的导入规则。旧文件无法下载时，可使用
+          <el-button link type="primary" @click="showExamples">业务模板</el-button>。
+        </p>
+        <div class="layout">
+          <SearchPopover v-model="searchFrom" @search="handleSearch(1)" />
           <el-button-group>
-            <el-button @click="handleDetail(row.id)" size="small">详情</el-button>
-            <el-button @click="handleEdit(row.id)" size="small">编辑</el-button>
-            <el-button
-              @click="handleToggleStatus(row)"
-              :style="row.status === 1 ? 'color: #F56C6C;' : 'color: #67C23A;'"
-              size="small"
-              plain
-            >
-              {{ row.status === 1 ? '停用' : '启用' }}
-            </el-button>
-            <el-button @click="handleDelete(row.id)" size="small">删除</el-button>
+            <el-button @click="handleAdd">上传模板文件</el-button>
+            <el-button @click="handleReload">刷新</el-button>
           </el-button-group>
-        </template>
-        <template v-else-if="prop === 'saveType'">
-          {{ getStorageTypeText(row.saveType) }}
-        </template>
-        <template v-else-if="prop === 'status'">
-          <el-tag :type="row.status === 1 ? 'success' : 'info'">
-            {{ getDataStatusText(row.status) }}
-          </el-tag>
-        </template>
-        <template v-else>
-          {{ row[prop] }}
-        </template>
-      </template>
-    </NormalTable>
+        </div>
+        <el-divider />
+
+        <NormalTable
+          height="420px"
+          :tabdatacolumns="tableColumns"
+          :tabdata="tablePageData"
+          :taboperbtns="tableOperBtns"
+          @update:tabdata="handlePageChange"
+          @taboper-click="handleTableOperClick"
+        >
+          <!-- 自定义操作列插槽 -->
+          <template #customercell="{ column, prop, row }">
+            <template v-if="prop === 'operate'">
+              <el-button-group>
+                <el-button @click="handleDetail(row.id)" size="small">详情</el-button>
+                <el-button @click="handleEdit(row.id)" size="small">编辑</el-button>
+                <el-button
+                  @click="handleToggleStatus(row)"
+                  :style="row.status === 1 ? 'color: #F56C6C;' : 'color: #67C23A;'"
+                  size="small"
+                  plain
+                >
+                  {{ row.status === 1 ? '停用' : '启用' }}
+                </el-button>
+                <el-button @click="handleDelete(row.id)" size="small">删除</el-button>
+              </el-button-group>
+            </template>
+            <template v-else-if="prop === 'saveType'">
+              {{ getStorageTypeText(row.saveType) }}
+            </template>
+            <template v-else-if="prop === 'status'">
+              <el-tag :type="row.status === 1 ? 'success' : 'info'">
+                {{ getDataStatusText(row.status) }}
+              </el-tag>
+            </template>
+            <template v-else>
+              {{ row[prop] }}
+            </template>
+          </template>
+        </NormalTable>
+      </el-tab-pane>
+    </el-tabs>
 
     <!-- 新增/编辑弹窗 -->
     <CreateDialog
@@ -93,6 +65,7 @@
       :mode="dialogMode"
       @save="handleSave"
       @cancel="handleDialogCancel"
+      @examples="showExamples"
     />
 
     <!-- 详情弹窗 -->
@@ -100,13 +73,14 @@
       v-model:visible="detailDialogVisible"
       :form-data="currentDetailData"
       @close="handleDetailClose"
+      @examples="showExamples"
     />
   </div>
 </template>
 
 <script lang="ts" setup>
-import { ref, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref } from 'vue'
+import BusinessTemplates from './BusinessTemplates.vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import NormalTable from '@/components/normaltable/NormalTable.vue'
 import type { MyTableColumn, MyTableOperationsBtn, PageDTO } from '@/components/normaltable/type'
@@ -123,8 +97,15 @@ import {
 import type { PageRequest, ImportTemplateList } from '@/apis/sysmanage/import/type'
 
 // 响应式数据
-const router = useRouter()
-const helpPanels = ref<string[]>(['usage'])
+const active = ref('business')
+function showExamples() {
+  handleDetailClose()
+  handleDialogCancel()
+  active.value = 'business'
+}
+function openPanel(name: string | number) {
+  if (name === 'uploaded') fetchMenuData()
+}
 const createDialogVisible = ref(false) // 新增/编辑弹窗显示状态
 const detailDialogVisible = ref(false) // 详情弹窗显示状态
 const dialogMode = ref<'add' | 'edit'>('add')
@@ -149,9 +130,9 @@ const tablePageData = ref<PageDTO<ImportTemplateList>>({
 // 表格列配置 - 使用接口字段名
 const tableColumns = ref<MyTableColumn[]>([
   { prop: 'templateName', label: '模板名称', 'min-width': '120px', align: 'center' },
-  { prop: 'saveType', label: '存储方式', 'min-width': '120px', align: 'center' },
-  { prop: 'status', label: '数据状态', 'min-width': '120px', align: 'center' },
-  { prop: 'operate', label: '操作', 'min-width': '220px', align: 'center' }
+  { prop: 'saveType', label: '存储方式', 'min-width': '105px', align: 'center' },
+  { prop: 'status', label: '登记状态', 'min-width': '100px', align: 'center' },
+  { prop: 'operate', label: '操作', width: 286, align: 'center' }
 ])
 
 // 表格操作按钮配置
@@ -236,7 +217,7 @@ const getStorageTypeText = (saveType: string): string => {
     database: '数据库存储',
     filesystem: '文件系统'
   }
-  return storageTypeMap[saveType] || saveType || '未知'
+  return storageTypeMap[saveType] || '历史记录'
 }
 
 // 数据状态文本转换
@@ -275,7 +256,7 @@ const handleToggleStatus = (row: ImportTemplateList) => {
         ElMessage.error(`${confirmText}失败: ${(error as Error).message}`)
       }
     )
-  })
+  }, () => {})
 }
 
 // 新增模板
@@ -365,21 +346,10 @@ const buildFormData = (formData: any, includeFile: boolean = true): FormData => 
     submitFormData.append('templateCode', formData.templateCode)
   }
 
-  // 调试：查看 FormData 内容
-  console.log('构建的 FormData 内容:')
-  const entries = Array.from((submitFormData as any).entries() as Iterable<[string, any]>)
-  for (const [key, value] of entries) {
-    console.log(`${key}:`, value)
-  }
-
   return submitFormData
 }
 
 const handleSave = (formData: any) => {
-  // 调试信息，查看传递的数据
-  console.log('接收到的表单数据:', formData)
-
-  // 使用通用的构建函数创建 FormData
   const submitFormData = buildFormData(formData)
 
   if (dialogMode.value === 'add') {
@@ -429,12 +399,11 @@ const handleDelete = (id?: string) => {
         ElMessage.error('删除失败: ' + (error as Error).message)
       }
     )
-  })
+  }, () => {})
 }
 
 const handleReload = () => {
   fetchMenuData()
-  ElMessage.success('刷新成功')
 }
 
 const handleDialogCancel = (): void => {
@@ -442,21 +411,16 @@ const handleDialogCancel = (): void => {
   currentFormData.value = undefined
 }
 
-// 生命周期
-onMounted(() => {
-  fetchMenuData()
-})
 </script>
 
 <style scoped>
-.template-notice { margin-bottom: 12px; }
-.template-help { margin-bottom: 18px; }
-.template-help p, .template-help li { line-height: 1.8; }
-.template-help li { margin-bottom: 6px; }
-.business-links { display: flex; flex-wrap: wrap; gap: 8px; }
-.business-links .el-button { margin-left: 0; }
-.layout {
-  display: flex;
-  justify-content: space-between;
-}
+.template-page { padding-top: 6px; }
+.template-page :deep(.tabs > .el-tabs__header) { margin-block: 0 14px; }
+.template-page :deep(.tabs > .el-tabs__header .el-tabs__nav-wrap) { padding-left: 0; }
+.template-page :deep(.tabs > .el-tabs__header .el-tabs__item) { height: 46px; font-size: 15px; font-weight: 600; }
+.template-page :deep(.tabs > .el-tabs__header .el-tabs__item.is-active) { background: transparent !important; }
+.template-page :deep(.tabs > .el-tabs__header .el-tabs__nav-wrap::after) { height: 1px; }
+.layout { gap: 12px; align-items: center; flex-wrap: wrap; }
+.template-page .el-divider { margin: 14px 0; }
+.archive-info { margin: 0 0 14px; line-height: 1.75; color: #52657c; }
 </style>

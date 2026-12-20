@@ -12,25 +12,18 @@
         <div v-if="mode === 'edit' && hasExistingFile" class="existing-file">
           <div class="file-info">
             <el-icon><Document /></el-icon>
-            <span class="file-name">{{ getFileNameFromUrl(formData.downloadUrl) }}</span>
-            <el-button
-              type="primary"
-              link
-              @click="handleDownloadExistingFile"
-              :disabled="isUploading"
-            >
-              下载
-            </el-button>
+            <span class="file-name">{{ formData.templateName }}</span>
           </div>
+          <TemplateDownload v-if="visible" compact :id="props.formData?.id" :name="formData.templateName" @examples="emit('examples')" />
           <el-button
-            type="danger"
+            type="primary" plain
             size="small"
             @click="handleRemoveExistingFile"
             :disabled="isUploading"
           >
-            删除文件
+            更换文件
           </el-button>
-          <div class="file-tip">已存在文件，如需更换请先删除当前文件</div>
+          <div class="file-tip">选择新文件并保存后才会替换原文件。</div>
         </div>
 
         <!-- 文件上传组件（没有已有文件或已删除时显示） -->
@@ -94,10 +87,10 @@
 
 <script lang="ts" setup>
 import { ref, reactive, watch, nextTick, computed } from 'vue'
-import { ElMessage, ElMessageBox, type FormInstance, type UploadFile } from 'element-plus'
+import { ElMessage, type FormInstance, type UploadFile } from 'element-plus'
 import { Document } from '@element-plus/icons-vue'
 import type { ImportTemplateList } from '@/apis/sysmanage/import/type'
-import { downloadTemplateFile } from '@/apis/sysmanage/import'
+import TemplateDownload from './TemplateDownload.vue'
 
 const props = defineProps<{
   visible: boolean
@@ -110,6 +103,7 @@ const emit = defineEmits<{
   (e: 'update:visible', value: boolean): void
   (e: 'save', form: any): void
   (e: 'cancel'): void
+  (e: 'examples'): void
 }>()
 
 const visible = ref(props.visible)
@@ -165,17 +159,6 @@ const rules = {
   templateName: [{ required: true, message: '请输入模板名称', trigger: 'blur' }],
   saveType: [{ required: false, message: '请输入存储方式', trigger: 'blur' }],
   status: [{ required: true, message: '请选择数据状态', trigger: 'change' }]
-}
-
-// 从URL中提取文件名
-const getFileNameFromUrl = (url: string | undefined): string => {
-  if (!url) return '未知文件'
-  try {
-    const urlObj = new URL(url)
-    return urlObj.pathname.split('/').pop() || '未知文件'
-  } catch {
-    return url.split('/').pop() || '未知文件'
-  }
 }
 
 // 监听 visible 变化
@@ -237,36 +220,8 @@ const handleFileRemove = () => {
   fileList.value = []
 }
 
-// 下载已有文件
-const handleDownloadExistingFile = async () => {
-  const id = (props.formData as any)?.id || (formData as any).id
-  if (!id) {
-    ElMessage.warning('无法下载：缺少模板ID')
-    return
-  }
-  try {
-    await downloadTemplateFile(id, formData.templateName || 'template')
-    ElMessage.success('开始下载文件')
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : '下载失败'
-    ElMessage.error(
-      msg.includes('FastDFS') || msg.includes('历史')
-        ? '该模板文件无法下载（旧存储不可用），请重新上传后再下载'
-        : msg
-    )
-  }
-}
-
-// 删除已有文件
 const handleRemoveExistingFile = () => {
-  ElMessageBox.confirm('确定要删除已上传的文件吗？删除后需要重新上传文件。', '提示', {
-    confirmButtonText: '确定',
-    cancelButtonText: '取消',
-    type: 'warning'
-  }).then(() => {
-    isExistingFileRemoved.value = true
-    ElMessage.success('文件已删除，现在可以上传新文件')
-  })
+  isExistingFileRemoved.value = true
 }
 
 const handleSave = () => {
@@ -303,14 +258,6 @@ const handleSave = () => {
         // 标记是否删除了原有文件
         isExistingFileRemoved: isExistingFileRemoved.value
       }
-
-      console.log('提交数据:', {
-        mode: props.mode,
-        hasExistingFile: hasExistingFile.value,
-        isExistingFileRemoved: isExistingFileRemoved.value,
-        hasNewFile: !!formData.file,
-        file: submitData.file ? submitData.file.name : 'null'
-      })
 
       emit('save', submitData)
 

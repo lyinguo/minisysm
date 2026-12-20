@@ -31,7 +31,8 @@ describe('workspace navigation', () => {
       .toEqual(['/purchase', '/report/purchase/summary'])
   })
   it('explains template configuration and password preservation without claiming system-wide completion', () => {
-    expect(usageGuide('/sysmanage/import').summary).toContain('具体业务页面下载模板')
+    expect(usageGuide('/sysmanage/import').summary).toContain('到对应的业务页面导入')
+    expect(usageGuide('/sysmanage/import').note).toContain('旧文件失效只影响该文件')
     expect(usageGuide('/user-manage').steps.join('')).toContain('密码留空表示保持原密码')
     expect(usageGuide('/report/purchase/summary').group).toBe('报表查询')
   })
