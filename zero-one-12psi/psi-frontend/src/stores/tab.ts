@@ -10,6 +10,9 @@ export const MAX_TABS = 15
 // 工作台内只为这些录入页保留独立的表单实例。
 export const entryPages = new Set(['/purchase-booking', '/purchase-order', '/sales-booking', '/sales-order'])
 
+// 销售退货保留输入，切回时重新核验数据，同样避免被普通列表挤掉。
+export const salesReturnPages = new Set(['/sales-return', '/sales-return-report'])
+
 export const useTabStore = defineStore('tab', {
   state: () => ({
     /**  已经打开的标签页 */
@@ -44,7 +47,7 @@ export const useTabStore = defineStore('tab', {
       if (data.path === this.indexPath) return
       if (this.getTabIndex(data.path) !== -1) return
       while (this.tabs.length >= MAX_TABS) {
-        const oldest = this.recent.find(path => !entryPages.has(path) && this.getTabIndex(path) >= 0)
+        const oldest = this.recent.find(path => !entryPages.has(path) && !salesReturnPages.has(path) && this.getTabIndex(path) >= 0)
         this.remTab(oldest || this.tabs[0].path)
       }
       this.tabs.push(data)

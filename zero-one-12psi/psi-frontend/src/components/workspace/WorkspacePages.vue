@@ -2,10 +2,12 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import RoutePageBoundary from '@/components/RoutePageBoundary.vue'
-import { entryPages, useTabStore } from '@/stores/tab'
+import { provideTabMemory } from '@/composables/useTabMemory'
+import { entryPages, salesReturnPages, useTabStore } from '@/stores/tab'
 
 const route = useRoute()
 const store = useTabStore()
+provideTabMemory()
 const viewport = ref<HTMLElement>()
 const offsets = new Map<string, { address: string; top: number; left: number }>()
 // 只保留可安全恢复的页面。带单据定位参数的链接、权限、结算和审核页面重新读取。
@@ -31,6 +33,8 @@ watch([() => route.fullPath, () => store.viewKey], ([fullPath, version], previou
   const path = route.path
   const oldAddress = previous[0] ?? ''
   const oldPath = oldAddress.split(/[?#]/)[0]
+  // 退货页自行处理来源和草稿参数，保存、关闭弹窗时保留当前视图和滚动位置。
+  if (salesReturnPages.has(path) && path === oldPath && version === previous[1]) return
   if (oldPath && viewport.value && oldPath !== path) {
     offsets.set(oldPath, { address: oldAddress, top: viewport.value.scrollTop, left: viewport.value.scrollLeft })
   }
@@ -89,7 +93,7 @@ watch([() => route.fullPath, () => store.viewKey], ([fullPath, version], previou
           <component :is="Component" />
         </RoutePageBoundary>
       </KeepAlive>
-      <RoutePageBoundary v-if="!activeCached" :key="page.fullPath + ':' + store.viewKey">
+      <RoutePageBoundary v-if="!activeCached" :key="(salesReturnPages.has(page.path) ? page.path : page.fullPath) + ':' + store.viewKey">
         <component :is="Component" />
       </RoutePageBoundary>
     </router-view>

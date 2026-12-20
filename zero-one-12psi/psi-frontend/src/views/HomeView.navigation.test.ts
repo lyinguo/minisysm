@@ -8,6 +8,7 @@ import HomeView from './HomeView.vue'
 import { useTabStore } from '@/stores/tab'
 import { useUserStore } from '@/stores/user'
 import { usePurchaseStore, useSalesStore } from '@/stores/purchase'
+import { useTabMemory } from '@/composables/useTabMemory'
 import { usePageRevisit } from '@/composables/usePageRevisit'
 import { resetWorkspace } from '@/stores/resetWorkspace'
 
@@ -26,13 +27,15 @@ async function workspace() {
   const tabs = useTabStore(pinia)
   const paths = ['/serial-query', '/inventory-query', '/payment-order', '/purchase-order-report',
     '/sales-order-report', '/sales-booking-report', '/sales-booking', '/customer-manage', '/product-manage',
-    '/warehouse-manage', '/supplier-manage', '/batch-query']
+    '/warehouse-manage', '/supplier-manage', '/batch-query', '/sales-return']
   const menus = paths.map(href => ({ id: href, text: href, href, icon: '' }))
   useUserStore(pinia).menus = [{ id: 'root', text: '业务', children: menus, icon: '' }]
   const revisited = vi.fn()
   const page = defineComponent({
     setup() {
-      const value = ref('')
+      const value = router.currentRoute.value.path === '/sales-return'
+        ? useTabMemory(() => ref(''))
+        : ref('')
       usePageRevisit(revisited)
       return () => h('input', {
         value: value.value,
@@ -158,6 +161,29 @@ describe('工作台连续导航', () => {
     expect(tabs.getTabIndex('/sales-booking')).toBeGreaterThanOrEqual(0)
     expect(tabs.getTabIndex('/serial-query')).toBeGreaterThanOrEqual(0)
     expect(tabs.getTabIndex('/inventory-query')).toBe(-1)
+  })
+
+  it('退货切换保留输入，更新定位地址保留滚动位置，刷新与关签清空输入', async () => {
+    const { router, wrapper, field, tab, tabs } = await workspace()
+    await router.push('/sales-return')
+    await field().setValue('RETURN')
+    const viewport = wrapper.get('.routerPage').element
+    viewport.scrollTop = 160
+    await router.replace('/sales-return?draft=42')
+    await flushPromises()
+    expect(viewport.scrollTop).toBe(160)
+    await router.push('/inventory-query')
+    await tab('/sales-return').trigger('click')
+    await flushPromises()
+    expect(field().element.value).toBe('RETURN')
+    tabs.bumpViewKey()
+    await flushPromises()
+    expect(field().element.value).toBe('')
+    await field().setValue('CLOSE')
+    await tab('/sales-return').get('.is-icon-close').trigger('click')
+    await flushPromises()
+    await router.push('/sales-return')
+    expect(field().element.value).toBe('')
   })
 
   it('销售和采购缓存独立，会话切换后清除草稿和标签', () => {

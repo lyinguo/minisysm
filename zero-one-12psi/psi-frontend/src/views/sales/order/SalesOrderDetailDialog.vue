@@ -13,6 +13,7 @@
     <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" show-icon><el-button link @click="loadDocument">重新加载单据</el-button></el-alert>
     <el-alert v-if="currentDocument && !loading" :closable="false" :type="isApproved ? 'success':'info'"
       :title="(linkedOrder ? '来源订单 ' + currentDocument.header.sourceNumber + ' · ' : '') + nextStep">
+      <el-button v-if="returnOrigin" :disabled="saving" type="primary" @click="backToReturn">返回退货单</el-button>
       <el-button v-if="linkedOrder" :disabled="saving" link type="primary" @click="backToOrder">返回销售订单</el-button>
     </el-alert>
     <!-- 顶部工具栏 -->
@@ -553,6 +554,21 @@ const returnPreviewLoading = ref(false)
 const returnPreviewVisible = ref(false)
 const returnPreview = ref<SaleReturnGenerateData | null>(null)
 const returnRouter = useRouter()
+const returnOrigin = computed(() => {
+  const sale = returnRouter?.currentRoute?.value.query.sale
+  if (!sale || sale !== props.record?.id) return
+  const state = returnRouter.options.history.state
+  if (typeof state.back === 'string' && state.fromReturn === state.back &&
+    ['/sales-return', '/sales-return-report'].includes(state.back.split(/[?#]/)[0])) return state
+})
+function backToReturn() {
+  if (!returnOrigin.value || saving.value || loading.value) return
+  if (!isApproved.value && !isChecked.value && hasUnsavedChanges.value) {
+    ElMessage.warning('请先保存销售单修改，再返回退货单')
+    return
+  }
+  returnRouter.back()
+}
 async function backToOrder(){
   if(!currentDocument.value || !linkedOrder.value || saving.value || loading.value)return
   if(hasUnsavedChanges.value){ElMessage.warning('请先保存销售单修改，再返回来源订单');return}
@@ -562,6 +578,7 @@ async function backToOrder(){
 async function continueReturnDraft() {
   const preview = returnPreview.value
   if (!preview) return
+  if (returnOrigin.value?.resumeReturn) return backToReturn()
   await returnRouter.push({ path: '/sales-return', query: { source: preview.source, sourceVersion: preview.sourceVersion } })
 }
 async function generateSalesReturn() {

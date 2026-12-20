@@ -47,7 +47,7 @@ def prepare(s):
 
 
 def run(page, s, sale, number, listed):
-    errors = []
+    errors, reads = [], []
     page.on('pageerror', lambda error: errors.append(str(error)[:110]))
 
     def isolated(route):
@@ -56,6 +56,8 @@ def run(page, s, sale, number, listed):
         if not request.url.startswith(ROOT+'/'):
             return route.abort()
         if path.startswith('/api/sale/'):
+            if request.method == 'GET':
+                reads.append(path)
             result = s.request(request.method, request.url[len(ROOT+'/api'):],
                                request.post_data_json if request.post_data else None, 'sale')
             if result['code'] != 10000:
@@ -129,12 +131,35 @@ def run(page, s, sale, number, listed):
         expect(editor).to_contain_text('退款不能超过')
         refund.fill('25')
         expect(button('保存退货草稿')).to_be_disabled()
+        assert '/api/sale/return/saleReturnList' not in reads
+        button('查看原销售单').click()
+        page.wait_for_url('**/sales-order-report?**')
+        original = page.locator('.sb-detail-dialog:visible')
+        expect(original.get_by_role('button', name='查看可退明细')).to_be_enabled()
+        original.get_by_role('button', name='返回退货单', exact=True).click()
+        page.wait_for_url(ROOT+'/sales-return')
+        expect(qty).to_have_value('1')
+        expect(refund).to_have_value('25')
+        button('查看原销售单').click()
+        expect(original.get_by_role('button', name='查看可退明细')).to_be_enabled()
+        original.get_by_role('button', name='关闭', exact=True).last.click()
+        page.wait_for_url(lambda url: '/sales-order-report?' in url and 'sale=' not in url)
+        assert 'number=' in page.url
+        page.go_back(wait_until='commit')
+        expect(editor).to_contain_text(number)
+        expect(qty).to_have_value('1')
+        expect(refund).to_have_value('25')
+        expect(workspace.locator('input[aria-label="来源销售单编号"]')).to_have_value(number)
+        assert listed()[0]['returnCount'] == 0
+        print('PASS return to the same unsaved inputs after closing the source, no implicit save')
         account = 'QA'+s.account[:16]
         editor.locator('input[aria-label="退款账户"]').fill(account)
         page.locator('.el-select-dropdown__item:visible').filter(has_text=account).first.click()
         expect(editor.locator('.summary')).to_contain_text('88.0000')
         identifier = save('保存退货草稿', 'addSalesReturnOrder')
         page.wait_for_url('**/sales-return?draft='+identifier)
+        assert reads.count('/api/sale/return/document/'+identifier) == 1
+        assert reads.count('/api/sale/return/saleReturnList') == 1
         page.reload(wait_until='domcontentloaded')
         expect(button('核对退货单')).to_be_enabled()
         verify(False)
@@ -160,6 +185,7 @@ def run(page, s, sale, number, listed):
         expect(button('反审核退货单')).to_be_enabled()
         verify(True)
         button('关闭').click()
+        page.wait_for_url(ROOT+'/sales-return')
         workspace.get_by_role('tab', name='按销售单退货').click()
         select_source().get_by_text('退货记录（1）').click()
         row = workspace.locator('.el-table__row:visible').filter(has_text=number).first

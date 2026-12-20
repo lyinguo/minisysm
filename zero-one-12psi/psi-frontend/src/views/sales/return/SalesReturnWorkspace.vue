@@ -553,7 +553,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useTabMemory } from '@/composables/useTabMemory'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { saleOrderApi } from '@/apis/sales/order'
@@ -616,6 +617,63 @@ const sourceTime = ref(''),
   onlyAvailable = ref(false),
   stage = ref('')
 const related = ref<{ id: string; number: string }>()
+const ownerPath = route.path
+const filters = reactive({
+  tab, sourceNumber, sourceCustomer, onlyAvailable, sourcePage,
+  returnNumber, returnCustomer, stage, savedPage, related
+})
+const memory = useTabMemory<{
+  filters?: typeof filters
+  editor?: { source: string; draft: string }
+  input?: ReturnType<typeof captureInput>
+}>(() => ({}))
+if (memory.filters) Object.assign(filters, memory.filters)
+if (route.query.draft) tab.value = 'saved'
+else if (route.query.source) tab.value = 'source'
+
+function captureInput() {
+  return {
+    source: sourceId.value, sourceVersion: sourceVersion.value,
+    draft: savedId.value, version: version.value,
+    form: { ...form },
+    lines: rows.value.map(row => ({
+      source: row.source, quantity: row.quantity, selected: row.selected,
+      serialSelection: [...row.serialSelection] as string[]
+    }))
+  }
+}
+
+// 先读取最新单据和可选明细。仅合并同一版本的用户输入，不复用单价、库存或审核状态。
+function restoreInput() {
+  const input = memory.input
+  if (!input) return
+  delete memory.input
+  if (readOnly.value || input.source !== sourceId.value || input.draft !== savedId.value ||
+    input.sourceVersion !== sourceVersion.value || input.version !== version.value) {
+    ElMessage.warning('单据状态或版本已变化，已显示最新内容，请重新核对。')
+    return
+  }
+  const live = new Map(rows.value.map(row => [row.source, row]))
+  for (const line of input.lines) {
+    if (!line.selected) continue
+    const row = live.get(line.source)
+    if (!row || Number(line.quantity) > Number(row.available) ||
+      line.serialSelection.some(serial => !row.availableSerials?.includes(serial))) {
+      ElMessage.warning('可退数量或序列号已变化，请按最新明细重新填写。')
+      return
+    }
+  }
+  for (const line of input.lines) {
+    const row = live.get(line.source)
+    if (row) Object.assign(row, line)
+  }
+  const sameAccount = input.form.account === form.account
+  Object.assign(form, input.form, { account: sameAccount ? form.account : '' })
+  ElMessage.info(!sameAccount && form.money > 0
+    ? '已恢复未保存的填写内容，请重新选择退款账户。'
+    : '已恢复未保存的填写内容，请核对后保存。')
+}
+
 const isDraft = (r: Record<string, any>) => Number(r.examine) === 0 && Number(r.check) === 0
 const allDrafts = computed(() => selectedSaved.value.every(isDraft))
 const allChecked = computed(() =>
@@ -624,16 +682,17 @@ const allChecked = computed(() =>
 const allApproved = computed(() => selectedSaved.value.every((r) => Number(r.examine) === 1))
 const blockBatch = computed(() => busy.value || savedLoading.value || editorLoading.value)
 function changeSourcePage(page: number) {
+  if (sourcePage.value === page || tab.value !== 'source') return
   sourcePage.value = page
   void loadSources()
 }
 function changeSavedPage(page: number) {
+  if (savedPage.value === page || tab.value !== 'saved') return
   savedPage.value = page
   void loadSaved()
 }
 function chooseSource() {
   tab.value = 'source'
-  void loadSources()
 }
 function clearRelated() {
   related.value = undefined
@@ -657,16 +716,21 @@ function findSaved() {
   savedPage.value = 1
   void loadSaved()
 }
-function resetSaved(source?: { id: string; number: string } | MouseEvent) {
-  related.value = source && 'id' in source ? { id: source.id, number: source.number } : undefined
+function clearSavedFilters() {
+  related.value = undefined
   returnNumber.value = ''
   returnCustomer.value = ''
   stage.value = ''
-  findSaved()
+  savedPage.value = 1
+}
+function resetSaved() {
+  clearSavedFilters()
+  void loadSaved()
 }
 function showRelated(row: Record<string, any>) {
+  clearSavedFilters()
+  related.value = { id: row.id, number: row.number }
   tab.value = 'saved'
-  resetSaved({ id: row.id, number: row.number })
 }
 function toggleLine(row: Record<string, any>) {
   if (row.selected) row.quantity = Math.min(1, Number(row.available))
@@ -807,15 +871,25 @@ async function closeEditor() {
   accountSequence++
   editorLoading.value = false
   editorVisible.value = false
-  if (route.query.draft || route.query.source)
-    await router.replace({ path: tab.value === 'saved' ? '/sales-return-report' : '/sales-return' })
+  delete memory.input
+  if (route.query.draft || route.query.source) {
+    const query = { ...route.query }
+    delete query.draft
+    delete query.source
+    delete query.sourceVersion
+    await router.replace({ path: ownerPath, query })
+  }
 }
 async function reloadDraft() {
   if (!busy.value && !editorLoading.value && (await allowDiscard())) await openReturn(savedId.value)
 }
 async function viewSource(sale: string, number: string) {
-  if (busy.value || (editorVisible.value && !(await allowDiscard()))) return
-  await router.push({ path: '/sales-order-report', query: { sale, number } })
+  if (busy.value || editorLoading.value) return
+  await router.push({
+    path: '/sales-order-report',
+    query: { sale, number },
+    state: { fromReturn: route.fullPath, resumeReturn: editorVisible.value && (!!savedId.value || dirty.value) }
+  })
 }
 function serialSelection(raw: any): string[] {
   const values = typeof raw === 'string' ? JSON.parse(raw || '[]') : raw || []
@@ -855,6 +929,12 @@ async function loadSources() {
       onlyAvailable: onlyAvailable.value
     })
     if (sequence !== sourceSequence) return
+    const last = Math.max(1, Math.ceil(Number(result.total) / 10))
+    if (sourcePage.value > last) {
+      sourcePage.value = last
+      await loadSources()
+      return
+    }
     sources.value = result.rows || []
     sourceTotal.value = Number(result.total)
   } catch (error) {
@@ -883,6 +963,12 @@ async function loadSaved() {
     })
     if (sequence !== savedSequence) return
     selectedSaved.value = []
+    const last = Math.max(1, Math.ceil(Number(result.total) / 10))
+    if (savedPage.value > last) {
+      savedPage.value = last
+      await loadSaved()
+      return
+    }
     savedRows.value = result.rows || []
     savedTotal.value = Number(result.total)
   } catch (error) {
@@ -902,8 +988,9 @@ async function startSource(id: string, expectedVersion?: string) {
   editorLoading.value = true
   entryError.value = ''
   try {
-    const document = await saleOrderApi.getDocument(id),
-      result = await saleOrderApi.getGenerateReturnData(id)
+    const [document, result] = await Promise.all([
+      saleOrderApi.getDocument(id), saleOrderApi.getGenerateReturnData(id)
+    ])
     if (sequence !== editorSequence) return
     if (document.code !== 10000 || result.code !== 10000 || !result.data || !document.data)
       throw new Error(result.message || document.message || '来源销售单读取失败')
@@ -949,6 +1036,7 @@ async function startSource(id: string, expectedVersion?: string) {
     checked.value = false
     approved.value = false
     savedSnapshot.value = editorSnapshot()
+    restoreInput()
     editorVisible.value = true
     void searchAccounts('')
   } catch (error) {
@@ -1037,6 +1125,7 @@ async function openReturn(id: string) {
       savedSnapshot.value = editorSnapshot()
       void searchAccounts('')
     }
+    restoreInput()
   } catch (error) {
     if (sequence === editorSequence) {
       const message = extractApiErrorMessage(error)
@@ -1105,20 +1194,17 @@ async function save() {
     const id = await returnDraftApi.save(input)
     savedId.value = id
     version.value = ''
+    clearSavedFilters()
     returnNumber.value = input.number
-    returnCustomer.value = ''
-    stage.value = ''
-    related.value = undefined
-    savedPage.value = 1
     tab.value = 'saved'
     await openReturn(id)
     if (!version.value)
       editorError.value =
         '草稿已保存，详情读取失败：' + (editorError.value || '请重新读取草稿；不要重复新增')
     else ElMessage.success('退货草稿已保存，未入库或退款')
-    await Promise.all([loadSaved(), loadSources()])
+    await loadVisible()
     if (version.value && !editorError.value && route.query.draft !== id)
-      await router.replace({ path: route.path, query: { draft: id } })
+      await router.replace({ path: ownerPath, query: { draft: id } })
   } catch (error) {
     editorError.value = extractApiErrorMessage(error)
   } finally {
@@ -1144,7 +1230,7 @@ async function removeRow(row: Record<string, any>) {
   try {
     await returnDraftApi.remove(id, reviewed)
     if (savedRows.value.length === 1 && savedPage.value > 1) savedPage.value--
-    await Promise.all([loadSaved(), loadSources()])
+    await loadVisible()
     ElMessage.success('退货草稿已删除，可退数量已释放')
   } catch (error) {
     savedError.value = extractApiErrorMessage(error)
@@ -1183,7 +1269,7 @@ async function reviewCurrent() {
   try {
     await returnDraftApi.review([id], target, reviewed)
     await openReturn(id)
-    await Promise.all([loadSaved(), loadSources()])
+    await loadVisible()
     if (!version.value) return
     ElMessage.success(target ? '退货单已核对，未入库或退款' : '退货单已反核对')
   } catch (error) {
@@ -1229,7 +1315,7 @@ async function reviewSelected(target: 0 | 1) {
   busy.value = true
   try {
     await returnDraftApi.review(ids, target, versions)
-    await Promise.all([loadSaved(), loadSources()])
+    await loadVisible()
     ElMessage.success('选中退货单核对状态已处理，未入库或退款')
   } catch (error) {
     savedError.value = extractApiErrorMessage(error)
@@ -1295,7 +1381,7 @@ async function postCurrent() {
   try {
     await returnDraftApi.post([id], target, reviewed)
     await openReturn(id)
-    await Promise.all([loadSaved(), loadSources()])
+    await loadVisible()
     if (!version.value) return
     ElMessage.success(target ? '销售退货已审核入账' : '销售退货已反审核，仍为已核对状态')
   } catch (error) {
@@ -1343,7 +1429,7 @@ async function postSelected(target: 0 | 1) {
   busy.value = true
   try {
     await returnDraftApi.post(ids, target, versions)
-    await Promise.all([loadSaved(), loadSources()])
+    await loadVisible()
     ElMessage.success('选中退货单入账状态已处理')
   } catch (error) {
     savedError.value = extractApiErrorMessage(error)
@@ -1351,17 +1437,67 @@ async function postSelected(target: 0 | 1) {
     busy.value = false
   }
 }
+function loadVisible() {
+  return tab.value === 'saved' ? loadSaved() : loadSources()
+}
+watch(tab, () => {
+  sourceSequence++
+  savedSequence++
+  selectedSaved.value = []
+  entryError.value = ''
+  if (!busy.value) void loadVisible()
+})
+
+function followTarget() {
+  const { draft, source, sourceVersion: expectedVersion } = route.query
+  const previous = memory.editor
+  delete memory.editor
+  if (typeof draft === 'string' && draft) {
+    if (editorVisible.value && savedId.value === draft) return
+    tab.value = 'saved'
+    void openReturn(draft)
+  } else if (typeof source === 'string' && source) {
+    tab.value = 'source'
+    void startSource(source, typeof expectedVersion === 'string' ? expectedVersion : undefined)
+  } else if (previous?.draft) {
+    void openReturn(previous.draft)
+  } else if (previous?.source) {
+    void startSource(previous.source)
+  }
+}
+
+// 保存成功写入定位链接时留在当前编辑器。请求处理中，避免浏览器返回后把结果写到另一页。
+const removeGuard = router.beforeEach((to, from) => {
+  if (from.path !== ownerPath || to.name === 'Login' || to.name === 'Forbidden') return
+  if (to.path === ownerPath && savedId.value && to.query.draft === savedId.value) return
+  if (busy.value) {
+    ElMessage.warning('正在处理退货单，请稍候再切换页面。')
+    return false
+  }
+  if (to.path === ownerPath && editorVisible.value) return allowDiscard()
+})
+onBeforeUnmount(removeGuard)
+
+watch(() => route.fullPath, () => {
+  if (route.path !== ownerPath) return
+  if (route.query.draft && route.query.draft === savedId.value && editorVisible.value) return
+  editorSequence++
+  accountSequence++
+  editorLoading.value = false
+  editorVisible.value = false
+  entryError.value = ''
+  followTarget()
+})
 onMounted(() => {
-  void loadSources()
-  void loadSaved()
-  if (typeof route.query.draft === 'string') void openReturn(route.query.draft)
-  else if (typeof route.query.source === 'string')
-    void startSource(
-      route.query.source,
-      typeof route.query.sourceVersion === 'string' ? route.query.sourceVersion : undefined
-    )
+  void loadVisible()
+  followTarget()
 })
 onBeforeUnmount(() => {
+  memory.filters = { ...filters }
+  if (editorVisible.value && !busy.value && !editorLoading.value) {
+    memory.editor = { source: sourceId.value, draft: savedId.value }
+    if (!readOnly.value && dirty.value) memory.input = captureInput()
+  }
   sourceSequence++
   savedSequence++
   editorSequence++

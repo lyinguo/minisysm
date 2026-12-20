@@ -5,13 +5,14 @@ import ElementPlus, { ElSelect, ElMessageBox } from 'element-plus'
 const mocks = vi.hoisted(() => ({ sources: vi.fn(), sourceDocument: vi.fn(), preview: vi.fn(), list: vi.fn(), document: vi.fn(), save: vi.fn(), remove: vi.fn(), accounts: vi.fn(), review: vi.fn(), post: vi.fn(), sourceOptions: vi.fn() }))
 vi.mock('@/apis/sales/order', () => ({ saleOrderApi: { getDocument: mocks.sourceDocument, getGenerateReturnData: mocks.preview } }))
 vi.mock('@/apis/sales/returnDraft', () => ({ returnDraftApi: mocks }))
+import { tabMemory } from '@/composables/useTabMemory'
 import Workspace from './SalesReturnWorkspace.vue'
 const source = 'a'.repeat(32), identifier = 'b'.repeat(32), sourceVersion = 'c'.repeat(64)
 function document() { return { version: 'd'.repeat(64), sourceVersion, header: { id: identifier, source, sourceNumber: 'QA-SOURCE', customer: 'customer', customerName: 'QA customer', number: 'QA-RETURN', timeText: '2026-11-16 12:00:00', money: 0, cost: 0, examine: 0, check: 0, nucleus: 0, data: 'saved remark' }, items: [{ id: 'line-id', source: 'source-line', goodsName: 'QA goods', warehouseName: 'QA warehouse', unit: 'unit', nums: 1, price: 100, tpt: 113, serial: '[]' }] } }
-async function render(query = '') {
+async function render(query = '', memory = new Map()) {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/sales-return', name: 'SalesReturn', component: { template: '<div />' } }] })
   await router.push('/sales-return' + query)
-  const wrapper = mount(Workspace, { global: { plugins: [router, ElementPlus], stubs: { ElDialog: { props: ['modelValue'], template: '<div v-if="modelValue"><slot /><slot name="footer" /></div>' } } } })
+  const wrapper = mount(Workspace, { global: { provide: { [tabMemory as symbol]: memory }, plugins: [router, ElementPlus], stubs: { ElDialog: { props: ['modelValue'], template: '<div v-if="modelValue"><slot /><slot name="footer" /></div>' } } } })
   await flushPromises(); return wrapper
 }
 async function button(wrapper: Awaited<ReturnType<typeof render>>, label: string) { await wrapper.findAll('button').find(item => item.text() === label)!.trigger('click'); await flushPromises() }
@@ -30,6 +31,63 @@ describe('actual sales return draft workspace', () => {
     mocks.review.mockResolvedValue(1)
     mocks.post.mockResolvedValue(1)
     mocks.sourceOptions.mockResolvedValue({ version: 'd'.repeat(64), sourceVersion, items: [{ source: 'source-line', serialRequired: false, availableSerials: [] }] })
+  })
+  it('opens only the current list and reads it again on switching back', async () => {
+    const wrapper = await render()
+    try {
+      expect(mocks.sources).toHaveBeenCalledTimes(1)
+      expect(mocks.list).not.toHaveBeenCalled()
+      const tabs = wrapper.findAll('[role="tab"]')
+      await tabs[1].trigger('click')
+      await flushPromises()
+      expect(mocks.list).toHaveBeenCalledTimes(1)
+      await tabs[0].trigger('click')
+      await flushPromises()
+      expect(mocks.sources).toHaveBeenCalledTimes(2)
+    } finally { wrapper.unmount() }
+  })
+  it('restores unsaved inputs only after fresh source validation, without creating a return', async () => {
+    const memory = new Map()
+    const first = await render('', memory)
+    await button(first, '开退货单')
+    await first.get('input[aria-label="退货数量 QA goods"]').setValue('2')
+    await first.get('input[aria-label="计划退款金额"]').setValue('25')
+    first.unmount()
+    const second = await render('', memory)
+    try {
+      expect(mocks.preview).toHaveBeenCalledTimes(2)
+      expect(second.get<HTMLInputElement>('input[aria-label="退货数量 QA goods"]').element.value).toBe('2')
+      expect(second.get<HTMLInputElement>('input[aria-label="计划退款金额"]').element.value).toBe('25')
+      expect(second.text()).toContain('请选择退款账户')
+      expect(mocks.save).not.toHaveBeenCalled()
+    } finally { second.unmount() }
+    mocks.preview.mockResolvedValue({ code: 10000, data: { source, sourceVersion, sourceNumber: 'QA-SOURCE',
+      items: [{ source: 'source-line', goodsName: 'QA goods', available: 1, nums: 2, tpt: 226 }] } })
+    const third = await render('', memory)
+    try {
+      expect(third.get<HTMLInputElement>('input[aria-label="退货数量 QA goods"]').element.value).toBe('1')
+      expect(third.get<HTMLInputElement>('input[aria-label="计划退款金额"]').element.value).toBe('0')
+      expect(mocks.save).not.toHaveBeenCalled()
+    } finally { third.unmount() }
+  })
+  it('discards cached edits if the draft has since been checked by another user', async () => {
+    const memory = new Map()
+    const first = await render('?draft=' + identifier, memory)
+    await first.get('input[aria-label="计划退款金额"]').setValue('25')
+    first.unmount()
+    const checked = document()
+    checked.header.check = 1
+    checked.version = 'e'.repeat(64)
+    mocks.document.mockResolvedValue(checked)
+    const second = await render('?draft=' + identifier, memory)
+    try {
+      expect(mocks.document).toHaveBeenCalledTimes(2)
+      expect(mocks.sources).not.toHaveBeenCalled()
+      expect(second.text()).toContain('反核对退货单')
+      expect(second.get<HTMLInputElement>('input[aria-label="计划退款金额"]').element.value).toBe('0')
+      expect(mocks.save).not.toHaveBeenCalled()
+      expect(mocks.review).not.toHaveBeenCalled()
+    } finally { second.unmount() }
   })
   it('shows why an unposted historical sale cannot start a draft', async () => {
     mocks.sources.mockResolvedValue({ total: 1, rows: [{ id: source, number: 'OLD', returnState:'missing' }] })
@@ -143,6 +201,9 @@ describe('actual sales return draft workspace', () => {
       expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({ source, sourceVersion, number: 'QA-RETURN', salesReturnOrderInfos: [{ id: undefined, source: 'source-line', nums: 1, serial: '[]', data: '' }] }))
       expect(mocks.document).toHaveBeenCalledWith(identifier)
       expect(wrapper.vm.$route.query).toEqual({ draft: identifier })
+      expect(mocks.document).toHaveBeenCalledTimes(1)
+      expect(mocks.list).toHaveBeenCalledTimes(1)
+      expect(mocks.sources).toHaveBeenCalledTimes(1)
       expect(wrapper.text()).toContain('已保存')
       expect(wrapper.findAll('button').some(item => item.text() === '保存草稿修改')).toBe(true)
     } finally { wrapper.unmount() }
