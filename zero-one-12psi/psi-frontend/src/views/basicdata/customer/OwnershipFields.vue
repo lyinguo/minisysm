@@ -42,7 +42,7 @@
         <template v-else-if="directory.matches(organization, ownerUser)">
           由 {{ directory.paths.get(organization || '') }} 的 {{ directory.users.get(ownerUser || '')?.label }} 负责跟进。
         </template>
-        <template v-else>可先选部门缩小范围，也可直接搜索跟进人，自动带出部门。客户方联系人请填在「联系资料」。</template>
+        <template v-else>可先选部门缩小范围，也可直接搜索跟进人，自动带出部门。{{ partner }}方联系人请填在「联系资料」。</template>
       </div>
     </template>
   </div>
@@ -52,7 +52,7 @@
 import { computed } from 'vue'
 import type { Directory } from './ownership'
 
-const props = defineProps<{ directory: Directory | null; loading: boolean; filtering?: boolean }>()
+const props = withDefaults(defineProps<{ directory: Directory | null; loading: boolean; filtering?: boolean; partner?: string }>(), { partner: '客户' })
 defineEmits<{ retry: [] }>()
 const organization = defineModel<string>('organization')
 const ownerUser = defineModel<string>('ownerUser')

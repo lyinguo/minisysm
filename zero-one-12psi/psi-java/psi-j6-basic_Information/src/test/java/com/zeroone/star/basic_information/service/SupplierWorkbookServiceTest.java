@@ -15,17 +15,32 @@ class SupplierWorkbookServiceTest {
     JdbcTemplate db; TransactionTemplate tx; SupplierWorkbookService service;
     @BeforeEach void setup() {
         DriverManagerDataSource ds=new DriverManagerDataSource("jdbc:h2:mem:"+UUID.randomUUID()+";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1","sa","");
-        db=new JdbcTemplate(ds); tx=new TransactionTemplate(new DataSourceTransactionManager(ds)); service=new SupplierWorkbookService(db);
+        db=new JdbcTemplate(ds); tx=new TransactionTemplate(new DataSourceTransactionManager(ds));
+        db.execute("CREATE TABLE frame(id VARCHAR(32) PRIMARY KEY)");
+        db.execute("CREATE TABLE `user`(id VARCHAR(32) PRIMARY KEY,frame VARCHAR(32))");
+        db.execute("INSERT INTO frame VALUES ('dept')");
+        db.execute("INSERT INTO `user` VALUES ('owner','dept')");
+        service=new SupplierWorkbookService(db, new SupplierGuard(db, new CustomerOwnershipService(db)));
         db.execute("CREATE TABLE supplier(id VARCHAR(32) PRIMARY KEY,name VARCHAR(32),py VARCHAR(32),number VARCHAR(32),frame VARCHAR(32),`user` VARCHAR(32),category VARCHAR(32),rate DECIMAL(8,4),bank VARCHAR(32),account VARCHAR(64),tax VARCHAR(64),data VARCHAR(256),contacts CLOB,balance DECIMAL(16,4),more CLOB)");
     }
     MockMultipartFile file(List<List<Object>> rows) {
         ByteArrayOutputStream out=new ByteArrayOutputStream();
         List<List<String>> head=new ArrayList<>();
-        for (String name:Arrays.asList("供应商编号","供应商名称","增值税税率","联系人","联系电话")) head.add(Collections.singletonList(name));
+        for (String name:Arrays.asList("供应商编号","供应商名称","增值税税率","联系人","联系电话","所属组织","所属用户")) head.add(Collections.singletonList(name));
         EasyExcel.write(out).head(head).sheet("供应商").doWrite(rows);
         return new MockMultipartFile("file","supplier.xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",out.toByteArray());
     }
-    List<Object> row(String code) { return Arrays.asList(code,"测试供应商","0.13","联系人","00123"); }
+    List<Object> row(String code) { return Arrays.asList(code,"测试供应商"+code,"0.13","联系人","00123","dept","owner"); }
+    @Test void rejectsRepeatedNamesAndCodesAndInvalidOwner() {
+        List<Object> same = row("002");
+        same.set(1, " 测试供应商001 ");
+        assertThrows(IllegalArgumentException.class, () -> tx.execute(s -> service.importFile(file(Arrays.asList(row("001"), same)))));
+        same.set(1, "002");
+        assertThrows(IllegalArgumentException.class, () -> tx.execute(s -> service.importFile(file(Collections.singletonList(same)))));
+        assertThrows(IllegalArgumentException.class, () -> tx.execute(s -> service.importFile(file(Arrays.asList(row("ABC"),row("abc"))))));
+        assertThrows(IllegalArgumentException.class, () -> tx.execute(s -> service.importFile(file(Collections.singletonList(row("003"))), "dept", "unknown")));
+        assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM supplier", Integer.class));
+    }
     @Test void actuallyPersistsSupplierAndContacts() {
         int count=tx.execute(s->service.importFile(file(Collections.singletonList(row("001")))).getSuccessCount());
         assertEquals(1,count);

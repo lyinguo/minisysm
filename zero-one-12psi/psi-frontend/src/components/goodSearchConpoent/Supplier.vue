@@ -53,7 +53,9 @@ const loading = ref(false)
 const hasSearched = ref(false)
 const searchResults = ref<Array<{ id: string; name: string; code: string; category: string }>>([])
 
+let latestQuery = 0
 async function loadList() {
+  const request = ++latestQuery
   loading.value = true
   hasSearched.value = true
   try {
@@ -63,9 +65,9 @@ async function loadList() {
     const result = await SupplierAPI.getSupplierList({
       pageIndex,
       pageSize,
-      name: kw || undefined,
-      code: kw || undefined
+      keyword: kw || undefined
     })
+    if (request !== latestQuery) return
     const rows = result?.data?.rows || []
     searchResults.value = rows.map((row: any) => ({
       id: String(row.id ?? ''),
@@ -74,11 +76,12 @@ async function loadList() {
       category: row.category || ''
     }))
   } catch (error) {
+    if (request !== latestQuery) return
     console.error('搜索供应商失败:', error)
     searchResults.value = []
     ElMessage.error(error instanceof Error ? error.message : '加载供应商失败')
   } finally {
-    loading.value = false
+    if (request === latestQuery) loading.value = false
   }
 }
 

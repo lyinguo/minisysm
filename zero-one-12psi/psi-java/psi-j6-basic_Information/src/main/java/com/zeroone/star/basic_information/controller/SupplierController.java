@@ -43,7 +43,10 @@ import java.util.List;
 @Api(tags = "供应商管理")
 public class SupplierController implements SupplierApis {
     @Resource
-    private com.zeroone.star.basic_information.service.MasterNumberGuard numberGuard;
+    private com.zeroone.star.basic_information.service.SupplierGuard supplierGuard;
+
+    @Resource
+    private com.zeroone.star.basic_information.service.SupplierWorkbookService workbookService;
 
 
     @Resource
@@ -65,7 +68,14 @@ public class SupplierController implements SupplierApis {
     @ApiOperation(value = "查询供应商列表")
     @GetMapping("/querySupplierList")
     public JsonVO<PageDTO<querySupplierListDto>> querySupplierList(supplierListQuery query) {
-        return JsonVO.success(querySupplierListService.querySupplierList(query));
+        return JsonVO.success(querySupplierListService.querySupplierList(query, null));
+    }
+
+    @GetMapping(value = "/querySupplierList", params = "keyword")
+    @ApiOperation("按名称或编号选取供应商")
+    public JsonVO<PageDTO<querySupplierListDto>> searchSuppliers(supplierListQuery query,
+                                                              @RequestParam("keyword") String keyword) {
+        return JsonVO.success(querySupplierListService.querySupplierList(query, keyword.trim()));
     }
 
     @Override
@@ -90,19 +100,13 @@ public class SupplierController implements SupplierApis {
     @Override
     @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class, isolation = org.springframework.transaction.annotation.Isolation.SERIALIZABLE)
     public JsonVO<String> addSupplier(@Validated @RequestBody SupplierAddDTO supplierAddDTO) {
-        numberGuard.assertAvailable("supplier", supplierAddDTO.getNumber(), null);
+        prepareSupplier(supplierAddDTO, null);
         try {
             Supplier supplier = ms.addDtoToSupplier(supplierAddDTO);
             // id 列 varchar(32)，避免超长
             supplier.setId(java.util.UUID.randomUUID().toString().replace("-", ""));
             if (supplier.getPy() == null || supplier.getPy().isEmpty()) {
                 supplier.setPy(supplier.getNumber() != null ? supplier.getNumber() : supplier.getName());
-            }
-            if (supplier.getFrame() == null || supplier.getFrame().isEmpty()) {
-                supplier.setFrame("0");
-            }
-            if (supplier.getUser() == null || supplier.getUser().isEmpty()) {
-                supplier.setUser("admin");
             }
             if (supplier.getCategory() == null || supplier.getCategory().isEmpty()) {
                 supplier.setCategory("常规类别");
@@ -128,11 +132,22 @@ public class SupplierController implements SupplierApis {
     @Override
     @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class, isolation = org.springframework.transaction.annotation.Isolation.SERIALIZABLE)
     public JsonVO<String> updateSupplier(@Validated @RequestBody SupplierDTO supplierDTO) {
-        numberGuard.assertAvailable("supplier", supplierDTO.getNumber(), supplierDTO.getId());
-        if (supplierService.updateById(ms.supplierDtoToSupplier(supplierDTO))) {
+        prepareSupplier(supplierDTO, supplierDTO.getId());
+        Supplier supplier = ms.supplierDtoToSupplier(supplierDTO);
+        // The entity has defaults for inserts. Do not post a balance or clear metadata on profile edits.
+        supplier.setBalance(null);
+        supplier.setMore(null);
+        supplier.setPy(null);
+        if (supplierService.updateById(supplier)) {
             return JsonVO.success(supplierDTO.getId().toString());
         }
         return JsonVO.fail(null);
+    }
+
+    private void prepareSupplier(SupplierAddDTO dto, String id) {
+        dto.setName(dto.getName().trim());
+        dto.setNumber(dto.getNumber().trim());
+        supplierGuard.check(id, dto.getName(), dto.getNumber(), dto.getFrame(), dto.getUser(), "");
     }
 
     @DeleteMapping("/delete")
@@ -150,6 +165,14 @@ public class SupplierController implements SupplierApis {
      * @param file Excel文件
      * @return 导入结果
      */
+    @PostMapping(value = "/import", params = {"frame", "user"})
+    @ApiOperation(value = "按所选组织和跟进人导入供应商")
+    public JsonVO<ImportResultVO> importAssigned(@RequestParam("file") MultipartFile file,
+                                                @RequestParam("frame") String frame,
+                                                @RequestParam("user") String user) {
+        return JsonVO.success(workbookService.importFile(file, frame, user));
+    }
+
     @SneakyThrows
     @PostMapping("/import")
     @ApiOperation(value = "导入供应商数据")

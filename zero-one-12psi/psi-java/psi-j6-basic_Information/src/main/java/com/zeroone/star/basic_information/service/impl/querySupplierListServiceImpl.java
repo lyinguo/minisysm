@@ -19,11 +19,14 @@ public class querySupplierListServiceImpl extends ServiceImpl<querySupplierListM
     @Resource
     MsSupplierMapper ms;
 
-    public PageDTO<querySupplierListDto> querySupplierList(supplierListQuery  query) {
+    public PageDTO<querySupplierListDto> querySupplierList(supplierListQuery query, String keyword) {
         // 构建分页查询对象
         Page<Supplier> page = new Page<>(query.getPageIndex(), query.getPageSize());
 
         QueryWrapper<Supplier> wrapper = new QueryWrapper<>();
+        if (StringUtils.isNotBlank(keyword)) {
+            wrapper.and(w -> w.like("name", keyword).or().like("number", keyword));
+        }
         // 相似条件查询（使用 like）
         if (StringUtils.isNotBlank(query.getName())) {
             wrapper.like("name", query.getName());
@@ -38,15 +41,18 @@ public class querySupplierListServiceImpl extends ServiceImpl<querySupplierListM
             wrapper.like("contacts", query.getContacts());
         }
         if (StringUtils.isNotBlank(query.getPhone())) {
-            wrapper.like("phone", query.getPhone());
+            wrapper.like("contacts", query.getPhone());
         }
         if (StringUtils.isNotBlank(query.getData())) {
             wrapper.like("data", query.getData());
         }
         if (StringUtils.isNotBlank(query.getUser())) {
-            wrapper.eq("user", query.getUser());
+            wrapper.eq("`user`", query.getUser());
         }
-
+        if (StringUtils.isNotBlank(query.getFrame())) {
+            wrapper.eq("frame", query.getFrame());
+        }
+        wrapper.orderByAsc("number", "id");
 
         Page<Supplier> pageRes= baseMapper.selectPage(page, wrapper);
         return PageDTO.create(pageRes,ms::toDto);

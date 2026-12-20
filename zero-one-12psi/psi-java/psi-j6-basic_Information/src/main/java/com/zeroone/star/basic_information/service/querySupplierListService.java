@@ -14,5 +14,5 @@ public interface querySupplierListService extends IService<Supplier> {
      * @param query 查询参数
      * @return 供应商列表
      */
-    PageDTO<querySupplierListDto> querySupplierList(supplierListQuery query);
+    PageDTO<querySupplierListDto> querySupplierList(supplierListQuery query, String keyword);
 }

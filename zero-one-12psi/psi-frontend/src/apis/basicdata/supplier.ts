@@ -20,6 +20,9 @@ export interface Supplier {
   category: string
   status: number
   balance: number
+  frame: string
+  user: string
+  rate: number
   '应付余额'?: number
   remark: string
   createBy: string
@@ -29,6 +32,7 @@ export interface Supplier {
 }
 
 export interface SupplierQuery extends PageQuery {
+  keyword?: string
   pageIndex: number
   pageSize: number
   code?: string
@@ -37,6 +41,7 @@ export interface SupplierQuery extends PageQuery {
   category?: string
   status?: number
   belongUser?: string
+  frame?: string
   remark?: string
 }
 
@@ -70,12 +75,15 @@ export interface SupplierExportQuery {
 function mapSupplierRow(row: any): Supplier {
   return {
     id: String(row.id ?? ''),
-    number: row.number || row.code || '',
-    code: row.number || row.code || '',
+    number: String(row.number ?? row.code ?? ''),
+    code: String(row.number ?? row.code ?? ''),
+    frame: String(row.frame ?? ''),
+    user: String(row.user ?? ''),
+    rate: Number(row.rate ?? 0),
     name: row.name || '',
     category: row.category || '',
     balance: typeof row.balance === 'number' ? row.balance : Number(row.balance) || 0,
-    contacts: row.contacts || '[]',
+    contacts: typeof row.contacts === 'string' ? row.contacts : JSON.stringify(row.contacts ?? []),
     address: row.address || '',
     bank: row.bank || '',
     account: row.account || '',
@@ -95,22 +103,20 @@ function buildSupplierPayload(params: any, id?: string) {
   const name = String(params.name ?? '').trim()
   if (!name) throw new Error('供应商名称不能为空')
   if (!number) throw new Error('供应商编号不能为空')
-  const frameRaw = Array.isArray(params.orgName)
-    ? params.orgName[0]
-    : params.orgName ?? params.frame
-  const userRaw = params.belongUser ?? params.user
+  if (name.toLowerCase() === number.toLowerCase()) throw new Error('供应商名称和编号不能相同')
+  if (!params.frame || !params.user) throw new Error('请选择所属组织及跟进人')
   const payload: Record<string, any> = {
     name,
     number,
-    frame: frameRaw != null && String(frameRaw).trim() !== '' ? String(frameRaw) : '0',
-    user: userRaw != null && String(userRaw).trim() !== '' ? String(userRaw) : 'admin',
+    frame: params.frame,
+    user: params.user,
     category: params.category || '常规类别',
     rate: typeof params.rate === 'number' ? params.rate : 0,
     bank: params.bank || '',
     account: params.account || '',
     tax: params.taxNo || params.tax || '',
     data: params.remark || params.data || '',
-    contacts: params.contacts || '[]'
+    contacts: params.contacts ?? '[]'
   }
   if (id) {
     payload.id = id
@@ -134,8 +140,11 @@ export class SupplierAPI {
       pageSize: query.pageSize || 10
     }
     if (query.name) filteredQuery.name = query.name
+    if (query.keyword) filteredQuery.keyword = query.keyword
     if (query.code) filteredQuery.number = query.code
     if (query.category) filteredQuery.category = query.category
+    if (query.frame) filteredQuery.frame = query.frame
+    if (query.belongUser) filteredQuery.user = query.belongUser
     if (query.remark) filteredQuery.data = query.remark
     try {
       const result = await this.http.get(`${BASE_URL}/querySupplierList`, filteredQuery)
@@ -148,7 +157,7 @@ export class SupplierAPI {
           }
         }
       }
-      return result as ApiResponse<PageResult<Supplier>>
+      throw new Error(extractErrorMessage(result))
     } catch (error) {
       throw new Error(extractErrorMessage(error))
     }
@@ -159,6 +168,7 @@ export class SupplierAPI {
     try {
       const body = await this.http.get(`${BASE_URL}/query-one`, { id: id.trim() })
       const result = this.ok<any>(body)
+      if (!result.data || String(result.data.id) !== id.trim()) throw new Error('未找到对应的供应商，请刷新列表')
       return { code: SUCCESS_CODE, message: result.message, data: mapSupplierRow(result.data) }
     } catch (error) {
       throw new Error(extractErrorMessage(error))
@@ -190,7 +200,7 @@ export class SupplierAPI {
     const safeIds = (ids || []).map((id) => id?.trim()).filter(Boolean) as string[]
     if (!safeIds.length) throw new Error('供应商ID不能为空')
     try {
-      const body = await this.http.delete(`${BASE_URL}/delete`, { data: safeIds })
+      const body = await this.http.delete(`${BASE_URL}/delete`, safeIds)
       return this.ok<string>(body)
     } catch (error) {
       throw new Error(extractErrorMessage(error))
