@@ -30,6 +30,12 @@ async function submitReviewed(path: string, ids: string[], status: 0 | 1, review
   return response.data as number
 }
 export const returnDraftApi = {
+  async sources(params: { pageIndex: number; pageSize: number; number?: string; customer?: string; onlyAvailable: boolean }): Promise<PageDTO<Record<string, any>>> {
+    const response = await useHttp().get('/sale/return/sources', params)
+    if (response.code !== 10000) throw new Error(extractErrorMessage(response) || '来源销售单读取失败')
+    if (!Array.isArray(response.data?.rows)) throw new Error('销售单列表不完整，请重新查询')
+    return response.data
+  },
   async sourceOptions(id: string): Promise<Pick<ReturnDraftDocument, 'version' | 'sourceVersion' | 'items'>> {
     const response = await useHttp().get('/sale/return/document/' + encodeURIComponent(id) + '/source-options')
     if (response.code !== 10000) throw new Error(extractErrorMessage(response) || '来源序列号读取失败')

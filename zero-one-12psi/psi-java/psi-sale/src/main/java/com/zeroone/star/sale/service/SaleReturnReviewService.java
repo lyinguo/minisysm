@@ -25,7 +25,10 @@ public class SaleReturnReviewService {
         sales.lockWrites();List<String> ids=new ArrayList<>(command.getIds());Collections.sort(ids);int changed=0;
         for(String id:ids){
             Map<String,Object> head=drafts.lockForReview(id);access.requireFrame(actor,Objects.toString(head.get("frame"),""));
-            versions.require(id,expected.get(id));drafts.validateForReview(head);
+            versions.require(id,expected.get(id));
+            // Reversing a check must still allow correcting a historical earlier timestamp.
+            if(command.getStatus()==1)drafts.requireSourceTime(Objects.toString(head.get("source"),""),head.get("time"));
+            drafts.validateForReview(head);
             if(((Number)head.get("check_state")).intValue()==command.getStatus())continue;
             db.update("UPDATE sre SET `check`=? WHERE id=?",command.getStatus(),id);
             java.sql.Timestamp now=new java.sql.Timestamp(System.currentTimeMillis());String action=command.getStatus()==1?"核对销售退货单":"反核对销售退货单";

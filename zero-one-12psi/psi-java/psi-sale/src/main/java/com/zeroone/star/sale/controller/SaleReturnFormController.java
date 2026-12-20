@@ -59,11 +59,25 @@ public class SaleReturnFormController implements SaleReturnFormApis {
     @Resource
     private SaleReturnFormplusService saleReturnFormplusService;
 
+    @GetMapping("/sources")
+    public JsonVO<PageDTO<java.util.Map<String,Object>>> sources(
+            @RequestParam(defaultValue="1") long pageIndex, @RequestParam(defaultValue="10") long pageSize,
+            @RequestParam(defaultValue="") String number, @RequestParam(defaultValue="") String customer,
+            @RequestParam(defaultValue="false") boolean onlyAvailable) {
+        return JsonVO.success(drafts.sources(pageIndex,pageSize,number,customer,onlyAvailable));
+    }
+
+    @GetMapping(value="/saleReturnList",params="source")
+    public JsonVO<PageDTO<java.util.Map<String,Object>>> returnsForSale(
+            SaleReturnQuery query,@RequestParam("source") String source) {
+        return JsonVO.success(drafts.list(query,source));
+    }
+
     @ApiOperation(value = "获取退货订单")
     @GetMapping("/saleReturnList")
     @Override
     public JsonVO<PageDTO<java.util.Map<String,Object>>> querySaleReturnList(SaleReturnQuery saleReturnQuery) {
-        return JsonVO.success(drafts.list(saleReturnQuery));
+        return JsonVO.success(drafts.list(saleReturnQuery,null));
     }
     @Override
     @PostMapping("/addSalesReturnOrder")

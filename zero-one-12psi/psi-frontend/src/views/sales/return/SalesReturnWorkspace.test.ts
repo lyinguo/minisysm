@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import ElementPlus, { ElSelect, ElMessageBox } from 'element-plus'
-const mocks = vi.hoisted(() => ({ sourceList: vi.fn(), sourceDocument: vi.fn(), preview: vi.fn(), list: vi.fn(), document: vi.fn(), save: vi.fn(), remove: vi.fn(), accounts: vi.fn(), review: vi.fn(), post: vi.fn(), sourceOptions: vi.fn() }))
-vi.mock('@/apis/sales/order', () => ({ saleOrderApi: { getSaleList: mocks.sourceList, getDocument: mocks.sourceDocument, getGenerateReturnData: mocks.preview } }))
+const mocks = vi.hoisted(() => ({ sources: vi.fn(), sourceDocument: vi.fn(), preview: vi.fn(), list: vi.fn(), document: vi.fn(), save: vi.fn(), remove: vi.fn(), accounts: vi.fn(), review: vi.fn(), post: vi.fn(), sourceOptions: vi.fn() }))
+vi.mock('@/apis/sales/order', () => ({ saleOrderApi: { getDocument: mocks.sourceDocument, getGenerateReturnData: mocks.preview } }))
 vi.mock('@/apis/sales/returnDraft', () => ({ returnDraftApi: mocks }))
 import Workspace from './SalesReturnWorkspace.vue'
 const source = 'a'.repeat(32), identifier = 'b'.repeat(32), sourceVersion = 'c'.repeat(64)
@@ -20,7 +20,7 @@ describe('actual sales return draft workspace', () => {
     vi.restoreAllMocks()
     vi.clearAllMocks()
     vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} })
-    mocks.sourceList.mockResolvedValue({ code: 10000, data: { total: 1, rows: [{ id: source, number: 'QA-SOURCE', customerName: 'QA customer', actual: 226 }] } })
+    mocks.sources.mockResolvedValue({ total: 1, rows: [{ id: source, number: 'QA-SOURCE', customerName: 'QA customer', actual: 226, returnState: 'available' }] })
     mocks.sourceDocument.mockResolvedValue({ code: 10000, data: { version: sourceVersion, header: { customerName: 'QA customer' } } })
     mocks.preview.mockResolvedValue({ code: 10000, data: { source, sourceVersion, sourceNumber: 'QA-SOURCE', customer: 'customer', items: [{ source: 'source-line', goodsName: 'QA goods', warehouseName: 'QA warehouse', unit: 'unit', available: 2, nums: 2, price: 100, tpt: 226 }] } })
     mocks.list.mockResolvedValue({ total: 0, rows: [] })
@@ -30,6 +30,34 @@ describe('actual sales return draft workspace', () => {
     mocks.review.mockResolvedValue(1)
     mocks.post.mockResolvedValue(1)
     mocks.sourceOptions.mockResolvedValue({ version: 'd'.repeat(64), sourceVersion, items: [{ source: 'source-line', serialRequired: false, availableSerials: [] }] })
+  })
+  it('shows why an unposted historical sale cannot start a draft', async () => {
+    mocks.sources.mockResolvedValue({ total: 1, rows: [{ id: source, number: 'OLD', returnState:'missing' }] })
+    const wrapper = await render()
+    try {
+      expect(wrapper.text()).toContain('缺少出库凭据')
+      expect(wrapper.findAll('button').some(b => b.text() === '开退货单')).toBe(false)
+      expect(mocks.preview).not.toHaveBeenCalled()
+    } finally { wrapper.unmount() }
+  })
+  it('uses the residual tax on a final partial return and limits the refund to it', async () => {
+    mocks.preview.mockResolvedValue({code:10000,data:{
+      source, sourceVersion, sourceNumber:'QA-SOURCE', customer:'customer',
+      items:[{source:'line',goodsName:'Last item',sourceQuantity:3,nums:1,available:1,
+        originalNet:0.9999,originalTax:0.13,remainingNet:0.3333,remainingTax:0.0434,tpt:0.3766}]
+    }})
+    const wrapper = await render()
+    try {
+      await button(wrapper,'开退货单')
+      expect(wrapper.find('.summary').text()).toContain('0.3767')
+      await wrapper.find('input[aria-label="计划退款金额"]').setValue('0.3768')
+      expect(wrapper.text()).toContain('退款不能超过')
+      await button(wrapper,'保存退货草稿')
+      expect(mocks.save).not.toHaveBeenCalled()
+      await button(wrapper,'只冲减应收')
+      await button(wrapper,'保存退货草稿')
+      expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({money:0,account:''}))
+    } finally { wrapper.unmount() }
   })
   it('submits the displayed checked version for financial posting without saving or refreshing first', async () => {
     const checked = document(); checked.header.check = 1; mocks.document.mockResolvedValue(checked)
@@ -59,8 +87,9 @@ describe('actual sales return draft workspace', () => {
     mocks.preview.mockResolvedValue({ code: 10000, data: { source, sourceVersion, sourceNumber: 'QA-SOURCE', customer: 'customer', items: [{ source: 'source-line', goodsName: 'QA goods', unit: 'unit', available: 2, nums: 2, price: 100, tpt: 226, serial: '[]', serialRequired: true, availableSerials: ['ORIGINAL-A', 'ORIGINAL-B'], sourceQuantity: 2, serialBaseQuantity: 2 }] } })
     const wrapper = await render()
     try {
-      await button(wrapper, '选择此来源'); await button(wrapper, '保存退货草稿')
+      await button(wrapper, '开退货单'); await button(wrapper, '保存退货草稿')
       expect(wrapper.text()).toContain('请按退货基础数量选择可用的原销售序列号'); expect(mocks.save).not.toHaveBeenCalled()
+      await wrapper.find('input[aria-label="退货数量 QA goods"]').setValue('2')
       const serialPicker = wrapper.findAllComponents(ElSelect).find(select => select.props('multiple'))!
       expect(serialPicker.exists()).toBe(true)
       serialPicker.vm.$emit('update:modelValue', ['ORIGINAL-A', 'ORIGINAL-B']); await flushPromises()
@@ -104,7 +133,7 @@ describe('actual sales return draft workspace', () => {
   it('submits selected source IDs and quantities, then actually rereads the persisted draft', async () => {
     const wrapper = await render()
     try {
-      await button(wrapper, '选择此来源')
+      await button(wrapper, '开退货单')
       await wrapper.find('input[aria-label="退货单编号"]').setValue('QA-RETURN')
       await wrapper.find('input[aria-label="退货数量 QA goods"]').setValue('1')
       await wrapper.find('input[aria-label="退货数量 QA goods"]').trigger('blur')
@@ -121,12 +150,12 @@ describe('actual sales return draft workspace', () => {
   it('keeps a failed save visible and does not invent a saved ID or reread a new version', async () => {
     mocks.save.mockRejectedValue(new Error('可退数量已经被其他草稿占用'))
     const wrapper = await render()
-    try { await button(wrapper, '选择此来源'); await button(wrapper, '保存退货草稿'); expect(wrapper.text()).toContain('可退数量已经被其他草稿占用'); expect(mocks.document).not.toHaveBeenCalled(); expect(wrapper.findAll('button').some(item => item.text() === '保存退货草稿')).toBe(true) } finally { wrapper.unmount() }
+    try { await button(wrapper, '开退货单'); await button(wrapper, '保存退货草稿'); expect(wrapper.text()).toContain('可退数量已经被其他草稿占用'); expect(mocks.document).not.toHaveBeenCalled(); expect(wrapper.findAll('button').some(item => item.text() === '保存退货草稿')).toBe(true) } finally { wrapper.unmount() }
   })
   it('does not create again when saving succeeded but the persisted detail cannot be read', async () => {
     mocks.document.mockRejectedValue(new Error('详情读取暂不可用'))
     const wrapper = await render()
-    try { await button(wrapper, '选择此来源'); await button(wrapper, '保存退货草稿'); expect(wrapper.text()).toContain('草稿已保存，详情读取失败'); const save = wrapper.findAll('button').find(item => item.text() === '保存草稿修改')!; expect(save.attributes('disabled')).toBeDefined(); await save.trigger('click'); expect(mocks.save).toHaveBeenCalledTimes(1); expect(wrapper.text()).toContain('重新读取草稿') } finally { wrapper.unmount() }
+    try { await button(wrapper, '开退货单'); await button(wrapper, '保存退货草稿'); expect(wrapper.text()).toContain('草稿已保存，详情读取失败'); const save = wrapper.findAll('button').find(item => item.text() === '保存草稿修改')!; expect(save.attributes('disabled')).toBeDefined(); await save.trigger('click'); expect(mocks.save).toHaveBeenCalledTimes(1); expect(wrapper.text()).toContain('重新读取草稿') } finally { wrapper.unmount() }
   })
   it('rejects a stale version transferred from the source preview instead of blessing it', async () => {
     const wrapper = await render('?source=' + source + '&sourceVersion=' + 'e'.repeat(64))
@@ -134,7 +163,7 @@ describe('actual sales return draft workspace', () => {
   })
   it('refuses zero selected quantities locally without silently dropping the selected line', async () => {
     const wrapper = await render()
-    try { await button(wrapper, '选择此来源'); await wrapper.find('input[aria-label="退货数量 QA goods"]').setValue('0'); await button(wrapper, '保存退货草稿'); expect(wrapper.text()).toContain('数量大于零'); expect(mocks.save).not.toHaveBeenCalled() } finally { wrapper.unmount() }
+    try { await button(wrapper, '开退货单'); await wrapper.find('input[aria-label="退货数量 QA goods"]').setValue('0'); await button(wrapper, '保存退货草稿'); expect(wrapper.text()).toContain('数量大于零'); expect(mocks.save).not.toHaveBeenCalled() } finally { wrapper.unmount() }
   })
   it('reopens an actual saved draft URL without preparing another new source draft', async () => {
     const wrapper = await render('?draft=' + identifier)
@@ -144,6 +173,6 @@ describe('actual sales return draft workspace', () => {
     let finish!:(rows:any[])=>void
     mocks.accounts.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve})).mockResolvedValue([{id:'chosen-account',name:'Filtered refund account',number:'UNIQUE'}])
     const wrapper=await render()
-    try {await button(wrapper,'选择此来源');const search=wrapper.findComponent(ElSelect).props('remoteMethod') as (value:string)=>void;search('UNIQUE');await flushPromises();finish([{id:'old-account',name:'Old unfiltered account'}]);await flushPromises();expect(mocks.accounts).toHaveBeenLastCalledWith(source,'UNIQUE',false);expect(wrapper.findComponent(ElSelect).findAllComponents({name:'ElOption'}).map(option=>option.props('value'))).toEqual(['chosen-account'])}finally{wrapper.unmount()}
+    try {await button(wrapper,'开退货单');const search=wrapper.findComponent(ElSelect).props('remoteMethod') as (value:string)=>void;search('UNIQUE');await flushPromises();finish([{id:'old-account',name:'Old unfiltered account'}]);await flushPromises();expect(mocks.accounts).toHaveBeenLastCalledWith(source,'UNIQUE',false);expect(wrapper.findComponent(ElSelect).findAllComponents({name:'ElOption'}).map(option=>option.props('value'))).toEqual(['chosen-account'])}finally{wrapper.unmount()}
   })
 })

@@ -68,6 +68,45 @@ public class SaleReturnDraftService {
                 || db.queryForObject("SELECT COUNT(*) FROM cost WHERE LOWER(type)='sre' AND `class`=?",Integer.class,id)>0)
             throw new IllegalArgumentException("退货单已有核销、发票或费用关联，不能直接修改或删除");
     }
+    /** A list is only a hint. Preview, draft save and posting validate the original lines again. */
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    public PageDTO<Map<String,Object>> sources(long pageIndex,long pageSize,String number,String customer,boolean onlyAvailable) {
+        String frame=access.frame(access.authorize("/sale/form/getSaleList"));
+        access.authorize("/sale/form/getGenerateReturnData");
+        long page=Math.max(1,pageIndex),size=Math.min(100,Math.max(1,pageSize));
+        StringBuilder from=new StringBuilder(" FROM sell s LEFT JOIN customer c ON c.id=s.customer "
+            +"LEFT JOIN psi_sale_posting p ON p.sale_id=s.id WHERE s.examine=1");
+        List<Object> args=new ArrayList<>();
+        if(frame!=null){from.append(" AND s.frame=?");args.add(frame);}
+        String bill=text(number,100,"销售单号").trim(),buyer=text(customer,100,"客户").trim();
+        if(!bill.isEmpty()){from.append(" AND s.number LIKE ?");args.add("%"+bill+"%");}
+        if(!buyer.isEmpty()){
+            from.append(" AND (c.name LIKE ? OR c.number LIKE ?)");
+            Collections.addAll(args,"%"+buyer+"%","%"+buyer+"%");
+        }
+        // Posted quantity is already in retreat. Only unposted documents reserve the rest.
+        String available="p.sale_id IS NOT NULL AND EXISTS (SELECT 1 FROM sell_info i WHERE i.pid=s.id "
+            +"AND i.nums>COALESCE(i.retreat,0)+COALESCE((SELECT SUM(r.nums) FROM sre_info r "
+            +"JOIN sre h ON h.id=r.pid WHERE r.source=i.id AND h.examine=0),0))";
+        if(onlyAvailable)from.append(" AND ").append(available);
+        long total=db.queryForObject("SELECT COUNT(*)"+from,Long.class,args.toArray());
+        args.add(size);args.add(Math.multiplyExact(page-1,size));
+        String related=" FROM sre h WHERE h.source=s.id AND h.frame=s.frame AND h.customer=s.customer";
+        List<Map<String,Object>> rows=db.queryForList(
+            "SELECT s.id,s.number,c.name AS customerName,DATE_FORMAT(s.time,'%Y-%m-%d %H:%i:%s') AS timeText,s.actual,"
+            +"CASE WHEN p.sale_id IS NULL THEN 'missing' WHEN "+available+" THEN 'available' "
+            +"WHEN NOT EXISTS (SELECT 1 FROM sell_info i WHERE i.pid=s.id) THEN 'empty' "
+            +"WHEN EXISTS (SELECT 1"+related+" AND h.examine=0) THEN 'reserved' ELSE 'finished' END AS returnState,"
+            +"(SELECT COUNT(*)"+related+") AS returnCount"+from
+            +" ORDER BY p.sale_id IS NULL,s.time DESC,s.id LIMIT ? OFFSET ?",args.toArray());
+        return new PageDTO<>(page,size,total,(total+size-1)/size,rows);
+    }
+
+    public void requireSourceTime(String source,Object time) {
+        if(time==null || db.queryForObject("SELECT COUNT(*) FROM sell WHERE id=? AND time<=?",Integer.class,source,time)!=1)
+            throw new IllegalArgumentException("退货时间不能早于原销售时间，请核对日期和时分秒");
+    }
+
     public Map<String,Object> lockForReview(String id){return head(id,true);}
     public void validateForReview(Map<String,Object> head){
         mutable(head,true);String id=s(head.get("id"));
@@ -133,8 +172,7 @@ public class SaleReturnDraftService {
         if((dto.getExamine()!=null && dto.getExamine()!=0) || (dto.getCheck()!=null && dto.getCheck()!=0) || (dto.getNucleus()!=null && dto.getNucleus()!=0)
                 || (dto.getInvoice()!=null && dto.getInvoice()!=0 && dto.getInvoice()!=3) || (dto.getCse()!=null && dto.getCse()!=0 && dto.getCse()!=3))throw new IllegalArgumentException("保存草稿不能设置审核、核对、核销或已结算状态");
         if(dto.getTime()==null)throw new IllegalArgumentException("退货日期不能为空");
-        java.sql.Date sourceDate=db.queryForObject("SELECT DATE(time) FROM sell WHERE id=?",java.sql.Date.class,dto.getSource());
-        if(dto.getTime().toLocalDate().isBefore(sourceDate.toLocalDate()))throw new IllegalArgumentException("退货日期不能早于来源销售日期");
+        requireSourceTime(dto.getSource(),java.sql.Timestamp.valueOf(dto.getTime()));
         if(db.queryForObject("SELECT COUNT(*) FROM period WHERE date>=DATE(?)",Integer.class,java.sql.Timestamp.valueOf(dto.getTime()))>0)throw new IllegalArgumentException("退货单日期已结账");
         String number=text(dto.getNumber(),32,"编号").trim();if(number.isEmpty() || number.matches(".*[\\p{Cntrl}].*"))throw new IllegalArgumentException("请输入有效的1到32位退货编号");
         if(db.queryForObject("SELECT COUNT(*) FROM sre WHERE number=? AND id<>?",Integer.class,number,id)>0)throw new IllegalArgumentException("销售退货编号已存在");
@@ -179,7 +217,7 @@ public class SaleReturnDraftService {
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Map<String,Object> detail(String id){
         UserDTO actor=access.authorize("/sale/return/{id}");Map<String,Object> head=head(id,false);access.requireFrame(actor,s(head.get("frame")));
-        head.putAll(db.queryForMap("SELECT DATE_FORMAT(s.time,'%Y-%m-%d %H:%i:%s') AS timeText,o.number AS sourceNumber,c.name AS customerName,f.name AS frameName,a.name AS accountName,p.name AS peopleName FROM sre s LEFT JOIN sell o ON o.id=s.source LEFT JOIN customer c ON c.id=s.customer LEFT JOIN frame f ON f.id=s.frame LEFT JOIN account a ON a.id=s.account LEFT JOIN people p ON p.id=s.people WHERE s.id=?",id));
+        head.putAll(db.queryForMap("SELECT DATE_FORMAT(s.time,'%Y-%m-%d %H:%i:%s') AS timeText,DATE_FORMAT(o.time,'%Y-%m-%d %H:%i:%s') AS sourceTimeText,o.number AS sourceNumber,c.name AS customerName,f.name AS frameName,a.name AS accountName,p.name AS peopleName FROM sre s LEFT JOIN sell o ON o.id=s.source LEFT JOIN customer c ON c.id=s.customer LEFT JOIN frame f ON f.id=s.frame LEFT JOIN account a ON a.id=s.account LEFT JOIN people p ON p.id=s.people WHERE s.id=?",id));
         head.put("examine",head.get("approval_state"));head.put("check",head.get("check_state"));head.put("nucleus",head.get("settlement_state"));head.put("cse",head.get("cost_state"));head.put("invoice",head.get("invoice_state"));
         Map<String,Object> result=new LinkedHashMap<>();result.put("header",head);result.put("version",versions.version(id,false));result.put("sourceVersion",sourceVersions.version(s(head.get("source")),false));
         result.put("items",db.queryForList("SELECT i.*,g.name AS goodsName,g.number AS goodsNumber,w.name AS warehouseName FROM sre_info i LEFT JOIN goods g ON g.id=i.goods LEFT JOIN warehouse w ON w.id=i.warehouse WHERE i.pid=? ORDER BY i.id",id));return result;
@@ -203,11 +241,12 @@ public class SaleReturnDraftService {
         return db.queryForList("SELECT id,name,number,frame FROM account WHERE frame IN ('0',?) AND (name LIKE ? OR number LIKE ?) ORDER BY name,id LIMIT 50",frame,"%"+q+"%","%"+q+"%");
     }
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
-    public PageDTO<Map<String,Object>> list(SaleReturnQuery query){
+    public PageDTO<Map<String,Object>> list(SaleReturnQuery query,String source){
         UserDTO actor=access.authorize("/sale/return/saleReturnList");String frame=access.frame(actor);
         long page=Math.max(1,query.getPageIndex()),size=Math.min(200,Math.max(1,query.getPageSize()));
         StringBuilder where=new StringBuilder(" WHERE 1=1");List<Object> args=new ArrayList<>();
         if(frame!=null){where.append(" AND s.frame=?");args.add(frame);}
+        if(source!=null){where.append(" AND s.source=?");args.add(source);}
         if(query.getId()!=null && !query.getId().trim().isEmpty()){where.append(" AND (s.id=? OR s.number LIKE ?)");args.add(query.getId().trim());args.add("%"+query.getId().trim()+"%");}
         if(query.getCustomer()!=null && !query.getCustomer().trim().isEmpty()){where.append(" AND (s.customer=? OR c.name LIKE ? OR c.number LIKE ?)");String q=query.getCustomer().trim();Collections.addAll(args,q,"%"+q+"%","%"+q+"%");}
         if(query.getGoods()!=null && !query.getGoods().trim().isEmpty()){where.append(" AND EXISTS(SELECT 1 FROM sre_info i JOIN goods g ON g.id=i.goods WHERE i.pid=s.id AND (g.id=? OR g.name LIKE ? OR g.number LIKE ?))");String q=query.getGoods().trim();Collections.addAll(args,q,"%"+q+"%","%"+q+"%");}

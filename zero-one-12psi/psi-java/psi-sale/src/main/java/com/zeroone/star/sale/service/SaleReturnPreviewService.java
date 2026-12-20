@@ -47,6 +47,7 @@ public class SaleReturnPreviewService {
         List<Map<String,Object>> lines=db.queryForList("SELECT i.*,g.name AS goodsName,g.number AS goodsNumber,g.spec,w.name AS warehouseName FROM sell_info i LEFT JOIN goods g ON g.id=i.goods LEFT JOIN warehouse w ON w.id=i.warehouse WHERE i.pid=? ORDER BY i.id",id);
         if(lines.isEmpty() || lines.size()>500)throw new IllegalArgumentException("来源销售单明细缺失或数量异常，请先核对数据");
         Map<String,Map<String,Object>> byId=new HashMap<>();Map<String,BigDecimal> posted=new HashMap<>(),pending=new HashMap<>();Map<String,Set<String>> reservedSerials=new HashMap<>();
+        Map<String,BigDecimal> usedNet=new HashMap<>(),usedTax=new HashMap<>();
         for(Map<String,Object> line:lines)byId.put(s(line.get("id")),line);
         for(Map<String,Object> linked:db.queryForList("SELECT i.*,h.id AS return_id,h.source AS return_source,h.frame AS return_frame,h.customer AS return_customer,CAST(h.examine AS SIGNED) AS approval_state FROM sre_info i LEFT JOIN sre h ON h.id=i.pid WHERE i.source IN (SELECT id FROM sell_info WHERE pid=?) ORDER BY i.id",id)){
             String source=s(linked.get("source"));Map<String,Object> original=byId.get(source);Object approval=linked.get("approval_state");
@@ -60,6 +61,8 @@ public class SaleReturnPreviewService {
                 continue;
             }
             Map<String,BigDecimal> totals=((Number)approval).intValue()==1?posted:pending;
+            usedNet.merge(source,d(linked.get("total")),BigDecimal::add);
+            usedTax.merge(source,d(linked.get("tat")),BigDecimal::add);
             totals.put(source,totals.getOrDefault(source,BigDecimal.ZERO).add(d(linked.get("nums"))));
             reservedSerials.computeIfAbsent(source,k->new HashSet<>()).addAll(serials(linked.get("serial")));
         }
@@ -75,6 +78,10 @@ public class SaleReturnPreviewService {
             if(available.signum()==0)continue;
             Map<String,Object> item=new LinkedHashMap<>(line);item.remove("id");item.remove("pid");item.remove("retreat");
             item.put("source",lineId);item.put("sourceQuantity",quantity);item.put("returned",returned);item.put("reserved",reserved);item.put("available",available);item.put("nums",available);
+            // Keep the original unit basis and remaining amounts for exact partial and final drafts.
+            item.put("originalNet",line.get("total"));item.put("originalTax",line.get("tat"));
+            item.put("remainingNet",d(line.get("total")).subtract(usedNet.getOrDefault(lineId,BigDecimal.ZERO)));
+            item.put("remainingTax",d(line.get("tat")).subtract(usedTax.getOrDefault(lineId,BigDecimal.ZERO)));
             item.put("total",proportion(line.get("total"),available,quantity));item.put("tat",proportion(line.get("tat"),available,quantity));item.put("dsc",proportion(line.get("dsc"),available,quantity));
             item.put("tpt",d(item.get("total")).add(d(item.get("tat"))));
             List<Map<String,Object>> originalSerials=sourceSerials.getOrDefault(lineId,Collections.emptyList());
