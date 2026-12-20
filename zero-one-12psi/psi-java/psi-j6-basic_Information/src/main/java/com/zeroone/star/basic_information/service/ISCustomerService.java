@@ -24,7 +24,7 @@ public interface ISCustomerService extends IService<Customer> {
      * @param query
      * @return
      */
-    PageDTO<CustomerDTO> listAll(CustomerQuery query);
+    PageDTO<CustomerDTO> listAll(CustomerQuery query, boolean ownershipPending);
 }
 
 

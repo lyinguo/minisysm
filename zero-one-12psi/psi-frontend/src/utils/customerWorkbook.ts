@@ -36,7 +36,8 @@ export function exportCustomers(rows: Record<string, any>[]) {
   const book = utils.book_new()
   utils.book_append_sheet(book, utils.json_to_sheet(rows.map(row => ({
     客户编号: row.code ?? row.number ?? '', 客户名称: row.name ?? '', 客户类别: row.category ?? '',
-    客户等级: row.level ?? row.grade ?? '', 备注: row.remark ?? row.memo ?? ''
+    客户等级: row.level ?? row.grade ?? '', 所属组织: row.department, 跟进人: row.owner,
+    备注: row.remark ?? row.memo ?? ''
   }))), '客户')
   writeFileXLSX(book, '客户数据.xlsx')
 }

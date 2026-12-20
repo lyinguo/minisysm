@@ -12,12 +12,18 @@ import java.util.*;
 public class CustomerImportService {
     private final JdbcTemplate db;
     private final Validator validator;
-    public CustomerImportService(JdbcTemplate db, Validator validator) { this.db = db; this.validator = validator; }
+    private final CustomerOwnershipService ownership;
+    public CustomerImportService(JdbcTemplate db, Validator validator, CustomerOwnershipService ownership) {
+        this.db = db;
+        this.validator = validator;
+        this.ownership = ownership;
+    }
 
     @Transactional(rollbackFor = Exception.class, isolation = org.springframework.transaction.annotation.Isolation.SERIALIZABLE)
     public int importRows(List<CustomerAddDTO> rows) {
         if (rows == null || rows.isEmpty() || rows.size() > 500) throw new IllegalArgumentException("每次导入需要 1 至 500 条客户数据");
         Set<String> numbers = new HashSet<>();
+        Set<List<String>> checkedOwners = new HashSet<>();
         for (int i = 0; i < rows.size(); i++) {
             CustomerAddDTO row = rows.get(i);
             String prefix = "第 " + (i + 2) + " 行：";
@@ -34,6 +40,8 @@ public class CustomerImportService {
                 } catch (Exception e) { throw new IllegalArgumentException(prefix + "联系人必须为有效的数组"); }
             }
             if (!validator.validate(row).isEmpty()) throw new IllegalArgumentException(prefix + validator.validate(row).iterator().next().getMessage());
+            if (checkedOwners.add(Arrays.asList(row.getFrame(), row.getUser())) && !ownership.matches(row.getFrame(), row.getUser()))
+                throw new IllegalArgumentException(prefix + "请刷新并选择所属组织的跟进人");
             if (!numbers.add(row.getNumber())) throw new IllegalArgumentException(prefix + "客户编号在文件内重复：" + row.getNumber());
             if (!db.queryForList("SELECT id FROM customer WHERE number=? FOR UPDATE", row.getNumber()).isEmpty())
                 throw new IllegalArgumentException(prefix + "客户编号已存在：" + row.getNumber());

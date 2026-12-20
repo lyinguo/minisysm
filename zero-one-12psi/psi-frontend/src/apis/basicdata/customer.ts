@@ -31,8 +31,9 @@ function mapCustomerRow(row: any) {
     grade: row.grade ?? '',
     category: row.category ?? '',
     username: row.user ?? row.username ?? '',
-    owner_user: row.user ?? row.owner_user ?? row.username ?? '',
-    organization: row.frame ?? row.organization ?? '',
+    owner_user: String(row.user ?? row.owner_user ?? ''),
+    organization: String(row.frame ?? row.organization ?? ''),
+    py: row.py ?? '',
     level: row.grade ?? row.level ?? '',
     bank_name: row.bank ?? row.bank_name ?? '',
     bank_account: row.account ?? row.bank_account ?? '',
@@ -52,23 +53,29 @@ function buildAddPayload(data: any) {
   const number = String(data.number ?? data.code ?? '').trim()
   if (!name) throw new Error('客户名称为必填项')
   if (!number) throw new Error('客户编号为必填项')
+  if (typeof data.organization !== 'string' || !data.organization.trim()) throw new Error('请选择所属组织')
+  if (typeof data.ownerUser !== 'string' || !data.ownerUser.trim()) throw new Error('请选择跟进人')
 
   return {
     name,
     number,
-    py: String(data.py ?? number ?? name).slice(0, 32),
-    frame: (Array.isArray(data.organization) ? data.organization[0] : data.organization) || '0',
-    user: (Array.isArray(data.ownerUser) ? data.ownerUser[0] : data.ownerUser ?? data.owner_user) || 'admin',
+    py: String(data.py || number).slice(0, 32),
+    frame: data.organization,
+    user: data.ownerUser,
     category: data.category || '常规类别',
     grade: data.level || data.grade || '常规等级',
     bank: data.bank_name || data.bank || '',
     account: data.bank_account || data.bankAccount || '',
     tax: data.tax_number || data.taxNumber || '',
     data: data.memo ?? data.remark ?? '',
-    contacts: JSON.stringify(contacts),
-    balance: 0,
-    more: '{}'
+    contacts: JSON.stringify(contacts)
   }
+}
+
+export interface CustomerOwnershipOptions {
+  organizations: { id: string; pid?: string | null; name: string }[]
+  users: { id: string; frame: string; name: string; login: string }[]
+  currentUserId: string
 }
 
 export interface Customer {
@@ -77,6 +84,10 @@ export interface Customer {
   number: string
   contact_person: string
   telephone: string
+  organization?: string
+  owner_user?: string
+  level?: string
+  remark?: string
   email?: string
   address?: string
   grade?: string
@@ -89,6 +100,12 @@ export interface Customer {
 }
 
 export interface CustomerQuery extends PageQuery {
+  frame?: string
+  user?: string
+  ownershipPending?: boolean
+  contactPerson?: string
+  contactPhone?: string
+  data?: string
   name?: string
   number?: string
   username?: string
@@ -122,6 +139,13 @@ export class CustomerAPI {
       return { code: SUCCESS_CODE, message: body.message || 'success', data: body.data as T }
     }
     throw new Error(extractErrorMessage(body))
+  }
+
+  static async getOwnershipOptions(): Promise<CustomerOwnershipOptions> {
+    const body = await this.http.get(`${BASE_URL}/ownership-options`)
+    const { data } = this.ok<CustomerOwnershipOptions>(body)
+    if (!Array.isArray(data?.organizations) || !Array.isArray(data?.users)) throw new Error('组织或用户资料不完整')
+    return data
   }
 
   static async getCustomerList(query: CustomerQuery): Promise<ApiResponse<PageResult<Customer>>> {

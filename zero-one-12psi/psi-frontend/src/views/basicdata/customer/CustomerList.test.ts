@@ -6,12 +6,20 @@ import ElementPlus, { ElMessage } from 'element-plus'
 const http = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn() }))
 vi.mock('@/plugins/http', () => ({ useHttp: () => http }))
 import CustomerList from './CustomerList.vue'
+import { buildDirectory } from './ownership'
+
+const options = {
+  currentUserId: 'u1',
+  organizations: [{ id: 'a', pid: '0', name: '总公司' }, { id: 'b', pid: 'a', name: '销售部' }],
+  users: [{ id: 'u1', frame: 'b', name: '同名', login: 'sales1' }, { id: 'u2', frame: 'a', name: '同名', login: 'other' }]
+}
 
 describe('customer details', () => {
   it('opens a successful detail response and preserves fields and contacts', async () => {
     http.get.mockImplementation((url: string) => Promise.resolve({
       code: 10000, message: '操作成功',
-      data: url.endsWith('query-all') ? { rows: [], total: 0 } : {
+      data: url.endsWith('ownership-options') ? options : url.endsWith('query-all') ? { rows: [], total: 0 } : {
+        frame: 'b', user: 'u1', py: 'oldPY',
         id: 'customer-test', name: '回归测试客户', number: 'C001',
         grade: '会员', bank: '测试银行', account: '123', tax: 'tax-test',
         data: '测试备注', contacts: JSON.stringify([{ name: '测试联系人', phone: '123', isMain: true }])
@@ -35,13 +43,56 @@ describe('customer details', () => {
       await state.handleSave()
       expect(http.put).toHaveBeenCalledWith(expect.stringContaining('/update-customer'),
         expect.objectContaining({
-          bank: '测试银行', account: '123', tax: 'tax-test', data: '测试备注',
+          bank: '测试银行', account: '123', tax: 'tax-test', data: '测试备注', frame: 'b', user: 'u1', py: 'oldPY',
           contacts: expect.stringContaining('测试联系人')
         }))
       expect(state.dialogVisible).toBe(false)
+      expect(http.put.mock.calls[0][1]).not.toHaveProperty('balance')
+      expect(http.put.mock.calls[0][1]).not.toHaveProperty('more')
     } finally {
       wrapper.unmount()
       error.mockRestore()
+    }
+  })
+
+  it('distinguishes namesakes, handles a cycle and rejects mismatched assignments', () => {
+    const directory = buildDirectory(options)
+    expect(directory.paths.get('b')).toBe('总公司 / 销售部')
+    expect(directory.users.get('u1')?.label).toBe('同名（sales1）')
+    expect(directory.matches('b', 'u2')).toBe(false)
+    expect(directory.matches('b', 'sales1')).toBe(false)
+    expect(directory.matches('b', 'u1')).toBe(true)
+    const cycle = buildDirectory({ ...options, organizations: [{ id: 'b', pid: 'b', name: '循环部门' }] })
+    expect(cycle.paths.get('b')).toBe('循环部门')
+  })
+
+  it('keeps historical evidence, blocks unconfirmed saves and uses server totals on page 2', async () => {
+    http.put.mockClear()
+    const legacy = { id: 'old', number: 'C1', name: '客户', frame: 'a', user: 'u1' }
+    http.get.mockImplementation((url: string) => Promise.resolve({
+      code: 10000, data: url.endsWith('ownership-options') ? options :
+        url.endsWith('query-all') ? { rows: [legacy], total: 21 } : legacy
+    }))
+    const wrapper = mount(CustomerList, { global: { plugins: [createPinia(), ElementPlus] } })
+    try {
+      await flushPromises()
+      const state = (wrapper.vm as any).$.setupState
+      Object.assign(state.searchForm, { organization: 'a', ownerUser: 'u1', ownershipPending: true })
+      state.handlePageChange({ ...state.tablePageData, pageIndex: 2 })
+      await flushPromises()
+      expect(http.get).toHaveBeenLastCalledWith(expect.stringContaining('query-all'),
+        expect.objectContaining({ pageIndex: 2, frame: 'a', user: 'u1', ownershipPending: true }))
+      expect(state.tablePageData).toMatchObject({ total: 21, rows: [{ id: 'old' }] })
+      await state.handleView(legacy)
+      expect(state.originalWarning).toContain('sales1')
+      expect(state.customerForm.ownerUser).toBe('')
+      await state.handleSave()
+      expect(http.put).not.toHaveBeenCalled()
+      state.handleAdd()
+      expect(state.customerForm).toMatchObject({ organization: '', ownerUser: '' })
+      expect(state.originalWarning).toBe('')
+    } finally {
+      wrapper.unmount()
     }
   })
 })

@@ -20,12 +20,16 @@ class CustomerImportServiceTest {
         db = new JdbcTemplate(ds);
         db.execute("CREATE TABLE customer(id VARCHAR(32) PRIMARY KEY,name VARCHAR(32),py VARCHAR(32),number VARCHAR(32),frame VARCHAR(32),`user` VARCHAR(32),category VARCHAR(32),grade VARCHAR(32),bank VARCHAR(32),account VARCHAR(64),tax VARCHAR(64),data VARCHAR(256),contacts CLOB,balance DECIMAL(16,4),more CLOB)");
         tx = new TransactionTemplate(new DataSourceTransactionManager(ds));
-        service = new CustomerImportService(db, Validation.buildDefaultValidatorFactory().getValidator());
+        db.execute("CREATE TABLE frame(id VARCHAR(32) PRIMARY KEY)");
+        db.execute("CREATE TABLE `user`(id VARCHAR(32) PRIMARY KEY, frame VARCHAR(32))");
+        db.execute("INSERT INTO frame VALUES ('dept1'), ('dept2')");
+        db.execute("INSERT INTO `user` VALUES ('owner1', 'dept1')");
+        service = new CustomerImportService(db, Validation.buildDefaultValidatorFactory().getValidator(), new CustomerOwnershipService(db));
     }
     CustomerAddDTO row(String code) {
         CustomerAddDTO row = new CustomerAddDTO();
-        row.setNumber(code); row.setName("测试客户"); row.setPy(code); row.setFrame("0");
-        row.setUser("admin"); row.setCategory("常规类别"); row.setGrade("常规等级");
+        row.setNumber(code); row.setName("测试客户"); row.setPy(code); row.setFrame("dept1");
+        row.setUser("owner1"); row.setCategory("常规类别"); row.setGrade("常规等级");
         row.setContacts("[{\"name\":\"联系人\"}]"); row.setBank("测试银行"); row.setData("备注");
         return row;
     }
@@ -36,6 +40,14 @@ class CustomerImportServiceTest {
         assertEquals("测试银行", actual.get("bank"));
         assertEquals("备注", actual.get("data"));
         assertEquals(0, ((java.math.BigDecimal) actual.get("balance")).signum());
+    }
+    @Test void rejectsCrossDepartmentOrUnknownOwnerWithoutPartialImport() {
+        CustomerAddDTO invalid = row("C2");
+        invalid.setFrame("dept2");
+        assertThrows(IllegalArgumentException.class, () -> tx.execute(s -> service.importRows(Arrays.asList(row("C1"), invalid))));
+        invalid.setUser("missing");
+        assertThrows(IllegalArgumentException.class, () -> tx.execute(s -> service.importRows(Collections.singletonList(invalid))));
+        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM customer", Integer.class));
     }
     @Test void rejectsDuplicateCodesInWorkbookWithoutWritingAnything() {
         assertThrows(IllegalArgumentException.class, () -> tx.execute(s -> service.importRows(Arrays.asList(row("C1"), row("C1")))));

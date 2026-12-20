@@ -5,7 +5,7 @@
       <div class="operation-left">
         <el-input v-model="searchForm.name" aria-label="搜索客户名称" placeholder="搜索客户名称" clearable style="width:220px" @keyup.enter="handleSearch" />
         <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
-        <!-- 三点下拉菜单 -->
+        <el-checkbox v-model="searchForm.ownershipPending" @change="handleSearch">仅看归属待核实</el-checkbox>
         <div class="dropdown-menu">
           <el-button class="dropdown-button" :aria-expanded="dropdownVisible" @click="dropdownVisible = !dropdownVisible">更多筛选</el-button>
           <div v-if="dropdownVisible" class="dropdown-content" @click.stop>
@@ -66,20 +66,13 @@
                 />
               </div>
               <div class="form-row">
-                <el-cascader
-                  v-model="searchForm.ownerUser"
-                  :options="userTreeData"
-                  placeholder="请选择所属用户"
-                  clearable
-                  size="large"
-                  class="form-select"
-                  :props="{
-                    multiple: false,
-                    checkStrictly: true,
-                    label: 'label',
-                    value: 'value'
-                  }"
+                <OwnershipFields
+                  v-model:organization="searchForm.organization" v-model:owner-user="searchForm.ownerUser"
+                  :directory="directory" :loading="loadingDirectory" filtering @retry="loadDirectory"
+                  style="width: 100%"
                 />
+              </div>
+              <div class="form-row">
                 <el-input
                   v-model="searchForm.remark"
                   placeholder="请输入备注信息"
@@ -121,16 +114,42 @@
       <div class="table-section">
         <!-- 表格容器 -->
         <div class="table-container">
+          <el-alert v-if="!directory && !loadingDirectory" type="warning" :closable="false">
+            组织和用户加载失败，暂时无法核实客户归属。
+            <el-button link type="primary" @click="loadDirectory">重新加载</el-button>
+          </el-alert>
           <NormalTable
+            v-loading="loadingDetail || loadingList"
             :tabdata="tablePageData"
             :tabdatacolumns="tabdatacolumns"
-            :taboperbtns="taboperbtns"
             :istabmultiple="true"
             @selection-change="handleSelectionChange"
-            @taboper-click="handleTableOperClick"
-            @page-change="handlePageChange"
+            @update:tabdata="handlePageChange"
             :tabattr="tableAttr"
-          />
+          >
+            <template #customercell="{ prop, row }">
+              <template v-if="prop === 'organization'">
+                <span v-if="!directory">{{ loadingDirectory ? '加载中…' : '暂不可用' }}</span>
+                <span v-else-if="directory.paths.has(row.organization)">{{ directory.paths.get(row.organization) }}</span>
+                <span v-else class="pending-owner">{{ row.organization ? '组织待核实' : '未分配组织' }}</span>
+              </template>
+              <template v-else-if="prop === 'ownerUser'">
+                <span v-if="!directory">{{ loadingDirectory ? '加载中…' : '暂不可用' }}</span>
+                <template v-else-if="directory.matches(row.organization, row.ownerUser)">
+                  {{ directory.users.get(row.ownerUser)?.label }}
+                </template>
+                <el-button v-else-if="row.id" link class="pending-owner" @click="handleView(row)">
+                  {{ directory.users.has(row.ownerUser) && directory.paths.has(row.organization) ? '组织不一致' : '跟进人待核实' }}
+                  · 去分配
+                </el-button>
+              </template>
+              <template v-else-if="prop === 'operate' && row.id">
+                <el-button size="small" type="primary" plain @click="handleView(row)">编辑</el-button>
+                <el-button size="small" type="danger" plain @click="handleDelete(row)">删除</el-button>
+              </template>
+              <template v-else>{{ row[prop] }}</template>
+            </template>
+          </NormalTable>
         </div>
       </div>
     </div>
@@ -140,7 +159,7 @@
   <el-dialog
     v-model="dialogVisible"
     :title="dialogType === 'add' ? '新增客户' : '编辑客户资料'"
-    width="800px"
+    width="min(800px, 94vw)"
     :before-close="handleDialogClose"
   >
     <el-tabs v-model="activeTab" type="card">
@@ -157,38 +176,11 @@
               <el-input v-model="customerForm.code" placeholder="请输入客户编号" />
             </div>
           </div>
-          <div class="form-grid">
-            <div class="form-item">
-              <label class="required">所属组织</label>
-              <el-cascader
-                v-model="customerForm.organization"
-                :options="organizationTreeData"
-                placeholder="请选择所属组织"
-                class="form-select"
-                :props="{
-                  multiple: false,
-                  checkStrictly: true,
-                  label: 'label',
-                  value: 'value'
-                }"
-              />
-            </div>
-            <div class="form-item">
-              <label class="required">所属用户</label>
-              <el-cascader
-                v-model="customerForm.ownerUser"
-                :options="userTreeData"
-                placeholder="请选择所属用户"
-                class="form-select"
-                :props="{
-                  multiple: false,
-                  checkStrictly: true,
-                  label: 'label',
-                  value: 'value'
-                }"
-              />
-            </div>
-          </div>
+          <el-alert v-if="originalWarning" type="warning" :closable="false" :title="originalWarning" />
+          <OwnershipFields
+            v-model:organization="customerForm.organization" v-model:owner-user="customerForm.ownerUser"
+            :directory="directory" :loading="loadingDirectory" @retry="loadDirectory"
+          />
           <div class="form-grid">
             <div class="form-item">
               <label>客户类别</label>
@@ -275,7 +267,7 @@
     <template #footer>
       <div style="display: flex; justify-content: flex-end; gap: 10px">
         <el-button @click="handleDialogClose">取消</el-button>
-        <el-button type="primary" @click="handleSave">保存</el-button>
+        <el-button type="primary" :loading="saveLoading" :disabled="!directory || loadingDirectory" @click="handleSave">保存</el-button>
       </div>
     </template>
   </el-dialog>
@@ -331,7 +323,7 @@
   <el-dialog
     v-model="batchDialogVisible"
     title="批量操作"
-    width="400px"
+    width="min(680px, 94vw)"
     @close="handleBatchDialogClose"
     :close-on-click-modal="false"
     :close-on-press-escape="false"
@@ -341,13 +333,17 @@
       <el-tab-pane label="导入数据" name="import">
         <div class="import-content">
           <ol class="import-instructions">
-            <li>该功能适用于批量导入数据。</li>
+            <li>本批客户共用下方所选的跟进人。不同跟进人的客户请分批导入。</li>
             <li>您需要下载数据模板后使用Excel录入数据。</li>
             <li>录入数据时，请勿修改首行数据标题以及排序。</li>
             <li>客户编号和名称必填；编号、电话、银行账号请使用文本格式。每次最多 500 条。</li>
             <li>导入遇到无效行或已有编号时整批取消，不会覆盖已有客户。</li>
             <li>点击下方上传模板，选择您编辑好的模板文件即可。</li>
           </ol>
+          <OwnershipFields
+            v-model:organization="batchOwner.organization" v-model:owner-user="batchOwner.ownerUser"
+            :directory="directory" :loading="loadingDirectory" @retry="loadDirectory"
+          />
           <div class="import-actions">
             <el-button @click="handleDownloadTemplate">下载模板</el-button>
             <el-button type="primary" @click="handleUploadTemplate">上传模板</el-button>
@@ -371,9 +367,10 @@
 <script setup lang="ts">
 import { usePageRevisit } from '@/composables/usePageRevisit'
 import '../styles/common-styles.css'
-import { ref, reactive, computed, onMounted, onUnmounted, h } from 'vue'
-import { ElMessage, ElMessageBox, ElNotification } from 'element-plus'
-import type { ElForm } from 'element-plus'
+import { ref, reactive, computed, onMounted, onUnmounted, shallowRef } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import OwnershipFields from './OwnershipFields.vue'
+import { buildDirectory, type Directory } from './ownership'
 import { Search, Plus, Collection, Refresh } from '@element-plus/icons-vue'
 import NormalTable from '@/components/normaltable/NormalTable.vue'
 import {
@@ -392,8 +389,9 @@ interface Customer {
   code: string
   category: string
   level: string
-  organization: string[]
-  ownerUser: string[]
+  organization: string
+  ownerUser: string
+  py?: string
   balance?: number
   bank?: string
   bankAccount?: string
@@ -413,28 +411,21 @@ interface Contact {
 
 // 响应式数据
 const dropdownVisible = ref(false)
-const organizationTreeData = ref([
-  {
-    value: '默认组织',
-    label: '默认组织',
-    children: [
-      { value: '销售部', label: '销售部' },
-      { value: '市场部', label: '市场部' },
-      { value: '技术部', label: '技术部' }
-    ]
-  },
-  {
-    value: '其他组织',
-    label: '其他组织',
-    children: [
-      { value: '分公司A', label: '分公司A' },
-      { value: '分公司B', label: '分公司B' }
-    ]
-  }
-])
-const customerList = ref<Customer[]>([])
-
-// 使用静态方法而不是实例方法
+const directory = shallowRef<Directory | null>(null)
+const loadingDirectory = ref(false)
+const loadingList = ref(false)
+const batchOwner = reactive({ organization: '', ownerUser: '' })
+const originalOwner = ref<{ organization: string; ownerUser: string } | null>(null)
+const originalWarning = computed(() => {
+  const original = originalOwner.value
+  const options = directory.value
+  if (!original || !options || options.matches(original.organization, original.ownerUser)) return ''
+  const organization = options.paths.get(original.organization) || original.organization || '未填写'
+  const user = options.users.get(original.ownerUser)
+  const department = user && options.paths.get(user.frame)
+  return `原归属待核实。原组织「${organization}」，原用户「${user?.label || original.ownerUser || '未填写'}」` +
+    (department ? `（现属${department}）` : '') + '。请确认负责团队后保存。'
+})
 
 // 安全数据访问函数
 function safeGet<T>(obj: any, path: string | string[], defaultValue: T): T {
@@ -495,49 +486,18 @@ const loadingDetail = ref(false)
 const saveLoading = ref(false)
 
 // 分页数据
-const tablePageData = ref<PageDTO<Customer>>(createPageDTO())
+const tablePageData = ref<PageDTO<Customer>>(createPageDTO({ pageSize: 20 }))
 
 // 表格列配置
 const tabdatacolumns: MyTableColumn[] = [
   { prop: 'name', label: '客户名称', width: 180 },
   { prop: 'code', label: '客户编号', width: 120 },
+  { prop: 'organization', label: '所属组织（负责部门）', 'min-width': 190 },
+  { prop: 'ownerUser', label: '所属用户（跟进人）', 'min-width': 185 },
   { prop: 'category', label: '客户类别', width: 100 },
   { prop: 'level', label: '客户等级', width: 100 },
-  { prop: 'organization', label: '所属组织', width: 120 },
-  { prop: 'ownerUser', label: '所属用户', width: 120 },
-  { prop: 'remark', label: '备注信息', flex: 1 }, // 改为flex: 1，自动填充剩余宽度
+  { prop: 'remark', label: '备注信息', 'min-width': 95 },
   { prop: 'operate', label: '相关操作', width: 150, fixed: 'right' }
-]
-
-// 表格操作按钮配置
-const taboperbtns: MyTableOperationsBtn[] = [
-  {
-    text: '编辑',
-    attr: {
-      size: 'small',
-      type: 'primary',
-      style: {
-        backgroundColor: 'white',
-        color: '#409eff',
-        borderColor: '#dcdfe6',
-        marginRight: '4px'
-      }
-    },
-    evtname: 'view'
-  },
-  {
-    text: '删除',
-    attr: {
-      size: 'small',
-      type: 'danger',
-      style: {
-        backgroundColor: 'white',
-        color: '#f56c6c',
-        borderColor: '#dcdfe6'
-      }
-    },
-    evtname: 'delete'
-  }
 ]
 
 // 表格属性配置
@@ -553,38 +513,6 @@ const tableAttr = reactive({
   }
 })
 
-// 用户树形数据
-const userTreeData = ref([
-  {
-    value: '管理员',
-    label: '管理员',
-    children: [
-      {
-        value: '张三',
-        label: '张三'
-      },
-      {
-        value: '李四',
-        label: '李四'
-      }
-    ]
-  },
-  {
-    value: '运营组',
-    label: '运营组',
-    children: [
-      {
-        value: '王五',
-        label: '王五'
-      },
-      {
-        value: '赵六',
-        label: '赵六'
-      }
-    ]
-  }
-])
-
 // 搜索表单
 const searchForm = reactive({
   name: '',
@@ -593,7 +521,7 @@ const searchForm = reactive({
   level: '',
   contactPerson: '',
   phone: '',
-  ownerUser: [],
+  organization: '', ownerUser: '', ownershipPending: false,
   remark: ''
 })
 
@@ -601,8 +529,8 @@ const searchForm = reactive({
 const customerForm = reactive<Partial<Customer>>({
   name: '',
   code: '',
-  organization: ['默认组织'],
-  ownerUser: ['管理员'],
+  organization: '',
+  ownerUser: '',
   category: '常规类别',
   level: '常规等级',
   bank: '',
@@ -680,126 +608,70 @@ const contactTableOperBtns = ref<MyTableOperationsBtn[]>([
   }
 ])
 
-// 计算属性
-const filteredCustomers = computed(() => {
-  return customerList.value.filter((customer) => {
-    // 安全访问属性，避免空引用
-    const name = safeGet(customer, 'name', '').toLowerCase();
-    const code = safeGet(customer, 'code', '').toLowerCase();
-    const category = safeGet(customer, 'category', '');
-    const level = safeGet(customer, 'level', '');
-    const ownerUser = safeGet(customer, 'ownerUser[0]', '');
-    const remark = safeGet(customer, 'remark', '');
-    
-    const nameMatch = !searchForm.name || name.includes(searchForm.name.toLowerCase());
-    const codeMatch = !searchForm.code || code.includes(searchForm.code.toLowerCase());
-    const categoryMatch = !searchForm.category || category === searchForm.category;
-    const levelMatch = !searchForm.level || level === searchForm.level;
-    const ownerUserMatch = !searchForm.ownerUser.length || ownerUser === safeGet(searchForm.ownerUser, '[0]', '');
-    const remarkMatch = !searchForm.remark || remark.includes(searchForm.remark);
-
-    return nameMatch && codeMatch && categoryMatch && levelMatch && ownerUserMatch && remarkMatch;
-  });
-})
-
-// 更新表格数据
-const updateTableData = () => {
-  const filtered = filteredCustomers.value
-  tablePageData.value = {
-    ...tablePageData.value,
-    rows: filtered.slice(
-      (tablePageData.value.pageIndex - 1) * tablePageData.value.pageSize,
-      tablePageData.value.pageIndex * tablePageData.value.pageSize
-    ),
-    total: filtered.length
+let directoryRequest = 0
+async function loadDirectory() {
+  const version = ++directoryRequest
+  loadingDirectory.value = true
+  try {
+    const data = await CustomerAPI.getOwnershipOptions()
+    if (version === directoryRequest) directory.value = buildDirectory(data)
+  } catch {
+    if (version === directoryRequest) directory.value = null
+  } finally {
+    if (version === directoryRequest) loadingDirectory.value = false
   }
 }
 
-// 生命周期
-usePageRevisit(loadCustomerList)
+function reloadPage() {
+  void loadDirectory()
+  void loadCustomerList()
+}
+usePageRevisit(reloadPage)
 onMounted(() => {
-  loadCustomerList()
+  reloadPage()
   document.addEventListener('click', handleDocumentClick)
 })
 
-// 加载客户列表
+let listRequest = 0
 async function loadCustomerList() {
+  const version = ++listRequest
+  loadingList.value = true
   try {
-    // 记录请求开始时间，用于性能监控
-    const startTime = Date.now();
-    
-    // 构建查询参数，使用安全访问并进行数据验证
+    const { pageIndex, pageSize } = tablePageData.value
     const query: CustomerQuery = {
-      pageIndex: Math.max(1, parseInt(String(tablePageData.value.pageIndex || 1), 10)),
-      pageSize: Math.max(1, Math.min(100, parseInt(String(tablePageData.value.pageSize || 10), 10))),
-      page: Math.max(1, parseInt(String(tablePageData.value.pageIndex || 1), 10)), // 兼容page参数
-      name: safeGet(searchForm, 'name', '').trim(),
-      number: safeGet(searchForm, 'code', '').trim(),
-      category: safeGet(searchForm, 'category', '') || undefined,
-      level: safeGet(searchForm, 'level', '') || undefined,
-      contact_person: safeGet(searchForm, 'contactPerson', '').trim() || undefined,
-      telephone: safeGet(searchForm, 'phone', '').trim() || undefined
+      pageIndex, pageSize,
+      name: searchForm.name?.trim() || undefined,
+      number: searchForm.code?.trim() || undefined,
+      category: searchForm.category || undefined,
+      level: searchForm.level || undefined,
+      contactPerson: searchForm.contactPerson?.trim() || undefined,
+      contactPhone: searchForm.phone?.trim() || undefined,
+      frame: searchForm.organization || undefined,
+      user: searchForm.ownerUser || undefined,
+      ownershipPending: searchForm.ownershipPending || undefined,
+      data: searchForm.remark?.trim() || undefined
     }
-    
-    console.log('请求客户列表参数:', query);
-    
-    const response = await CustomerAPI.getCustomerList(query)
-    
-    // 记录请求耗时
-    const endTime = Date.now();
-    console.log('获取客户列表耗时:', endTime - startTime, 'ms');
-    
-    // 确保response是有效的JSON对象
-    const safeResponse = typeof response === 'string' ? safeParseJSON(response, {}) : response;
-    
-    // 安全处理响应 - 适配C++后端（使用code 10000或200作为成功状态码）
-    const responseCode = safeGet(safeResponse, 'code', -1) as number;
-    const responseData = safeGet(safeResponse, 'data', null);
-    if ((responseCode === 10000 || responseCode === 200) && responseData) {
-      // 安全转换数据格式 - 使用rows而不是items以适配C++后端
-      const rows = safeGet(safeResponse, 'data.rows', []);
-      if (Array.isArray(rows)) {
-        // 转换API返回的数据格式以适应前端展示
-        customerList.value = rows.map((row: any): Customer | null => {
-          try {
-            return {
-              id: safeGet(row, 'id', ''),
-              name: safeGet(row, 'name', ''),
-              code: safeGet(row, 'number', ''),
-              category: safeGet(row, 'category', '常规类别'),
-              level: safeGet(row, 'level', '常规等级'),
-              organization: [safeGet(row, 'organization', '默认组织')],
-              ownerUser: [safeGet(row, 'owner_user', '管理员')],
-              remark: safeGet(row, 'remark', '')
-            };
-          } catch (itemError) {
-            console.error('处理客户数据项失败:', itemError, '数据项:', row);
-            return null;
-          }
-        }).filter((item): item is Customer => item !== null); // 过滤无效数据
-      }
-      tablePageData.value.total = Math.max(0, parseInt(String(safeGet(safeResponse, 'data.total', 0)), 10))
-    } else {
-      const errorMsg = safeGet(safeResponse, 'message', '获取客户列表失败');
-      console.warn('API返回错误:', errorMsg);
-      ElMessage.warning(errorMsg);
+    const { data } = await CustomerAPI.getCustomerList(query)
+    if (version !== listRequest) return
+    if (!data) throw new Error('未收到客户列表，请刷新重试')
+    const total = Number(data.total)
+    const lastPage = Math.max(1, Math.ceil(total / pageSize))
+    if (pageIndex > lastPage) {
+      tablePageData.value.pageIndex = lastPage
+      return void loadCustomerList()
+    }
+    tablePageData.value = {
+      pageIndex, pageSize, total, pages: lastPage,
+      rows: data.rows.map(row => ({
+        id: row.id, name: row.name, code: row.number, category: row.category ?? '',
+        level: row.level ?? '', organization: row.organization ?? '', ownerUser: row.owner_user ?? '',
+        remark: row.remark ?? ''
+      }))
     }
   } catch (error) {
-    console.error('加载客户列表失败:', error);
-    // 更详细的错误信息处理
-    let errorMessage = '加载客户列表失败';
-    
-    if (error instanceof Error) {
-      if (error.name === 'TypeError' || error.name === 'SyntaxError') {
-        errorMessage = '数据格式错误，请联系管理员';
-      } else if (error.message.includes('timeout')) {
-        errorMessage = '请求超时，请稍后重试';
-      }
-    }
-    
-    ElMessage.error(errorMessage);
+    if (version === listRequest) ElMessage.error(error instanceof Error ? error.message : '加载客户列表失败')
   } finally {
-    updateTableData()
+    if (version === listRequest) loadingList.value = false
   }
 }
 
@@ -810,7 +682,7 @@ onUnmounted(() => {
 // 事件处理函数
 function handleDocumentClick(event: MouseEvent) {
   const target = event.target as HTMLElement
-  if (!target.closest('.dropdown-menu')) {
+  if (!target.closest('.dropdown-menu, .customer-owner-options')) {
     dropdownVisible.value = false
   }
 }
@@ -822,6 +694,7 @@ function handleSearch() {
 }
 
 function handleResetSearch() {
+  dropdownVisible.value = false
   Object.assign(searchForm, {
     name: '',
     code: '',
@@ -829,7 +702,7 @@ function handleResetSearch() {
     level: '',
     contactPerson: '',
     phone: '',
-    ownerUser: [],
+    organization: '', ownerUser: '', ownershipPending: false,
     remark: ''
   })
   tablePageData.value.pageIndex = 1
@@ -847,23 +720,16 @@ const handlePageChange = (data: PageDTO<Customer>) => {
   loadCustomerList()
 }
 
-// 表格操作处理函数
-const handleTableOperClick = (index: number, row: Customer, evtname: string) => {
-  if (evtname === 'view') {
-    handleView(row)
-  } else if (evtname === 'delete') {
-    handleDelete(row)
-  }
-}
-
 function handleAdd() {
+  originalOwner.value = null
   dialogType.value = 'add'
   currentCustomerId.value = ''
   Object.assign(customerForm, {
     name: '',
     code: '',
-    organization: '默认组织',
-    ownerUser: ['管理员'],
+    py: '',
+    organization: '',
+    ownerUser: '',
     category: '常规类别',
     level: '常规等级',
     bank: '',
@@ -878,6 +744,11 @@ function handleAdd() {
 }
 
 async function handleView(row: Customer) {
+  if (loadingDetail.value) return
+  if (!directory.value || loadingDirectory.value) {
+    ElMessage.warning('请先加载组织和用户资料，再编辑客户')
+    return
+  }
   try {
     // 确保row.id存在
     if (!safeGet(row, 'id', '')) {
@@ -899,12 +770,15 @@ async function handleView(row: Customer) {
       currentCustomerId.value = safeGet(row, 'id', '')
       const customer = detailData as any
       
-      // 安全转换数据格式以适应表单
+      const organization = String(customer.organization ?? '')
+      const ownerUser = String(customer.owner_user ?? '')
+      originalOwner.value = { organization, ownerUser }
       Object.assign(customerForm, {
         name: safeGet(customer, 'name', ''),
         code: safeGet(customer, 'number', ''),
-        organization: [safeGet(customer, 'organization', '默认组织')],
-        ownerUser: [safeGet(customer, 'owner_user', '管理员')],
+        py: customer.py || '',
+        organization: directory.value?.paths.has(organization) ? organization : '',
+        ownerUser: directory.value?.matches(organization, ownerUser) ? ownerUser : '',
         category: safeGet(customer, 'category', '常规类别'),
         level: safeGet(customer, 'level', '常规等级'),
         bank: safeGet(customer, 'bank_name', ''),
@@ -916,6 +790,7 @@ async function handleView(row: Customer) {
       // 安全加载联系人数据，确保contacts是数组
       const contacts = safeGet(customer, 'contacts', []);
       contactList.value = Array.isArray(contacts) ? contacts.map((contact: any): Contact => ({
+        ...contact,
         id: safeGet(contact, 'id', ''),
         name: safeGet(contact, 'name', ''),
         phone: safeGet(contact, 'phone', ''),
@@ -923,7 +798,7 @@ async function handleView(row: Customer) {
         address: safeGet(contact, 'address', ''),
         remark: safeGet(contact, 'remark', ''),
         isMain: safeGet(contact, 'isMain', false)
-      })).filter(item => item.name || item.phone) : [];
+      })) : [];
       
       activeTab.value = 'basic'
       dialogVisible.value = true
@@ -1103,80 +978,39 @@ function handleContactDialogClose() {
   contactDialogVisible.value = false
 }
 
+function validOwner(form: Partial<Customer>) {
+  if (loadingDirectory.value || !directory.value) {
+    ElMessage.warning('请等待组织和用户加载完成')
+    return false
+  }
+  if (!directory.value.matches(form.organization, form.ownerUser)) {
+    ElMessage.warning('请选择所属组织和该组织的跟进人')
+    return false
+  }
+  return true
+}
+
 async function handleSave() {
-  // 安全的参数验证
-  const name = safeGet(customerForm, 'name', '').trim();
-  const code = safeGet(customerForm, 'code', '').trim();
-  
-  if (!name) {
-    ElMessage.error('请填写客户名称');
-    return;
+  if (saveLoading.value) return
+  const name = customerForm.name?.trim()
+  const number = customerForm.code?.trim()
+  if (!name || !number || !validOwner(customerForm)) {
+    activeTab.value = 'basic'
+    if (!name || !number) ElMessage.warning(!name ? '请填写客户名称' : '请填写客户编号')
+    return
   }
-  
-  if (!code) {
-    ElMessage.error('请填写客户编号');
-    return;
-  }
-
   try {
-    // 新增加载状态
     saveLoading.value = true
-    
-    // 安全构建请求数据 - 只包含API需要的字段，避免传递多余字段
-    const customerData = {
-      name: name,
-      number: code,
-      category: safeGet(customerForm, 'category', '常规类别'),
-      level: safeGet(customerForm, 'level', '常规等级'),
-      organization: Array.isArray(safeGet(customerForm, 'organization', [])) 
-        ? safeGet(customerForm, 'organization[0]', '默认组织')
-        : safeGet(customerForm, 'organization', '默认组织'),
-      ownerUser: Array.isArray(safeGet(customerForm, 'ownerUser', []))
-        ? safeGet(customerForm, 'ownerUser[0]', '管理员')
-        : safeGet(customerForm, 'ownerUser', '管理员'),
-      bank_name: safeGet(customerForm, 'bank', ''),
-      bank_account: safeGet(customerForm, 'bankAccount', ''),
-      tax_number: safeGet(customerForm, 'taxNumber', ''),
-      remark: safeGet(customerForm, 'remark', ''),
-      // 安全处理联系人数据，过滤无效联系人
-      contacts: Array.isArray(contactList.value) 
-        ? contactList.value.filter((contact: any) => contact.name || contact.phone)
-        : []
-    }
-
-    let response
-    if (dialogType.value === 'add') {
-      // 新增客户 - 确保传递正确的数据结构
-      console.log('新增客户数据:', customerData);
-      response = await CustomerAPI.addCustomer(customerData)
-    } else {
-      // 更新客户 - 确保ID存在且传递正确的数据结构
-      const customerId = currentCustomerId.value;
-      if (!customerId) {
-        ElMessage.error('客户信息不完整，无法更新')
-        return
-      }
-      console.log('更新客户数据:', customerData);
-      response = await CustomerAPI.updateCustomer(customerId, customerData)
-    }
-
-    // 确保response是有效的JSON对象
-    const safeResponse = typeof response === 'string' ? safeParseJSON(response, {}) : response;
-    
-    if ((safeGet(safeResponse, 'code', -1) as number) === 10000) {
-      ElMessage.success(dialogType.value === 'add' ? '新增成功' : '更新成功')
-      dialogVisible.value = false
-      loadCustomerList() // 重新加载列表
-    } else {
-      const errorMsg = safeGet(safeResponse, 'message', dialogType.value === 'add' ? '新增失败' : '更新失败');
-      console.warn('保存客户失败:', errorMsg);
-      ElMessage.error(errorMsg);
-    }
+    const data = { ...customerForm, name, number, contacts: contactList.value }
+    if (dialogType.value === 'add') await CustomerAPI.addCustomer(data)
+    else await CustomerAPI.updateCustomer(currentCustomerId.value, data)
+    ElMessage.success(dialogType.value === 'add' ? '新增成功' : '更新成功')
+    dialogVisible.value = false
+    await loadCustomerList()
   } catch (error) {
-    console.error(dialogType.value === 'add' ? '新增客户失败:' : '更新客户失败:', error)
-    ElMessage.error(error instanceof Error ? error.message : (dialogType.value === 'add' ? '新增失败' : '更新失败'))
+    ElMessage.error(error instanceof Error ? error.message : '保存客户失败')
+    void loadDirectory()
   } finally {
-    // 无论成功失败都要重置加载状态
     saveLoading.value = false
   }
 }
@@ -1186,12 +1020,13 @@ function handleDialogClose() {
 }
 
 function handleRefresh() {
-  ElMessage.info('正在刷新数据...')
-  loadCustomerList()
+  reloadPage()
 }
 
 // 批量操作相关函数
 function handleBatch() {
+  batchOwner.organization = ''
+  batchOwner.ownerUser = ''
   batchDialogVisible.value = true
 }
 
@@ -1204,6 +1039,8 @@ function handleDownloadTemplate() {
 }
 
 function handleUploadTemplate() {
+  if (!validOwner(batchOwner)) return
+  const owner = { ...batchOwner }
   const fileInput = document.createElement('input')
   fileInput.type = 'file'
   fileInput.accept = '.xlsx,.xls'
@@ -1214,7 +1051,7 @@ function handleUploadTemplate() {
       try {
         if (selectedFile.size > 5 * 1024 * 1024) throw new Error('文件不能超过 5 MiB')
         const rows = parseCustomerWorkbook(await selectedFile.arrayBuffer())
-        const result = await CustomerAPI.importCustomers(rows)
+        const result = await CustomerAPI.importCustomers(rows.map(row => ({ ...row, ...owner })))
         ElMessage.success(`成功导入 ${result.data} 条客户`)
         batchDialogVisible.value = false
         await loadCustomerList()
@@ -1231,11 +1068,18 @@ function handleExportData() {
     ElMessage.warning('请先选择要导出的客户')
     return
   }
-  exportCustomers(selectedCustomers.value)
+  const options = directory.value
+  if (!options) return ElMessage.warning('请先加载组织和用户资料')
+  exportCustomers(selectedCustomers.value.map(row => ({
+    ...row, department: options.paths.get(row.organization) || '待核实',
+    owner: options.matches(row.organization, row.ownerUser) ? options.users.get(row.ownerUser)?.label : '待核实'
+  })))
 }
 </script>
 
 <style scoped>
+.pending-owner, .el-button.pending-owner { color: #9a5600; font-weight: 500; }
+.form-content > .el-alert { margin-bottom: 10px; overflow-wrap: anywhere; }
 .sys-area {
   padding: 20px;
   background-color: #f0f2f5;
@@ -1350,6 +1194,7 @@ function handleExportData() {
 }
 
 .table-section {
+  padding: 0;
   background: white;
   border-radius: 8px;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
