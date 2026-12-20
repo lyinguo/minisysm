@@ -11,7 +11,7 @@ import java.util.*;
 @Service
 public class PurchaseSplitService {
     @Data public static class Row extends PurchaseOrderInfoDTO { private String supplier; }
-    @Data public static class Entry {private String number,time,arrival,people,data;private List<Row> rows;}
+    @Data public static class Entry {private String number,time,arrival,people,data;private List<Row> rows;private boolean submit;}
     private final PurchaseOrderDraftService drafts;
     private final PurchaseDocumentAccess access;
     private final PurchaseOrderAuditService orders;
@@ -31,6 +31,7 @@ public class PurchaseSplitService {
             if(row==null || row.supplier==null || row.supplier.trim().isEmpty())throw new IllegalArgumentException("每行商品都必须选择供应商");
             groups.computeIfAbsent(row.supplier,k->new ArrayList<>()).add(row);
         }
+        if(entry.submit)orders.lockForSubmission();
         List<Map<String,Object>> result=new ArrayList<>();int index=0;
         for(Map.Entry<String,List<PurchaseOrderInfoDTO>> group:groups.entrySet()) {
             PurchaseOrderAddDTO request=new PurchaseOrderAddDTO();request.setNumber(number+String.format(java.util.Locale.ROOT,"-%03d",++index));
@@ -42,7 +43,14 @@ public class PurchaseSplitService {
         List<String> ids=new ArrayList<>();
         for(Map<String,Object> item:result)ids.add((String)item.get("id"));
         Map<String,String> versions=orders.versions(ids);
-        for(Map<String,Object> item:result)item.put("version",versions.get(item.get("id")));
+        for(Map<String,Object> item:result) {
+            String id=(String)item.get("id");
+            if(entry.submit) item.putAll(orders.submission(id,versions.get(id),true));
+            else {
+                item.put("version",versions.get(id));
+                item.put("submitted",false);
+            }
+        }
         return result;
     }
 }

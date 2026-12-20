@@ -70,6 +70,67 @@ public class PurchaseSupplyService {
             +"WHERE c.frame=? AND (s.frame=? OR s.frame='0') AND c.enabled=1 AND c.goods IN ("+placeholders+") "
             +"GROUP BY s.id,s.name,s.number HAVING COUNT(DISTINCT c.goods)=? ORDER BY s.number,s.id",args.toArray());
     }
+    private Set<String> distinctGoods(List<String> items) {
+        if(items==null || items.isEmpty() || items.size()>200
+                || items.stream().anyMatch(id->id==null || id.trim().isEmpty() || id.length()>32))
+            throw new IllegalArgumentException("请选择1到200行有效商品");
+        return new TreeSet<>(items);
+    }
+
+    /** One read for the whole editor. Buyers only see suppliers linked to the requested goods. */
+    @Transactional(readOnly=true)
+    public Map<String,Object> catalog(List<String> items) {
+        String frame=access.authorize("/purchase-order/add").getFrameId();
+        validFrame(frame);
+        Set<String> goods=distinctGoods(items);
+        String placeholders=String.join(",",Collections.nCopies(goods.size(),"?"));
+        if(db.queryForObject("SELECT COUNT(*) FROM goods WHERE id IN ("+placeholders+")",Integer.class,goods.toArray())!=goods.size())
+            throw new IllegalArgumentException("有商品已不存在，请移除后重新选择");
+        boolean manage=true;
+        try {
+            access.authorize("/purchase-order/supply/manage");
+        } catch(org.springframework.web.server.ResponseStatusException denied) {
+            if(denied.getStatus()!=org.springframework.http.HttpStatus.FORBIDDEN)throw denied;
+            manage=false;
+        }
+        List<Object> args=new ArrayList<>();
+        args.add(frame);
+        args.addAll(goods);
+        args.add(frame);
+        String join=manage ? " LEFT JOIN " : " JOIN ";
+        List<Map<String,Object>> options=db.queryForList("SELECT s.id,s.name,s.number,c.goods,CAST(c.enabled AS SIGNED) AS enabled FROM supplier s"
+            +join+"psi_goods_supplier c ON c.supplier=s.id AND c.frame=? AND c.goods IN ("+placeholders+") "
+            +"WHERE (s.frame=? OR s.frame='0') "+(manage?"":"AND c.enabled=1 ")+"ORDER BY s.number,s.id,c.goods",args.toArray());
+        Map<String,Object> result=new LinkedHashMap<>();
+        result.put("canManage",manage);
+        result.put("options",options);
+        return result;
+    }
+
+    /** Re-enabling a previously disabled link requires explicit confirmation of that exact state. */
+    @Transactional(rollbackFor=Exception.class)
+    public void linkBatch(String supplier,List<String> items,List<String> disabled) {
+        access.authorize("/purchase-order/add");
+        UserDTO actor=access.authorize("/purchase-order/supply/manage");
+        String frame=actor.getFrameId();
+        validFrame(frame);
+        Set<String> goods=distinctGoods(items);
+        Set<String> restore=disabled==null || disabled.isEmpty()?Collections.emptySet():distinctGoods(disabled);
+        if(!goods.containsAll(restore))throw new IllegalArgumentException("停用商品与待关联列表不一致");
+        lock(frame);
+        if(db.queryForList("SELECT id FROM supplier WHERE id=? AND (frame=? OR frame='0') FOR UPDATE",supplier,frame).size()!=1)
+            throw new IllegalArgumentException("供应商不存在或不属于当前组织");
+        for(String id:goods) {
+            if(db.queryForList("SELECT id FROM goods WHERE id=? FOR UPDATE",id).size()!=1)
+                throw new IllegalArgumentException("商品已不存在，请重新选择");
+            List<Integer> states=db.queryForList("SELECT CAST(enabled AS SIGNED) FROM psi_goods_supplier "
+                +"WHERE frame=? AND goods=? AND supplier=? FOR UPDATE",Integer.class,frame,id,supplier);
+            if(restore.contains(id) ? !states.equals(Collections.singletonList(0)) : !states.isEmpty())
+                throw new IllegalStateException("供货关系已变化，请刷新后重新确认");
+            writeLink(actor,id,supplier,true);
+        }
+    }
+
     private void lock(String frame) {
         String scope="supply:"+frame;
         db.update("INSERT INTO psi_document_write_lock(scope) VALUES(?) ON DUPLICATE KEY UPDATE scope=VALUES(scope)",scope);
@@ -81,6 +142,9 @@ public class PurchaseSupplyService {
         valid(goods,supplier,actor.getFrameId());if(supplier==null || supplier.trim().isEmpty())throw new IllegalArgumentException("请选择供应商");
         lock(actor.getFrameId());
         if(db.queryForList("SELECT id FROM supplier WHERE id=? AND (frame=? OR frame='0') FOR UPDATE",supplier,actor.getFrameId()).size()!=1) throw new IllegalArgumentException("供应商不存在或不属于当前组织");
+        writeLink(actor,goods,supplier,enabled);
+    }
+    private void writeLink(UserDTO actor,String goods,String supplier,boolean enabled) {
         db.update("INSERT INTO psi_goods_supplier(frame,goods,supplier,enabled,`user`,updated) VALUES(?,?,?,?,?,NOW()) ON DUPLICATE KEY UPDATE enabled=VALUES(enabled),`user`=VALUES(`user`),updated=NOW()",actor.getFrameId(),goods,supplier,enabled?1:0,actor.getId());
         db.update("INSERT INTO log(id,time,`user`,info) VALUES(?,NOW(),?,?)",UUID.randomUUID().toString().replace("-",""),actor.getId(),(enabled?"建立":"停用")+"商品供货关系，商品："+goods+"，供应商："+supplier);
     }

@@ -1,12 +1,19 @@
 <template>
-  <section class="purchase-entry" aria-label="按商品供应商采购">
+  <section class="purchase-entry" aria-label="统一采购">
     <section ref="savedPanel" v-if="saved.length" class="panel" aria-label="已生成采购订单">
       <div class="bar">
-        <h3>本次已保存 {{ saved.length }} 张订单</h3>
+        <h3>{{ allSubmitted ? '已提交审批' : '本次已保存' }} · {{ saved.length }} 张采购订单</h3>
         <el-button link type="primary" @click="router.push('/purchase-booking-report')"
           >查看全部订单</el-button
         >
       </div>
+      <p class="saved-help" role="status">
+        {{
+          allSubmitted
+            ? '下一步由审核人到采购订单列表查看并审核。审核通过后，收货时再生成采购单。'
+            : '草稿还未送审，点击订单右侧的“提交审批”即可送审。'
+        }}
+      </p>
       <div v-for="order in saved" :key="order.id" class="saved-row">
         <div>
           <strong>{{ order.supplierName }}</strong
@@ -51,7 +58,8 @@
       </el-form>
       <div class="bar goods-title">
         <h3>
-          采购明细 <small>{{ rows.length }} 行</small>
+          采购明细
+          <small v-if="rows.length">{{ distinctGoods.length }} 种商品 · {{ rows.length }} 行</small>
         </h3>
         <el-button type="primary" :disabled="saving" @click="productsOpen = true"
           >添加商品</el-button
@@ -60,12 +68,61 @@
           >查询采购订单</el-button
         >
       </div>
-      <div class="line-grid headings" aria-hidden="true">
+      <div v-if="rows.length" class="bulk-settings">
+        <div class="bulk-title">
+          <strong>统一采购</strong>
+          <small>应用到全部 {{ rows.length }} 行，个别商品可在下方调整</small>
+        </div>
+        <label class="bulk-supplier">
+          <span>统一供货商</span>
+          <el-select-v2
+            :model-value="commonSupplier"
+            :options="supplierOptions"
+            :disabled="saving || !!catalogError || !supplierOptions.length"
+            :loading="loadingSupply"
+            aria-label="统一供货商"
+            filterable
+            :placeholder="supplierHint"
+            @change="applySupplier"
+            style="width: 100%"
+          >
+            <template #default="{ item }">
+              <span>{{ item.name }} {{ item.number }}</span>
+              <span class="coverage">{{
+                item.missing ? '需确认 ' + item.missing + ' 种' : '可供应全部'
+              }}</span>
+            </template>
+          </el-select-v2>
+        </label>
+        <label class="bulk-warehouse">
+          <span>统一入库仓库</span>
+          <el-select-v2
+            :model-value="commonWarehouse"
+            :options="warehouseOptions"
+            filterable
+            :disabled="saving"
+            aria-label="统一入库仓库"
+            style="width: 100%"
+            :placeholder="missingWarehouses ? '为全部商品选择仓库' : '已分行选择仓库'"
+            @change="applyWarehouse"
+          />
+        </label>
+      </div>
+      <div v-if="catalogError" class="error" role="alert">
+        {{ catalogError }}
+        <el-button link type="primary" @click="loadSupply()">重新加载供货商</el-button>
+      </div>
+      <div v-else-if="rows.length && !loadingSupply && !supplierOptions.length" class="warning">
+        没有能供应全部商品的供货商。请在下方分别选择，或请资料管理员补充供货关系。
+      </div>
+      <div v-if="rows.length" class="line-grid headings" aria-hidden="true">
         <span>商品 / 单位</span><span>本行供应商</span><span>入库仓库</span> <span>单价</span
         ><span>数量</span><span>税率 %</span><span>未税金额</span><span>价税合计</span
         ><span>操作</span>
       </div>
-      <div v-if="!rows.length" class="empty">点击「添加商品」开始录入，保存后可逐单提交审批。</div>
+      <div v-if="!rows.length" class="empty">
+        点击「添加商品」，一次勾选多种商品。相同供货商的商品会合并成一张订单。
+      </div>
       <div v-for="(row, index) in rows" :key="index" class="line-grid line">
         <div class="product">
           <strong>{{ index + 1 }}. {{ row.productName }}</strong>
@@ -74,9 +131,7 @@
         <div class="supplier">
           <span class="field-label">本行供应商</span>
           <div class="supplier-tools">
-            <el-button v-if="supplyError[goodsId(row)]" type="danger" plain @click="loadSupply(row)"
-              >加载失败，重试</el-button
-            >
+            <span v-if="catalogError">请重新加载</span>
             <span v-else-if="!catalog[goodsId(row)]">加载中…</span>
             <template v-else-if="activeSupply(row).length">
               <el-select
@@ -96,10 +151,16 @@
                   >{{ supplier.name }} · {{ supplier.number }}</el-option
                 >
               </el-select>
-              <el-button link type="primary" :disabled="saving" @click="openSupply(row)"
+              <el-button
+                v-if="canManage"
+                link
+                type="primary"
+                :disabled="saving"
+                @click="openSupply(row)"
                 >更多供货商</el-button
               >
             </template>
+            <span v-else-if="!canManage" class="error">请联系管理员关联供货商</span>
             <el-button v-else type="primary" plain :disabled="saving" @click="openSupply(row)"
               >＋ 选择或关联供货商</el-button
             >
@@ -171,29 +232,46 @@
         placeholder="采购备注（可选）"
         :disabled="saving"
       />
-      <div v-if="missingSuppliers" class="warning">
-        还有
-        {{ missingSuppliers }}
-        行未选供货商。没有可选项时，请点击该行「选择或关联供货商」，确认对方能供应这个商品。
-      </div>
     </section>
-
-    <section class="panel split-preview" aria-label="拆单预览">
-      <div class="bar">
-        <h3>
-          拆单预览 <small>{{ groups.length }} 张订单</small>
-        </h3>
-        <el-button :loading="saving" type="primary" @click="save">按供应商拆单保存</el-button>
-      </div>
-      <p v-if="!groups.length">
-        同一家供应商的商品会合并成一张订单。保存后，每张订单都可以单独提交审批。
-      </p>
+    <section
+      v-if="rows.length && groups.length && !missingSuppliers"
+      class="panel split-preview"
+      aria-label="订单预览"
+    >
+      <h3>
+        {{
+          groups.length === 1
+            ? '合并为 1 张采购订单'
+            : '按 ' + groups.length + ' 家供货商生成 ' + groups.length + ' 张订单'
+        }}
+      </h3>
       <p v-for="(group, index) in groups" :key="group.id">
         {{ header.documentNumber }}-{{ String(index + 1).padStart(3, '0') }} · {{ group.name }} ·
         {{ group.rows.length }} 行 · 含税 {{ group.total.toFixed(4) }} 元
       </p>
-      <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
     </section>
+    <footer v-if="rows.length" class="panel checkout">
+      <div class="checkout-info" aria-live="polite">
+        <strong>{{ distinctGoods.length }} 种商品 · 含税合计 {{ batchTotal.toFixed(4) }} 元</strong>
+        <div v-if="error" class="error" role="alert">{{ error }}</div>
+        <div v-else class="next-action">{{ nextAction }}</div>
+      </div>
+      <div class="bar">
+        <el-button
+          :disabled="!ready || saving"
+          :loading="saving && !submitting && !linking"
+          @click="save(false)"
+          >保存草稿</el-button
+        >
+        <el-button
+          :disabled="!ready || saving"
+          :loading="saving && submitting"
+          type="primary"
+          @click="save(true)"
+          >保存并提交审批</el-button
+        >
+      </div>
+    </footer>
     <OperationPopTable v-if="productsOpen" @confirm="addProducts" @close="productsOpen = false" />
     <SupplyLinks
       v-if="supplyRow"
@@ -204,7 +282,7 @@
       }"
       pick
       @select="choose"
-      @changed="loadSupply(supplyRow)"
+      @changed="loadSupply()"
       @close="supplyRow = null"
       @manage="goManage"
     />
@@ -212,7 +290,9 @@
 </template>
 <script setup lang="ts">
 import { usePageRevisit } from '@/composables/usePageRevisit'
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { receivingAmounts } from '@/utils/receivingAmounts'
+import { h, computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { usePurchaseStore } from '@/stores/purchase'
 import { CommonAPI } from '@/apis/common/api'
@@ -223,7 +303,8 @@ import { takeOrder } from '@/views/sales/orderCopy'
 import OrderSubmission from './OrderSubmission.vue'
 import SupplyLinks from '@/views/basicdata/SupplyLinks.vue'
 type Row = Record<string, any>
-type Supplier = { id: string; name: string; number: string; enabled: number }
+type Candidate = { id: string; name: string; number: string }
+type Supplier = Candidate & { enabled: number }
 const router = useRouter(),
   store = usePurchaseStore()
 const today = () => {
@@ -244,15 +325,21 @@ const rows = ref<Row[]>(
 )
 const savedPanel = ref<HTMLElement>()
 const productsOpen = ref(false),
-  saving = ref(false),
+  writing = ref(false),
+  linking = ref(false),
+  submitting = ref(false),
+  saving = computed(() => writing.value || linking.value),
   error = ref(''),
   warehouseError = ref('')
 const warehouses = ref<Array<{ id: string; name: string }>>([])
 const warehouseOptions = computed(() =>
   warehouses.value.map((w) => ({ value: w.id, label: w.name }))
 )
-const catalog = reactive<Record<string, Supplier[]>>({}),
-  supplyError = reactive<Record<string, string>>({})
+const catalog = ref<Record<string, Supplier[]>>({})
+const catalogError = ref('')
+const loadingSupply = ref(false)
+const candidates = ref<Candidate[]>([])
+const canManage = ref(false)
 const supplyRow = ref<Row | null>(null)
 const saved = ref<
   Array<{
@@ -265,17 +352,22 @@ const saved = ref<
     submitted: boolean
   }>
 >([])
+const allSubmitted = computed(() => saved.value.every((order) => order.submitted))
 const goodsId = (row: Row) => String(row.goodsId || row.key || '')
 const round = (value: number) => Number(value.toFixed(4))
 function amounts(row: Row) {
-  const gross = round(Number(row.price) * Number(row.quantity)),
-    discount = round((gross * Number(row.discount || 0)) / 100),
-    net = round(gross - discount),
-    tax = round((net * Number(row.taxRate || 0)) / 100)
-  return { net, tax, total: round(net + tax), discount }
+  const price = Number(row.price || 0),
+    qty = Number(row.quantity || 0)
+  const { net, actual } = receivingAmounts(
+    price,
+    qty,
+    Number(row.discount || 0),
+    Number(row.taxRate || 0)
+  )
+  return { net, total: actual, tax: round(actual - net) }
 }
 const activeSupply = (row: Row) =>
-  (catalog[goodsId(row)] || []).filter((s) => Number(s.enabled) === 1)
+  (catalog.value[goodsId(row)] || []).filter((s) => Number(s.enabled) === 1)
 const validSupplier = (row: Row) => activeSupply(row).find((s) => s.id === row.supplierId)
 const missingSuppliers = computed(() => rows.value.filter((row) => !validSupplier(row)).length)
 const groups = computed(() => {
@@ -295,6 +387,65 @@ const groups = computed(() => {
   })
   return [...result.values()]
 })
+const distinctGoods = computed(() => [...new Set(rows.value.map(goodsId))])
+const missingWarehouses = computed(
+  () =>
+    rows.value.filter((row) => !warehouseOptions.value.some((w) => w.value === row.warehouseId))
+      .length
+)
+const commonSupplier = computed(() => {
+  const first = rows.value[0]?.supplierId
+  return first && rows.value.every((row) => row.supplierId === first && validSupplier(row))
+    ? first
+    : undefined
+})
+const commonWarehouse = computed(() => {
+  const first = rows.value[0]?.warehouseId
+  return first && rows.value.every((row) => row.warehouseId === first) ? first : undefined
+})
+const supplierOptions = computed(() => {
+  const coverage = new Map<string, number>()
+  for (const id of distinctGoods.value) {
+    for (const supplier of catalog.value[id] || []) {
+      if (supplier.enabled === 1) coverage.set(supplier.id, (coverage.get(supplier.id) || 0) + 1)
+    }
+  }
+  return candidates.value
+    .map((s) => ({
+      ...s,
+      value: s.id,
+      label: s.name + (s.number ? ' · ' + s.number : ''),
+      missing: distinctGoods.value.length - (coverage.get(s.id) || 0)
+    }))
+    .filter((s) => canManage.value || !s.missing)
+    .sort((a, b) => a.missing - b.missing)
+})
+const supplierHint = computed(() => {
+  if (catalogError.value) return '供货商加载失败'
+  if (!supplierOptions.value.length) return '暂无共同供货商'
+  return missingSuppliers.value ? '为全部商品选择供货商' : '已分行选择供货商'
+})
+const batchTotal = computed(() =>
+  rows.value.reduce((sum, row) => round(sum + amounts(row).total), 0)
+)
+const ready = computed(
+  () =>
+    rows.value.length > 0 &&
+    !loadingSupply.value &&
+    !catalogError.value &&
+    !warehouseError.value &&
+    !missingSuppliers.value &&
+    !missingWarehouses.value
+)
+const nextAction = computed(() => {
+  if (loadingSupply.value) return '正在核对供货关系…'
+  if (catalogError.value || warehouseError.value) return '请先重新加载供货商或仓库。'
+  if (missingSuppliers.value)
+    return '还有 ' + missingSuppliers.value + ' 行未选供货商，请在上方统一选择或按行选择。'
+  if (missingWarehouses.value)
+    return '还有 ' + missingWarehouses.value + ' 行未选仓库，请选择统一入库仓库或按行选择。'
+  return '将生成 ' + groups.value.length + ' 张订单。核对数量和金额后，点击“保存并提交审批”。'
+})
 function persist() {
   store.savePurchaseBookData({
     headerForm: { ...header, supplier: '', supplierId: '' },
@@ -302,7 +453,14 @@ function persist() {
     isAudited: false
   })
 }
-watch([header, rows], persist, { deep: true, flush: 'sync' })
+watch(
+  [header, rows],
+  () => {
+    error.value = ''
+    persist()
+  },
+  { deep: true }
+)
 async function loadWarehouses() {
   try {
     warehouseError.value = ''
@@ -311,36 +469,122 @@ async function loadWarehouses() {
     warehouseError.value = e instanceof Error ? e.message : '仓库加载失败'
   }
 }
-const requests = new Map<string, number>()
-async function loadSupply(row: Row, newlyAdded: Row[] = []) {
-  const id = goodsId(row)
-  const current = (requests.get(id) || 0) + 1
-  requests.set(id, current)
+let requestSequence = 0
+async function loadSupply(added: Row[] = [], preferred = '') {
+  const request = ++requestSequence
+  const goods = distinctGoods.value
+  catalogError.value = ''
+  if (!goods.length) {
+    loadingSupply.value = false
+    return
+  }
+  loadingSupply.value = true
   try {
-    supplyError[id] = ''
-    const result = await PurchaseOrderAPI.supply(id)
-    if (result.code !== 10000 || !Array.isArray(result.data))
+    const result = await PurchaseOrderAPI.supplyCatalog(goods)
+    if (request !== requestSequence) return
+    if (result.code !== 10000 || !Array.isArray(result.data?.options))
       throw new Error(result.message || '供货关系加载失败')
-    if (requests.get(id) !== current) return
-    catalog[id] = result.data
-    const active = activeSupply(row)
-    for (const line of rows.value.filter((item) => goodsId(item) === id)) {
+    const links: Record<string, Supplier[]> = Object.fromEntries(goods.map((id) => [id, []]))
+    const suppliers = new Map<string, Candidate>()
+    for (const option of result.data.options) {
+      const supplier = { id: option.id, name: option.name, number: option.number }
+      suppliers.set(supplier.id, supplier)
+      if (option.goods && links[option.goods])
+        links[option.goods].push({ ...supplier, enabled: Number(option.enabled) })
+    }
+    canManage.value = result.data.canManage
+    candidates.value = [...suppliers.values()]
+    catalog.value = links
+    for (const line of rows.value) {
       if (line.supplierId && !validSupplier(line)) selectSupplier(line, '')
-      if (active.length === 1 && newlyAdded.includes(line) && !line.supplierId)
-        selectSupplier(line, active[0].id)
+      if (!added.includes(line) || line.supplierId) continue
+      const choices = activeSupply(line)
+      if (preferred && choices.some((s) => s.id === preferred)) selectSupplier(line, preferred)
+      else if (choices.length === 1) selectSupplier(line, choices[0].id)
     }
   } catch (e) {
-    if (requests.get(id) !== current) return
-    catalog[id] = []
-    supplyError[id] = e instanceof Error ? e.message : '供货关系加载失败'
+    if (request !== requestSequence) return
+    catalogError.value = e instanceof Error ? e.message : '供货关系加载失败'
+    catalog.value = {}
+    candidates.value = []
+    canManage.value = false
+  } finally {
+    if (request === requestSequence) loadingSupply.value = false
   }
 }
 function addProducts(products: Row[]) {
   const start = rows.value.length
-  rows.value.push(...purchaseSelectionRows(products))
+  if (start + products.length > 200) {
+    ElMessage.warning('每次最多采购 200 行商品，请减少选择数量')
+    return
+  }
+  const preferred = commonSupplier.value
+  const warehouseId = commonWarehouse.value
+  rows.value.push(...purchaseSelectionRows(products, { warehouseId }))
   productsOpen.value = false
-  const added = rows.value.slice(start)
-  new Map(added.map((line) => [goodsId(line), line])).forEach((row) => void loadSupply(row, added))
+  void loadSupply(rows.value.slice(start), preferred)
+}
+function applyWarehouse(id: string) {
+  if (saving.value || !warehouseOptions.value.some((w) => w.value === id)) return
+  rows.value.forEach((row) => {
+    row.warehouseId = id
+  })
+}
+async function applySupplier(id: string) {
+  const supplier = supplierOptions.value.find((s) => s.id === id)
+  if (!supplier || saving.value || loadingSupply.value) return
+  const missing: string[] = []
+  const disabled: string[] = []
+  const names: string[] = []
+  for (const goods of distinctGoods.value) {
+    const link = catalog.value[goods]?.find((s) => s.id === id)
+    if (link?.enabled === 1) continue
+    const product = rows.value.find((row) => goodsId(row) === goods)!
+    names.push(
+      product.productName + '（' + product.productCode + '）' + (link ? ' · 已停用' : ' · 未关联')
+    )
+    missing.push(goods)
+    if (link) disabled.push(goods)
+  }
+  if (missing.length) {
+    if (!canManage.value) return
+    linking.value = true
+    try {
+      await ElMessageBox.confirm(
+        h('div', [
+          h('p', '请确认「' + supplier.name + '」能供应以下 ' + missing.length + ' 种商品。'),
+          h(
+            'ul',
+            { style: 'max-height:180px; overflow:auto; padding-left:20px; line-height:1.8' },
+            names.map((name) => h('li', name))
+          ),
+          h(
+            'p',
+            '确认后将立即建立或恢复供货关系，后续采购也可使用，并为本次全部商品选用这家供货商。'
+          )
+        ]),
+        '确认统一供货商',
+        { confirmButtonText: '关联并统一选用', cancelButtonText: '取消', type: 'warning' }
+      )
+      const result = await PurchaseOrderAPI.linkSuppliers(id, missing, disabled)
+      if (result.code !== 10000) throw new Error(result.message || '未能关联商品，请重新选择')
+      await loadSupply()
+    } catch (e) {
+      if (e !== 'cancel' && e !== 'close') {
+        ElMessage.error(e instanceof Error ? e.message : '关联失败，请检查权限并重试')
+        await loadSupply()
+      }
+      return
+    } finally {
+      linking.value = false
+    }
+  }
+  if (!rows.value.every((row) => activeSupply(row).some((s) => s.id === id))) {
+    ElMessage.warning('供货关系已变化，请重新选择')
+    return
+  }
+  rows.value.forEach((row) => selectSupplier(row, id))
+  error.value = ''
 }
 function selectSupplier(row: Row, id: string) {
   row.supplierId = id || ''
@@ -358,15 +602,15 @@ async function choose(id: string) {
   const row = supplyRow.value
   if (!row) return
   supplyRow.value = null
-  await loadSupply(row)
+  await loadSupply()
   if (!activeSupply(row).some((s) => s.id === id)) {
-    error.value = supplyError[goodsId(row)] || '供货关系已变化，请重新选择'
+    error.value = catalogError.value || '供货关系已变化，请重新选择'
     return
   }
   selectSupplier(row, id)
   error.value = ''
 }
-async function save() {
+async function save(submit: boolean) {
   if (saving.value) return
   error.value = ''
   try {
@@ -388,9 +632,38 @@ async function save() {
       )
         throw new Error(`第${index + 1}行单价和数量无效`)
     })
-    saving.value = true
+    writing.value = true
+    submitting.value = submit
+    if (submit) {
+      const details = groups.value.map((group) =>
+        h('li', group.name + ' · ' + group.rows.length + ' 行 · ' + group.total.toFixed(4) + ' 元')
+      )
+      await ElMessageBox.confirm(
+        h('div', [
+          h(
+            'p',
+            '共 ' +
+              distinctGoods.value.length +
+              ' 种商品，生成 ' +
+              groups.value.length +
+              ' 张采购订单，含税 ' +
+              batchTotal.value.toFixed(4) +
+              ' 元。'
+          ),
+          h(
+            'ul',
+            { style: 'max-height:180px;overflow:auto;padding-left:20px;line-height:1.8' },
+            details
+          ),
+          h('p', '提交后进入待审核列表，不会入库或付款。审核前可按订单撤回。')
+        ]),
+        '确认提交审批',
+        { confirmButtonText: '确认提交', cancelButtonText: '返回核对' }
+      )
+    }
     const preview = new Map(groups.value.map((group) => [group.id, group]))
     const result = await PurchaseOrderAPI.split({
+      submit,
       number: header.documentNumber.trim(),
       time: header.documentDate,
       arrival: header.arrivalDate,
@@ -407,7 +680,6 @@ async function save() {
           nums: Number(row.quantity),
           discount: Number(row.discount || 0),
           tax: Number(row.taxRate || 0),
-          dsc: amount.discount,
           total: amount.net,
           tat: amount.tax,
           tpt: amount.total,
@@ -421,7 +693,7 @@ async function save() {
       ...order,
       supplierName: preview.get(order.supplier)?.name || order.supplier,
       total: preview.get(order.supplier)?.total ?? 0,
-      submitted: false
+      submitted: order.submitted === true
     }))
     rows.value = []
     header.documentNumber = newNumber()
@@ -430,25 +702,37 @@ async function save() {
     await nextTick()
     savedPanel.value?.scrollIntoView?.({ block: 'nearest' })
   } catch (e) {
+    if (e === 'cancel' || e === 'close') return
     error.value = e instanceof Error ? e.message : '保存失败，输入已保留'
   } finally {
-    saving.value = false
+    writing.value = false
+    submitting.value = false
   }
 }
 function copySaleProducts() {
-  const source=takeOrder('purchase',rows.value.length>0 || !!header.remarks || saving.value)
-  if(!source)return
-  header.remarks='参考销售订单 '+source.number
-  addProducts(source.items.map(item=>({
-    id:item.goods, code:item.number, name:item.name, unit:item.unit, attr:item.attr,
-    quantity:item.nums, purchasePrice:item.buy ?? 0
-  })))
+  const source = takeOrder('purchase', rows.value.length > 0 || !!header.remarks || saving.value)
+  if (!source) return
+  header.remarks = '参考销售订单 ' + source.number
+  addProducts(
+    source.items.map((item) => ({
+      id: item.goods,
+      code: item.number,
+      name: item.name,
+      unit: item.unit,
+      attr: item.attr,
+      quantity: item.nums,
+      purchasePrice: item.buy ?? 0
+    }))
+  )
 }
 function refreshOptions() {
   void loadWarehouses()
-  new Map(rows.value.map((row) => [goodsId(row), row])).forEach((row) => void loadSupply(row))
+  void loadSupply()
 }
-onMounted(()=>{refreshOptions();copySaleProducts()})
+onMounted(() => {
+  refreshOptions()
+  copySaleProducts()
+})
 usePageRevisit(() => {
   // A reviewer may already have processed this batch in the order list.
   saved.value = []
@@ -691,6 +975,96 @@ h3 small {
   }
   .bar h3 {
     flex-basis: 100%;
+  }
+}
+
+.bulk-settings {
+  display: grid;
+  grid-template-columns: minmax(170px, 0.95fr) minmax(230px, 1.35fr) minmax(190px, 1fr);
+  align-items: center;
+  gap: 18px;
+  padding: 14px 16px;
+  margin: 0 0 14px;
+  border-radius: 8px;
+  border: 1px solid var(--el-color-primary-light-8);
+  background: var(--el-color-primary-light-9);
+}
+.bulk-title strong {
+  color: var(--el-color-primary);
+  font-size: 16px;
+}
+.bulk-title small {
+  display: block;
+  margin-top: 5px;
+  color: var(--el-text-color-regular);
+}
+.bulk-settings label {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.bulk-settings label > span {
+  font-weight: 500;
+  font-size: 13px;
+}
+.coverage {
+  margin-left: 12px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+.checkout {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 20px;
+  box-shadow: 0 -3px 14px rgba(26, 48, 82, 0.06);
+}
+.checkout-info strong {
+  font-size: 16px;
+  color: var(--el-text-color-primary);
+}
+.next-action,
+.checkout-info .error,
+.saved-help {
+  font-size: 13px;
+  line-height: 1.55;
+  margin: 4px 0 0;
+}
+.saved-help {
+  color: var(--el-text-color-regular);
+}
+@container (max-width:810px) {
+  .bulk-settings {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px;
+  }
+  .bulk-title {
+    grid-column: 1/-1;
+  }
+  .bulk-title small {
+    display: inline;
+    margin-left: 10px;
+  }
+}
+@container (max-width:530px) {
+  .bulk-settings {
+    grid-template-columns: 1fr;
+  }
+  .checkout {
+    padding: 12px;
+  }
+  .checkout .bar {
+    width: 100%;
+  }
+  .checkout .el-button {
+    flex: 1;
+    padding: 8px 6px;
   }
 }
 </style>

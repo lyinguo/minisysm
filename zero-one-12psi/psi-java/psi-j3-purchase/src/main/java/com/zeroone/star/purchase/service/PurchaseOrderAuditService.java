@@ -155,6 +155,9 @@ public class PurchaseOrderAuditService {
             if(decimal(original.get("total")).compareTo(item.getTotal())!=0 || decimal(original.get("tat")).compareTo(item.getTat())!=0 || decimal(original.get("tpt")).compareTo(item.getTpt())!=0 || decimal(original.get("dsc")).compareTo(item.getDsc())!=0)throw new IllegalArgumentException("订单明细金额不一致，请先核对草稿");
         }
     }
+    /** Acquire buy before bor, even when the drafts and their submissions share one transaction. */
+    @Transactional(propagation=org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public void lockForSubmission(){ lock(); }
     private void lock(){
         for(String scope:Arrays.asList("buy","bor")) {
             db.update("INSERT INTO psi_document_write_lock(scope) VALUES(?) ON DUPLICATE KEY UPDATE scope=VALUES(scope)",scope);db.queryForObject("SELECT scope FROM psi_document_write_lock WHERE scope=? FOR UPDATE",String.class,scope);

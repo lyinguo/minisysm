@@ -2,8 +2,8 @@ import {beforeEach,describe,expect,it,vi} from 'vitest'
 import {flushPromises,mount} from '@vue/test-utils'
 import {createPinia} from 'pinia'
 import {createRouter,createMemoryHistory} from 'vue-router'
-import ElementPlus from 'element-plus'
-const api=vi.hoisted(()=>({supply:vi.fn(),setSupply:vi.fn(),split:vi.fn()}))
+import ElementPlus, { ElSelectV2 } from 'element-plus'
+const api=vi.hoisted(()=>({supplyCatalog:vi.fn(),linkSuppliers:vi.fn(),split:vi.fn()}))
 vi.mock('@/apis/purchase/PurchaseBooking/order',()=>({PurchaseOrderAPI:api}))
 vi.mock('@/apis/common/api',()=>({CommonAPI:{getWarehouseNameList:vi.fn().mockResolvedValue([{id:'warehouse-uuid',name:'实际仓库'}])}}))
 vi.mock('@/components/operationpoptable/OperationPopTable.vue',()=>({default:{template:'<div />'}}))
@@ -14,12 +14,45 @@ import HomeView from '@/views/HomeView.vue'
 import {usePurchaseStore} from '@/stores/purchase'
 function seed(pinia:ReturnType<typeof createPinia>){usePurchaseStore(pinia).savePurchaseBookData({headerForm:{supplier:'旧表头不得自动回填',supplierId:'old-header',documentDate:'2026-11-15',arrivalDate:'2026-11-16',documentNumber:'QA-SPLIT'},isAudited:false,tableData:[{productName:'商品甲',goodsId:'goods-a',supplierId:'supplier-a',warehouseId:'warehouse-uuid',unit:'件',price:100,quantity:2,taxRate:13},{productName:'商品乙',goodsId:'goods-b',supplierId:'supplier-b',warehouseId:'warehouse-uuid',unit:'件',price:75,quantity:1,taxRate:0}]})}
 async function setup(shell=false){const pinia=createPinia();seed(pinia);const router=createRouter({history:createMemoryHistory(),routes:shell?[{path:'/',component:HomeView,children:[{path:'purchase-booking',component:PurchaseBook,meta:{label:'采购订单'}},{path:'supplier-manage',component:{template:'<div>供应商维护</div>'},meta:{label:'供应商管理'}}]}]:[{path:'/purchase-booking',component:PurchaseBook},{path:'/supplier-manage',component:{template:'<div>供应商维护</div>'}}]});await router.push('/purchase-booking');await router.isReady();const wrapper=mount({template:'<router-view />'},{global:{plugins:[pinia,router,ElementPlus]}});await flushPromises();return {wrapper,pinia,router}}
-async function save(wrapper:Awaited<ReturnType<typeof setup>>['wrapper']){await wrapper.findAll('button').find(b=>b.text()==='按供应商拆单保存')!.trigger('click');await flushPromises()}
+async function save(wrapper:Awaited<ReturnType<typeof setup>>['wrapper']){await wrapper.findAll('button').find(b=>b.text()==='保存草稿')!.trigger('click');await flushPromises()}
 describe('per-row supplier purchase entry',()=>{
-  beforeEach(()=>{vi.clearAllMocks();api.supply.mockImplementation((goods:string)=>Promise.resolve({code:10000,data:[{id:goods==='goods-a'?'supplier-a':'supplier-b',name:goods==='goods-a'?'实际供应商甲':'实际供应商乙',number:'S',enabled:1}]}));api.split.mockResolvedValue({code:10000,data:[{id:'order-a',number:'QA-SPLIT-001',supplier:'supplier-a',lineCount:1},{id:'order-b',number:'QA-SPLIT-002',supplier:'supplier-b',lineCount:1}]})})
+  beforeEach(()=>{vi.clearAllMocks();api.supplyCatalog.mockResolvedValue({code:10000,data:{canManage:false,options:[
+    {id:'supplier-a',name:'实际供应商甲',number:'S1',goods:'goods-a',enabled:1},
+    {id:'supplier-b',name:'实际供应商乙',number:'S2',goods:'goods-b',enabled:1}
+  ]}});api.split.mockResolvedValue({code:10000,data:[{id:'order-a',number:'QA-SPLIT-001',supplier:'supplier-a',lineCount:1},{id:'order-b',number:'QA-SPLIT-002',supplier:'supplier-b',lineCount:1}]})})
   it('shows per-row supplier and correct independent group preview, without header supplier',async()=>{const {wrapper}=await setup();try{expect(wrapper.text()).toContain('本行供应商');expect(wrapper.text()).toContain('QA-SPLIT-001 · 实际供应商甲 · 1 行 · 含税 226.0000');expect(wrapper.text()).toContain('QA-SPLIT-002 · 实际供应商乙 · 1 行 · 含税 75.0000');expect(wrapper.text()).not.toContain('旧表头不得自动回填')}finally{wrapper.unmount()}})
   it('submits actual row references once, displays all returned drafts and clears only after success',async()=>{const {wrapper,pinia}=await setup();try{await save(wrapper);expect(api.split).toHaveBeenCalledTimes(1);expect(api.split).toHaveBeenCalledWith(expect.objectContaining({number:'QA-SPLIT',rows:[expect.objectContaining({goods:'goods-a',supplier:'supplier-a',warehouse:'warehouse-uuid',total:200,tpt:226}),expect.objectContaining({goods:'goods-b',supplier:'supplier-b',total:75,tpt:75})]}));expect(wrapper.text()).toContain('QA-SPLIT-001');expect(wrapper.text()).toContain('QA-SPLIT-002');expect(usePurchaseStore(pinia).getPurchaseBookData?.tableData).toHaveLength(0);expect(usePurchaseStore(pinia).getPurchaseBookData?.isAudited).toBe(false)}finally{wrapper.unmount()}})
   it('keeps every input after an atomic server rejection',async()=>{api.split.mockResolvedValue({code:9995,message:'第二家供应商已停用'});const {wrapper,pinia}=await setup();try{await save(wrapper);expect(wrapper.text()).toContain('第二家供应商已停用');expect(usePurchaseStore(pinia).getPurchaseBookData?.tableData).toHaveLength(2);expect(usePurchaseStore(pinia).getPurchaseBookData?.headerForm.documentNumber).toBe('QA-SPLIT')}finally{wrapper.unmount()}})
-  it('refuses unlinked or disabled suppliers without submitting',async()=>{api.supply.mockResolvedValue({code:10000,data:[{id:'supplier-a',name:'停用供货商',enabled:0}]});const {wrapper}=await setup();try{await save(wrapper);expect(api.split).not.toHaveBeenCalled();expect(wrapper.text()).toContain('第1行请选择该商品的有效供货商')}finally{wrapper.unmount()}})
+  it('refuses unlinked or disabled suppliers without submitting',async()=>{api.supplyCatalog.mockResolvedValue({code:10000,data:{canManage:true,options:[{id:'supplier-a',name:'停用供货商',goods:'goods-a',enabled:0}]}});const {wrapper}=await setup();try{await save(wrapper);expect(api.split).not.toHaveBeenCalled();expect(wrapper.text()).toContain('还有 2 行未选供货商')}finally{wrapper.unmount()}})
+  it('uses one catalog request and respects separate buyer and catalog permissions',async()=>{
+    const {wrapper}=await setup()
+    try {
+      expect(api.supplyCatalog).toHaveBeenCalledWith(['goods-a','goods-b'])
+      expect(api.supplyCatalog).toHaveBeenCalledTimes(1)
+      expect(wrapper.text()).toContain('没有能供应全部商品的供货商')
+      expect(wrapper.text()).not.toContain('更多供货商')
+      expect(wrapper.text()).toContain('生成 2 张订单')
+    } finally { wrapper.unmount() }
+  })
+  it('applies an active supplier to all lines without changing master data or prices',async()=>{
+    api.supplyCatalog.mockResolvedValue({code:10000,data:{canManage:false,options:[
+      {id:'supplier-a',name:'实际供应商甲',number:'S1',goods:'goods-a',enabled:1},
+      {id:'supplier-a',name:'实际供应商甲',number:'S1',goods:'goods-b',enabled:1},
+      {id:'supplier-b',name:'实际供应商乙',number:'S2',goods:'goods-b',enabled:1}
+    ]}})
+    const {wrapper}=await setup()
+    try {
+      wrapper.getComponent(ElSelectV2).vm.$emit('change','supplier-a')
+      await flushPromises()
+      expect(wrapper.text()).toContain('合并为 1 张采购订单')
+      expect(wrapper.text()).toContain('301.0000')
+      await save(wrapper)
+      expect(api.linkSuppliers).not.toHaveBeenCalled()
+      expect(api.split).toHaveBeenCalledWith(expect.objectContaining({submit:false,rows:[
+        expect.objectContaining({goods:'goods-a',supplier:'supplier-a',price:100}),
+        expect.objectContaining({goods:'goods-b',supplier:'supplier-a',price:75})
+      ]}))
+    } finally {wrapper.unmount()}
+  })
   it('preserves each row supplier through the actual workspace remount',async()=>{const {wrapper,pinia,router}=await setup(true);try{await router.push('/supplier-manage');await flushPromises();await router.push('/purchase-booking');await flushPromises();expect(usePurchaseStore(pinia).getPurchaseBookData?.tableData.map(r=>r.supplierId)).toEqual(['supplier-a','supplier-b']);expect(wrapper.text()).toContain('实际供应商甲');expect(wrapper.text()).toContain('实际供应商乙')}finally{wrapper.unmount()}})
 })

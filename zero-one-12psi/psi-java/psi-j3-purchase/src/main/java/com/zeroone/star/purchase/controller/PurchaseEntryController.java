@@ -26,6 +26,16 @@ public class PurchaseEntryController {
         return JsonVO.success(supply.products(supplier));
     }
     @Data public static class EligibilityRequest {private String order;private List<String> goods;}
+    @PostMapping("/supply/catalog")
+    public JsonVO<Map<String,Object>> catalog(@RequestBody List<String> goods) {
+        return JsonVO.success(supply.catalog(goods));
+    }
+    @Data public static class BatchLinks {private String supplier;private List<String> goods,disabled;}
+    @PostMapping("/supply/link-batch")
+    public JsonVO<String> linkBatch(@RequestBody BatchLinks request) {
+        supply.linkBatch(request.supplier,request.goods,request.disabled);
+        return JsonVO.success("已更新整单供货关系");
+    }
     @PostMapping("/supply/eligible")
     public JsonVO<List<Map<String,Object>>> eligible(@RequestBody EligibilityRequest request) {
         return JsonVO.success(supply.eligible(request.order,request.goods));

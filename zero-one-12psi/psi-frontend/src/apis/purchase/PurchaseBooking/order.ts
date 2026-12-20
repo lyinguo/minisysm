@@ -365,6 +365,15 @@ export class PurchaseOrderAPI {
   static submission(id: string, version: string, submit: boolean) {
     return this.http.post<{submitted:boolean; version:string}>(`${currBaseUrl}/submission`, {id, version, submit}, {upType:DataUpType.json})
   }
+  static supplyCatalog(goods: string[]) {
+    return this.http.post<{
+      canManage: boolean
+      options: Array<{id:string;name:string;number:string;goods:string|null;enabled:number|null}>
+    }>(`${currBaseUrl}/supply/catalog`, goods, {upType:DataUpType.json})
+  }
+  static linkSuppliers(supplier: string, goods: string[], disabled: string[]) {
+    return this.http.post<string>(`${currBaseUrl}/supply/link-batch`, {supplier, goods, disabled}, {upType:DataUpType.json})
+  }
   static supplyProducts(supplier: string) {
     return this.http.get<Array<{id:string; name:string; number:string; spec?:string; enabled?:number|null}>>(`${currBaseUrl}/supply/products?supplier=${encodeURIComponent(supplier)}`)
   }
@@ -380,8 +389,8 @@ export class PurchaseOrderAPI {
   static setSupply(goods: string, supplier: string, enabled: boolean) {
     return this.http.post<string>(`${currBaseUrl}/supply`, {goods, supplier, enabled}, {upType:DataUpType.json})
   }
-  static split(data: {number:string;time:string;arrival:string;people?:string;data?:string;rows:Array<PurchaseOrderInfoDTO & {supplier:string}>}) {
-    return this.http.post<Array<{id:string;number:string;supplier:string;lineCount:number;version:string}>>(`${currBaseUrl}/split`, data, {upType:DataUpType.json})
+  static split(data: {submit?:boolean;number:string;time:string;arrival:string;people?:string;data?:string;rows:Array<PurchaseOrderInfoDTO & {supplier:string}>}) {
+    return this.http.post<Array<{id:string;number:string;supplier:string;lineCount:number;version:string;submitted:boolean}>>(`${currBaseUrl}/split`, data, {upType:DataUpType.json})
   }
 
   /**

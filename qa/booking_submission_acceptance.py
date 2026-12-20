@@ -21,6 +21,55 @@ class SubmissionSuite(SplitSuite, ReceiveSuite):
         assert data['code'] == 10000, data.get('message')
         return data['data']['rows']
 
+    def unified(self):
+        self.setup()
+        second=uuid4().hex
+        sql(self.state,'INSERT INTO goods(id,name,py,number,category,unit,buy,sell,stock,type,more) VALUES('+
+            ','.join(literal(x) for x in [second,'QA second','qa','QGS'+second[:10],'0','unit',75,90,0,0,'{}'])+');')
+        assert self.link(self.supplier,False)['code']==10000
+        goods=[self.goods,second]
+        catalog=self.call('POST','supply/catalog',goods)['data']
+        assert catalog['canManage']
+        assert any(r['id']==self.supplier and r['enabled']==0 for r in catalog['options'])
+        link=dict(goods=goods,supplier=self.supplier,disabled=[self.goods])
+        assert self.call('POST','supply/link-batch',dict(link,disabled=[]))['code']!=10000
+        assert sql(self.state,'SELECT COUNT(*) FROM psi_goods_supplier WHERE goods='+literal(second))=='0'
+        assert self.call('POST','supply/link-batch',link)['code']==10000
+        assert self.call('POST','supply/link-batch',link)['code']!=10000
+        body=self.body()
+        body.update(rows=[body['rows'][0],dict(body['rows'][0],goods=second,price=75)],submit=True)
+        with ThreadPoolExecutor(2) as pool:
+            replies=list(pool.map(self.split,[body,body]))
+        success,=[reply for reply in replies if reply['code']==10000]
+        order,=success['data']
+        assert order['submitted'] and order['lineCount']==2 and self.count(body)==1
+        self.source=order['id']
+        pending,=self.select(body['number'],'待审核')
+        assert pending['id']==self.source and pending['version']==order['version']
+        self.lines=sql(self.state,'SELECT id FROM bor_info WHERE pid='+literal(self.source)).splitlines()
+        assert len(self.lines)==2 and self.state_of(self.source)=='0'
+        assert self.audit([self.source],versions={self.source:order['version']})['code']==10000
+        receipt=self.create_receipt(self.receive_body(1))
+        assert sql(self.state,'SELECT COUNT(DISTINCT goods) FROM buy_info WHERE pid='+literal(receipt))=='2'
+        self.unchanged()
+        print('PASS two different goods in one order, concurrent save and submit, approval to both receipt lines')
+        batch=self.body()
+        batch['submit']=True
+        trigger='qa_pending_'+uuid4().hex[:12]
+        sql(self.state,'DELIMITER $\nCREATE TRIGGER '+trigger+' BEFORE INSERT ON psi_purchase_submission FOR EACH ROW BEGIN '
+            'IF EXISTS (SELECT 1 FROM bor WHERE id=NEW.order_id AND number='+literal(batch['number']+'-002')+
+            ") THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='QA second submission'; END IF; END$\nDELIMITER ;")
+        try:
+            assert self.split(batch)['code']!=10000
+            assert self.count(batch)==0 and not self.select(batch['number'],'待审核')
+        finally:
+            sql(self.state,'DROP TRIGGER IF EXISTS '+trigger)
+        orders=self.split(batch)['data']
+        assert len(orders)==2 and len(self.select(batch['number'],'待审核'))==2
+        assert self.send(orders[1],False)['code']==10000 and len(self.select(batch['number'],'待审核'))==1
+        self.unchanged()
+        print('PASS two suppliers, second submission fault rolls back entire save, retry submits both, independent withdrawal')
+
     def lifecycle(self):
         self.setup()
         body = self.body()
@@ -88,6 +137,9 @@ class SubmissionSuite(SplitSuite, ReceiveSuite):
             with qa_resource_grants(self.state, ['/purchase-order/add'], [keyword]):
                 assert self.send(order, False)['code'] == 403
                 assert self.call('GET', 'supply/options?goods=' + self.goods)['code'] == 403
+                catalog=self.call('POST','supply/catalog',[self.goods])['data']
+                assert not catalog['canManage'] and {r['id'] for r in catalog['options']}=={self.supplier,self.other}
+                assert self.call('POST','supply/link-batch',dict(supplier=self.other,goods=[self.goods]))['code']==403
                 own = self.split(self.body())['data'][0]
                 reply = self.send(own)
                 assert reply['code'] == 10000
@@ -105,6 +157,8 @@ class SubmissionSuite(SplitSuite, ReceiveSuite):
         assert self.call('GET','supply/products?supplier='+self.other)['code'] != 10000
         eligible = {s['id'] for s in self.call('POST','supply/eligible',{})['data']}
         assert self.other not in eligible and self.supplier in eligible
+        assert self.other not in {r['id'] for r in self.call('POST','supply/catalog',[self.goods])['data']['options']}
+        assert self.call('POST','supply/link-batch',dict(supplier=self.other,goods=[self.goods]))['code']!=10000
         self.unchanged()
         print('PASS storage failure rollback, retry, buyer submits own order only, approval and catalog permissions separate')
 
@@ -189,7 +243,9 @@ def browser_flow(page, suite):
     expect(first.locator('.supplier')).to_contain_text(supplier+'A')
     other.get_by_text('＋ 选择或关联供货商').click()
     page.get_by_placeholder('按供应商名称或编号搜索').fill(supplier+'B')
-    page.locator('.el-table__row:visible').filter(has_text=supplier+'B').get_by_text('启用并选用').click()
+    with page.expect_response('**/purchase-order/supply/catalog') as refreshed:
+        page.locator('.el-table__row:visible').filter(has_text=supplier+'B').get_by_text('启用并选用').click()
+    assert refreshed.value.json()['code']==10000
     expect(other.locator('.supplier')).to_contain_text(supplier+'B')
     assert sql(suite.state, 'SELECT supplier FROM psi_goods_supplier WHERE goods='+literal(second)+' AND enabled=1') == suite.other
     for row in (first, other):
@@ -204,7 +260,7 @@ def browser_flow(page, suite):
                                        for field in ('supplier', 'warehouse')]
             assert abs(supplier_y - warehouse_y) < 2
     with page.expect_response('**/purchase-order/split') as saved:
-        entry.get_by_text('按供应商拆单保存').click()
+        entry.get_by_text('保存草稿',exact=True).click()
     orders = saved.value.json()['data']
     assert len(orders) == 2
     rows = entry.locator('.saved-row')
@@ -248,6 +304,64 @@ def browser_flow(page, suite):
     assert not suite.select(number, '待审核')
     for order in orders:
         assert suite.state_of(order['id']) == ('1' if order['number'] == number else '0')
+    # Two different products can now be bought from one supplier without editing either line.
+    page.goto(ROOT+'/purchase-booking',wait_until='domcontentloaded')
+    entry.get_by_text('添加商品',exact=True).click()
+    search.fill(goods)
+    search.press('Enter')
+    for letter in 'AB':
+        page.locator('.el-table__row:visible').filter(has_text=goods+letter).first.locator('.el-checkbox').first.click()
+    page.get_by_text('确认选择（2）').click()
+    expect(first.locator('.supplier')).to_contain_text(supplier+'A')
+    expect(other.locator('.supplier')).to_contain_text(supplier+'B')
+    bulk = entry.locator('.bulk-settings')
+    def pick(letter):
+        bulk.locator('.bulk-supplier input').fill(supplier+letter)
+        page.locator('.el-select-dropdown__item:visible').filter(has_text=supplier+letter).first.click()
+    box=page.locator('.el-message-box:visible')
+    pick('B')
+    expect(box).to_contain_text('已停用')
+    box.get_by_role('button',name='取消').click()
+    expect(first.locator('.supplier')).to_contain_text(supplier+'A')
+    expect(other.locator('.supplier')).to_contain_text(supplier+'B')
+    assert sql(suite.state,'SELECT enabled FROM psi_goods_supplier WHERE goods='+literal(suite.goods)+' AND supplier='+literal(suite.other))=='0'
+    pick('A')
+    expect(box).to_contain_text(goods+'B')
+    with page.expect_response('**/purchase-order/supply/catalog') as refreshed:
+        with page.expect_response('**/supply/link-batch') as links:
+            box.get_by_role('button',name='关联并统一选用').click()
+    assert refreshed.value.json()['code']==10000
+    assert links.value.json()['code']==10000
+    expect(other.locator('.supplier')).to_contain_text(supplier+'A')
+    expect(entry).to_contain_text('合并为 1 张采购订单')
+    bulk.locator('.bulk-warehouse input').fill(warehouse)
+    page.locator('.el-select-dropdown__item:visible').filter(has_text=warehouse).first.click()
+    for line in [first,other]:
+        expect(line.locator('.warehouse')).to_contain_text(warehouse)
+    submit=entry.get_by_role('button',name='保存并提交审批',exact=True)
+    expect(submit).to_be_enabled()
+    for width in [1280, 390, 1600]:
+        page.set_viewport_size(dict(width=width,height=900))
+        page.wait_for_timeout(250)
+        assert entry.evaluate('el => el.scrollWidth <= el.clientWidth + 1'),width
+    submit.click()
+    expect(box).to_contain_text('生成 1 张采购订单')
+    box.get_by_role('button',name='返回核对').click()
+    expect(entry.locator('.line')).to_have_count(2)
+    submit.click()
+    with page.expect_response('**/purchase-order/split') as sent:
+        box.get_by_role('button',name='确认提交',exact=True).click()
+    response=sent.value.json()
+    assert response['code']==10000,response.get('message')
+    merged,=response['data']
+    assert merged['submitted'] and merged['lineCount']==2 and merged['supplier']==suite.supplier
+    expect(rows).to_have_count(1)
+    expect(rows).to_contain_text('待审核')
+    assert sql(suite.state,'SELECT COUNT(DISTINCT goods) FROM bor_info WHERE warehouse='+literal(suite.warehouse)+' AND pid='+literal(merged['id']))=='2'
+    assert suite.select(merged['number'],'待审核')[0]['id']==merged['id']
+    confirm(rows,'撤回提交')
+    expect(rows).to_contain_text('提交审批')
+    print('PASS unified supplier and warehouse, cancellation, two product lines to one submitted order, withdrawal')
     suite.unchanged()
     assert not errors, errors
     print('PASS browser: link and choose, align, split, submit one, withdraw, resubmit, filter, review')
@@ -273,5 +387,6 @@ if __name__ == '__main__':
     if '--browser' in sys.argv:
         run_browser(suite)
     else:
+        suite.unified()
         suite.lifecycle()
         suite.rollback_and_roles()
