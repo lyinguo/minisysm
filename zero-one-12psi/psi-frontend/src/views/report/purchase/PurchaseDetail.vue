@@ -3,7 +3,6 @@
     <!-- 操作按钮 -->
     <div class="operation-bar">
       <div class="operation-left">
-        <!-- 搜索按钮 - 小型�?-->
         <GoodSearch
           :model-value="searchFormData"
           @update:model-value="(val) => Object.assign(searchFormData, val)"
@@ -200,7 +199,7 @@ import type {
 
 // ===================== 1. 搜索配置 =====================
 const searchConfig: GoodSearchConfig = {
-  inline: true, // 弹窗模式
+  inline: true,
 
   showGoods: true,
   showNumber: true,
@@ -300,7 +299,7 @@ const getTotalAmountClass = (row: PurchaseDetailRow) => {
 const buildSearchParams = (): Partial<ProcurementDetailFormQueryUsingGetParams> => {
   const params: Partial<ProcurementDetailFormQueryUsingGetParams> = {}
 
-  // 供应�?-> supplier
+  // 供应商名称
   if (searchFormData.supplier) {
     params.supplier = searchFormData.supplier as string
   }
@@ -333,8 +332,7 @@ const buildSearchParams = (): Partial<ProcurementDetailFormQueryUsingGetParams> 
     params.endTime = searchFormData.endTime as string
   }
 
-  // 单据类型�?采购�?/"采购退货单" -> type: 0 | 1
-  
+  // 单据类型 0 为采购退货单，1 为采购单
   if (searchFormData.orderType) {
     let t: 0 | 1 | undefined
     if (searchFormData.orderType === '采购退货单') t = 0
@@ -348,7 +346,10 @@ const buildSearchParams = (): Partial<ProcurementDetailFormQueryUsingGetParams> 
 }
 
 // ===================== 4. 调用接口获取数据 =====================
+// 连续筛选或清除条件时，只展示最后一次请求的结果。
+let latestQuery = 0
 const fetchTableData = async () => {
+  const query = ++latestQuery
   loading.value = true
   try {
     const params: ProcurementDetailFormQueryUsingGetParams = {
@@ -359,23 +360,11 @@ const fetchTableData = async () => {
 
     const res = await procurementDetailFormQueryUsingGet({ params })
 
-    // 👉 关键：先打出来看真实结构
-    console.log('【采购明细接口返回】', res)
-    const anyRes: any = res
-    let pageWrapper: PageDTO9 | undefined
-    if (anyRes?.data?.rows) {
-      pageWrapper = anyRes.data as PageDTO9
-    } else if (anyRes?.rows) {
-      pageWrapper = anyRes as PageDTO9
-      pageWrapper = anyRes as PageDTO9
-    } else {
-      console.warn('�?未识别的分页结构，请看上面的接口返回 log', anyRes)
-    }
-
+    if (query !== latestQuery) return
+    // 接口适配器可能已经解包，兼容分页数据和仍带 data 的响应。
+    const pageWrapper = res?.data?.data ?? (res?.data as PageDTO9 | undefined) ?? (res as PageDTO9)
     const list = pageWrapper?.rows ?? []
     const totalCount = pageWrapper?.total ?? 0
-
-    // 再打印一下，方便你看 list 里是不是有东�?    console.log('【解析后 rows】', list, 'total =', totalCount)
 
     tableData.value = list.map((item: any) => {
       const row: PurchaseDetailRow = {
@@ -421,12 +410,12 @@ const fetchTableData = async () => {
 
     total.value = totalCount
   } catch (error: any) {
-    console.error('获取采购明细失败', error)
+    if (query !== latestQuery) return
     ElMessage.error(error?.message || '获取采购明细失败')
     tableData.value = []
     total.value = 0
   } finally {
-    loading.value = false
+    if (query === latestQuery) loading.value = false
   }
 }
 
@@ -438,18 +427,7 @@ const handleSearch = (formData: SearchFormData) => {
 }
 
 const handleRefresh = () => {
-  // 清空搜索条件
-  Object.keys(searchFormData).forEach((key) => {
-    // @ts-ignore
-    searchFormData[key] = ''
-  })
-  searchFormData.customer = null
-  searchFormData.people = null
-  searchFormData.user = null
-
-  currentPage.value = 1
   fetchTableData()
-  ElMessage.success('数据已刷新')
 }
 
 const handleExport = async () => {

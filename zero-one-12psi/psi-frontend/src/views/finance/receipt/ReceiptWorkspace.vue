@@ -2,11 +2,13 @@
   <section class="receipt-workspace">
     <header class="workspace-heading"><div><h2>客户收款</h2><p>保存草稿 → 核对销售款及退货抵扣 → 审核收款。保存不会增加余额，审核后同步资金流水和原单核销。</p></div><el-button type="primary" :disabled="busy" @click="newDraft">新建收款草稿</el-button></header>
     <el-alert v-if="listError" :title="listError" type="error" :closable="false" show-icon />
-    <form class="toolbar" @submit.prevent="page = 1; loadList()">
+    <form class="toolbar" role="search" @submit.prevent="page = 1; loadList()">
       <el-input v-model="filters.number" placeholder="收款单编号" aria-label="收款查询编号" clearable />
       <el-input v-model="filters.customer" placeholder="客户名称或编号" clearable />
       <el-select v-model="filters.examine" placeholder="审核状态" clearable><el-option label="草稿" value="0" /><el-option label="已审核" value="1" /></el-select>
-      <el-button native-type="submit" :loading="loading">查询</el-button><el-button :disabled="loading" @click="loadList">刷新</el-button>
+      <el-button native-type="submit" type="primary" :loading="loading">查询</el-button>
+      <el-button @click="resetFilters">重置</el-button>
+      <el-button :disabled="loading" @click="loadList">刷新</el-button>
       <el-button :disabled="busy" @click="importVisible = true">模板导入</el-button>
       <el-button :disabled="busy" @click="exportFile('simple')">导出汇总</el-button><el-button :disabled="busy" @click="exportFile('detail')">导出账户明细</el-button>
     </form>
@@ -79,7 +81,13 @@ type Option = { id: string; name: string; number: string }
 type AllocationRow = ReceiptAllocation & { chosen: number }
 const route = useRoute(), router = useRouter()
 const rows = ref<Record<string, any>[]>([]), total = ref(0), page = ref(1), loading = ref(false), listError = ref('')
-const filters = reactive({ number: '', customer: '', examine: '' })
+const emptyFilters = { number: '', customer: '', examine: '' }
+const filters = reactive({ ...emptyFilters })
+function resetFilters() {
+  Object.assign(filters, emptyFilters)
+  page.value = 1
+  loadList()
+}
 const busy = ref(false), editorVisible = ref(false), importVisible = ref(false), error = ref(''), id = ref(''), rereadRequired = ref(false)
 const document = shallowRef<ReceiptDocument>(), plan = shallowRef<ReceiptPlan>(), allocationRows = ref<AllocationRow[]>([])
 const form = reactive({ number: '', customer: '', time: '', data: '', details: [] as Line[] })

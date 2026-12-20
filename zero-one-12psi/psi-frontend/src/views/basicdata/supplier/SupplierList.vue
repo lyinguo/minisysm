@@ -1,11 +1,11 @@
 <template>
   <div class="supplier-page">
-    <div class="toolbar">
+    <div class="toolbar" role="search">
       <el-input v-model="search.name" clearable placeholder="供应商名称" @keyup.enter="query" />
       <el-input v-model="search.code" clearable placeholder="供应商编号" @keyup.enter="query" />
       <el-button type="primary" :icon="Search" @click="query">查询</el-button>
-      <el-button @click="expanded = !expanded" :aria-expanded="expanded">更多筛选</el-button>
-      <el-button link @click="reset">重置</el-button>
+      <el-button :icon="RefreshLeft" @click="reset">重置</el-button>
+      <el-button @click="expanded = !expanded" :aria-expanded="expanded">{{ expanded ? '收起筛选' : '更多筛选' }}</el-button>
       <div class="tools">
         <el-button type="primary" :icon="Plus" @click="add">新增</el-button>
         <el-button @click="openBatch">导入 / 导出</el-button>
@@ -164,7 +164,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, shallowRef } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Search, Plus, Refresh } from '@element-plus/icons-vue'
+import { Search, Plus, Refresh, RefreshLeft } from '@element-plus/icons-vue'
 import { usePageRevisit } from '@/composables/usePageRevisit'
 import { downloadTemplate, supplierHeaders, exportRecords } from '@/utils/masterWorkbook'
 import NormalTable from '@/components/normaltable/NormalTable.vue'

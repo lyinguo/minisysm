@@ -2,9 +2,10 @@
   <div class="sys-area">
     <!-- 操作按钮区域 -->
     <div class="operation-bar">
-      <div class="operation-left">
+      <div class="operation-left" role="search">
         <el-input v-model="searchForm.name" aria-label="搜索客户名称" placeholder="搜索客户名称" clearable style="width:220px" @keyup.enter="handleSearch" />
         <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
+        <el-button :icon="RefreshLeft" @click="handleResetSearch">重置</el-button>
         <el-checkbox v-model="searchForm.ownershipPending" @change="handleSearch">仅看归属待核实</el-checkbox>
         <div class="dropdown-menu">
           <el-button class="dropdown-button" :aria-expanded="dropdownVisible" @click="dropdownVisible = !dropdownVisible">更多筛选</el-button>
@@ -371,7 +372,7 @@ import { ref, reactive, computed, onMounted, onUnmounted, shallowRef } from 'vue
 import { ElMessage, ElMessageBox } from 'element-plus'
 import OwnershipFields from './OwnershipFields.vue'
 import { buildDirectory, type Directory } from './ownership'
-import { Search, Plus, Collection, Refresh } from '@element-plus/icons-vue'
+import { Search, Plus, Collection, Refresh, RefreshLeft } from '@element-plus/icons-vue'
 import NormalTable from '@/components/normaltable/NormalTable.vue'
 import {
   type PageDTO,

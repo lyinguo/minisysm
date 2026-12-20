@@ -1,5 +1,5 @@
 """Read-only browser checks using the full navigation tree and local dev services."""
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -150,19 +150,96 @@ def check_filters(page, content, path):
     expect(panel).to_have_count(0)
 
 
+DETAILS = {
+    '/report/purchase/detail': '/api/j5-reportmanagement/procurement-detail-form/query',
+    '/report/sales/detail': '/api/j5-reportmanagement/sales-detail-form/query',
+}
+SUMMARIES = {'/report/purchase/summary': 'warehouse', '/report/sales/summary': 'warehouseId'}
+TOOLBARS = {
+    '/customer-manage': ('搜索客户名称', '/api/basic_information/customer/query-all'),
+    '/supplier-manage': ('供应商名称', '/api/basic_information/supplier/querySupplierList'),
+    '/serial-query': ('序列号', '/api/j2-store/serial/list'),
+    '/other-inbound-report': ('单据编号', '/api/transfer/report-documents/entry'),
+    '/other-outbound-report': ('单据编号', '/api/transfer/report-documents/extry'),
+    '/transfer-order-report': ('单据编号', '/api/transfer/report-documents/swap'),
+    '/receipt-order-report': ('收款单编号', '/api/fund/receipt/documents'),
+    '/payment-order-report': ('付款单编号', '/api/payment-order/documents'),
+}
+
+
+def check_toolbar(page, content, path):
+    placeholder, endpoint = TOOLBARS[path]
+    bar = content.locator('.toolbar:visible, .operation-left:visible').first
+    field = bar.get_by_placeholder(placeholder, exact=True)
+    field.fill(MARKER)
+    query(page, endpoint, bar.get_by_role('button', name='查询', exact=True).click)
+    query(page, endpoint, bar.get_by_role('button', name='重置', exact=True).click, reset=True)
+    expect(field).to_have_value('')
+
+
+def check_warehouse(page, content, path):
+    """Exercise the actual picker. Check both the display value and the submitted name or ID."""
+    detail = path in DETAILS
+    if not detail:
+        content.get_by_text('更多筛选', exact=True).first.click()
+    field = content.get_by_placeholder('请选择仓库', exact=True)
+    field.click()
+    dialog = page.locator('.el-dialog:visible .warehouse-search-container')
+    dialog.locator('.el-table__body tr:visible').first.click()
+    expect(dialog).to_have_count(0)
+    clear = content.get_by_role('button', name='清除仓库', exact=True)
+    expect(clear).to_be_visible()
+    warehouse = field.input_value()
+    assert warehouse
+    other = content.get_by_placeholder('请输入单据编号' if detail else '请输入商品名称', exact=True)
+    other.fill(MARKER)
+    endpoint = DETAILS[path] if detail else ENDPOINTS[path]
+    search = content.get_by_text('搜索', exact=True).first
+    selected = parse_qs(urlsplit(query(page, endpoint, search.click).url).query)
+    key = SUMMARIES.get(path, 'warehouse')
+    assert selected.get(key), path
+    if key == 'warehouse':
+        assert selected[key] == [warehouse], path
+    if detail:
+        request = query(page, endpoint, clear.click)
+    else:
+        clear.click()
+        request = query(page, endpoint, search.click)
+    expect(field).to_have_value('')
+    expect(clear).to_have_count(0)
+    expect(dialog).to_have_count(0)
+    expect(other).to_have_value(MARKER)
+    after = parse_qs(urlsplit(request.url).query, keep_blank_values=True)
+    assert not {'warehouse', 'warehouseId'} & after.keys(), path
+    assert after.get('pageIndex') == ['1'], path
+    if detail:
+        query(page, endpoint, content.get_by_text('刷新', exact=True).first.click)
+        expect(other).to_have_value(MARKER)
+    query(page, endpoint, content.get_by_text('重置', exact=True).first.click, reset=True)
+    expect(other).to_have_value('')
+
+
 def main():
     visited = set()
     failures = []
 
+    expected = set(ENDPOINTS) | set(DETAILS) | set(TOOLBARS) | {'/sysmanage/import'}
+
     def visit(page, content, path):
-        if path not in ENDPOINTS and path != '/sysmanage/import':
+        if path not in expected:
             return
         visited.add(path)
         try:
             if path == '/sysmanage/import':
                 check_templates(page, content)
+            elif path in TOOLBARS:
+                check_toolbar(page, content, path)
+            elif path in DETAILS:
+                check_warehouse(page, content, path)
             else:
                 check_filters(page, content, path)
+                if path in SUMMARIES:
+                    check_warehouse(page, content, path)
             print('SEARCH OK', path, flush=True)
         except Exception as error:
             failures.append((path, type(error).__name__, str(error).splitlines()[0][:180]))
@@ -176,7 +253,7 @@ def main():
             exercise(browser.new_page(viewport={'width': 1366, 'height': 850}), on_first_visit=visit)
         finally:
             browser.close()
-    assert visited == set(ENDPOINTS) | {'/sysmanage/import'}, set(ENDPOINTS) - visited
+    assert visited == expected, expected - visited
     assert not failures, failures
     print('PASS search and reset across', len(visited), 'pages')
 

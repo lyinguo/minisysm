@@ -1,6 +1,6 @@
 <template>
   <section class="warehouse-document-report">
-    <div class="toolbar">
+    <div class="toolbar" role="search">
       <el-input
         v-model="number"
         placeholder="单据编号"
@@ -9,6 +9,7 @@
         style="width: 240px"
       />
       <el-button type="primary" @click="search">查询</el-button>
+      <el-button @click="number = ''; search()">重置</el-button>
       <el-button @click="loadList">刷新</el-button>
       <el-button @click="exportPage">导出当前页</el-button>
     </div>
@@ -391,6 +392,7 @@ onMounted(() => {
 }
 .toolbar {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 16px;
 }

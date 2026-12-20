@@ -64,3 +64,40 @@ it('uses configured text fields and exposes both dates for a date-only report', 
   expect(dates.findAll('input')).toHaveLength(2)
   expect(dates.text()).not.toContain('更多筛选')
 })
+
+it('clears one picker, keeps other conditions and resets the inline form', async () => {
+  const wrapper = render({
+    inline: true, showWarehouse: true, showSupplier: true, showCustomer: true,
+    showPeople: true, showUser: true, showAccount: true
+  })
+  const current = {
+    warehouse: 'A', supplier: 'B', customer: 'C', account: 'D', people: 'E', user: 'F', number: 'CG-01'
+  }
+  await wrapper.setProps({ modelValue: current })
+  expect(wrapper.findAll('.clear-picker')).toHaveLength(6)
+  await wrapper.get('button[aria-label="清除仓库"]').trigger('click')
+  expect(wrapper.find('button[aria-label="清除仓库"]').exists()).toBe(false)
+  expect(wrapper.findComponent({ name: 'ElDialog' }).exists()).toBe(false)
+  expect(wrapper.emitted('search')).toMatchObject([[{ ...current, warehouse: '' }]])
+  await wrapper.get('input[placeholder="请选择供应商"]').trigger('keydown.delete')
+  expect(wrapper.emitted('search')?.[1]).toMatchObject([{ ...current, warehouse: '', supplier: '' }])
+  await wrapper.findAll('button').find(b => b.text() === '重置')!.trigger('click')
+  expect(wrapper.findAll('.clear-picker')).toHaveLength(0)
+  expect(wrapper.emitted('search')?.[2]).toMatchObject([{ number: '', warehouse: null }])
+})
+
+it('allows clearing inside more filters without closing or prematurely submitting', async () => {
+  const wrapper = render({ showWarehouse: true })
+  await wrapper.setProps({ modelValue: { warehouse: 'A', number: 'CG-02' } })
+  const toggle = wrapper.get('button[aria-expanded]')
+  await toggle.trigger('click')
+  await flushPromises()
+  const panel = document.querySelector('.search-popover-body')!
+  panel.querySelector<HTMLButtonElement>('button[aria-label="清除仓库"]')!.click()
+  await flushPromises()
+  expect(toggle.attributes('aria-expanded')).toBe('true')
+  expect(wrapper.emitted('search')).toBeUndefined()
+  panel.querySelector<HTMLButtonElement>('.filter-actions button')!.click()
+  await flushPromises()
+  expect(wrapper.emitted('search')).toMatchObject([[{ number: 'CG-02', warehouse: '' }]])
+})

@@ -8,161 +8,10 @@
           @search="handleSearch" @reset="handleResetSearch"
         />
 
-        <el-popover
-          placement="bottom-start"
-          :width="600"
-          trigger="click"
-          v-model:visible="searchPopoverVisible"
-          :teleported="false"
-          :persistent="false"
-          :popper-options="{ modifiers: [{ name: 'eventListeners', options: { scroll: false } }] }"
-        >
-          <template #reference>
-            <el-button class="search-btn">
-              <el-icon><Filter /></el-icon><span>更多筛选</span>
-            </el-button>
-          </template>
-          <div class="search-popover">
-            <div class="search-form">
-              <!-- 筛选类型下拉框 -->
-              <div class="form-item">
-                <el-select
-                  v-model="searchForm.filterType"
-                  placeholder="请选择筛选类型"
-                  clearable
-                  style="width: 100%"
-                  @change="handleFilterTypeChange"
-                >
-                  <el-option label="按商品" value="product" />
-                  <el-option label="按客户" value="customer" />
-                  <el-option label="按用户" value="user" />
-                  <el-option label="按人员" value="person" />
-                </el-select>
-              </div>
-
-              <!-- 仓库列 -->
-              <div class="form-item">
-                <el-input
-                  v-model="searchForm.warehouse"
-                  placeholder="请选择仓库"
-                  readonly
-                  clearable
-                  style="cursor: pointer; width: 100%"
-                  @focus="handleWarehouseInputFocus"
-                  @clear="handleClearWarehouse"
-                >
-                  <template #suffix>
-                    <el-icon @click.stop="handleWarehouseInputFocus" style="cursor: pointer">
-                      <Search />
-                    </el-icon>
-                  </template>
-                </el-input>
-              </div>
-
-              <!-- 商品名称列 -->
-              <div class="form-item">
-                <el-input
-                  v-model="searchForm.goods"
-                  placeholder="请输入商品名称"
-                  clearable
-                  style="width: 100%"
-                />
-              </div>
-
-              <!-- 客户选择 - 改为搜索组件样式 -->
-              <div class="form-item">
-                <el-input
-                  v-model="searchForm.customer"
-                  placeholder="请选择客户"
-                  readonly
-                  clearable
-                  style="cursor: pointer; width: 100%"
-                  @focus="handleCustomerInputFocus"
-                  @clear="handleClearCustomer"
-                  :disabled="customerDisabled"
-                >
-                  <template #suffix>
-                    <el-icon @click.stop="handleCustomerInputFocus" style="cursor: pointer">
-                      <Search />
-                    </el-icon>
-                  </template>
-                </el-input>
-              </div>
-
-              <!-- 用户选择 - 改为搜索组件样式 -->
-              <div class="form-item">
-                <el-input
-                  v-model="searchForm.user"
-                  placeholder="请选择用户"
-                  readonly
-                  clearable
-                  style="cursor: pointer; width: 100%"
-                  @focus="handleUserInputFocus"
-                  @clear="handleClearUser"
-                  :disabled="userDisabled"
-                >
-                  <template #suffix>
-                    <el-icon @click.stop="handleUserInputFocus" style="cursor: pointer">
-                      <Search />
-                    </el-icon>
-                  </template>
-                </el-input>
-              </div>
-
-              <!-- 关联人员选择 - 改为搜索组件样式 -->
-              <div class="form-item">
-                <el-input
-                  v-model="searchForm.people"
-                  placeholder="请选择关联人员"
-                  readonly
-                  clearable
-                  style="cursor: pointer; width: 100%"
-                  @focus="handlePeopleInputFocus"
-                  @clear="handleClearPeople"
-                  :disabled="peopleDisabled"
-                >
-                  <template #suffix>
-                    <el-icon @click.stop="handlePeopleInputFocus" style="cursor: pointer">
-                      <Search />
-                    </el-icon>
-                  </template>
-                </el-input>
-              </div>
-
-              <!-- 单据日期范围 - 修复为两个独立的日期选择�?-->
-              <div class="form-item">
-                <div class="date-range-container">
-                  <el-date-picker
-                    v-model="searchForm.startTime"
-                    placeholder="单据开始日期"
-                    value-format="YYYY-MM-DD"
-                    type="date"
-                    style="width: 48%; margin-right: 4%"
-                    :append-to-body="false"
-                    :teleported="false"
-                  />
-                  <el-date-picker
-                    v-model="searchForm.endTime"
-                    placeholder="单据结束日期"
-                    value-format="YYYY-MM-DD"
-                    type="date"
-                    style="width: 48%"
-                    :append-to-body="false"
-                    :teleported="false"
-                  />
-                </div>
-              </div>
-
-              <!-- 搜索按钮 -->
-              <div class="form-item">
-                <el-button type="primary" @click="handleSearch" style="width: 100%">
-                  <el-icon><Search /></el-icon>
-                  搜索
-                </el-button>
-              </div>
-            </div>
-          </div>
-        </el-popover>
+        <el-button
+          class="search-btn" :icon="Filter" :aria-expanded="filtersOpen"
+          @click="filtersOpen = !filtersOpen"
+        >{{ filtersOpen ? '收起筛选' : '更多筛选' }}</el-button>
       </div>
 
       <div class="operation-right">
@@ -176,6 +25,62 @@
         </el-button>
       </div>
     </div>
+
+    <el-form v-if="filtersOpen" class="filter-panel searchFrom" label-position="top" @submit.prevent>
+      <div class="filter-grid">
+        <el-form-item label="汇总方式">
+          <el-select
+            v-model="searchForm.filterType"
+            placeholder="请选择筛选类型"
+            style="width: 100%"
+            @change="handleFilterTypeChange"
+          >
+            <el-option label="按商品" value="product" />
+            <el-option label="按客户" value="customer" />
+            <el-option label="按用户" value="user" />
+            <el-option label="按人员" value="person" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="仓库">
+          <PickerFilter
+            v-model="searchForm.warehouse"
+            placeholder="请选择仓库"
+            @open="handleWarehouseInputFocus"
+            @clear="handleClearWarehouse"
+          />
+        </el-form-item>
+        <el-form-item v-if="!customerDisabled" label="客户">
+          <PickerFilter
+            v-model="searchForm.customer"
+            placeholder="请选择客户"
+            @open="handleCustomerInputFocus"
+            @clear="handleClearCustomer"
+          />
+        </el-form-item>
+        <el-form-item v-if="!userDisabled" label="用户">
+          <PickerFilter
+            v-model="searchForm.user"
+            placeholder="请选择用户"
+            @open="handleUserInputFocus"
+            @clear="handleClearUser"
+          />
+        </el-form-item>
+        <el-form-item v-if="!peopleDisabled" label="关联人员">
+          <PickerFilter
+            v-model="searchForm.people"
+            placeholder="请选择关联人员"
+            @open="handlePeopleInputFocus"
+            @clear="handleClearPeople"
+          />
+        </el-form-item>
+        <el-form-item label="单据开始日期">
+          <el-date-picker v-model="searchForm.startTime" placeholder="单据开始日期" value-format="YYYY-MM-DD" />
+        </el-form-item>
+        <el-form-item label="单据结束日期">
+          <el-date-picker v-model="searchForm.endTime" placeholder="单据结束日期" value-format="YYYY-MM-DD" />
+        </el-form-item>
+      </div>
+    </el-form>
 
     <!-- 仓库列 -->
     <el-dialog
@@ -428,11 +333,11 @@
 </template>
 
 <script setup lang="ts">
+import PickerFilter from '@/components/goodSearchConpoent/PickerFilter.vue'
 import QuickLookup from '@/components/goodSearchConpoent/QuickLookup.vue'
 import { reactive, ref, computed, onMounted, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Download, Refresh, Search, Filter } from '@element-plus/icons-vue'
-import { useClosePopoverOnLeave } from '@/composables/useClosePopoverOnLeave'
+import { Download, Refresh, Filter } from '@element-plus/icons-vue'
 import Warehouse from '@/components/goodSearchConpoent/Warehouse.vue'
 import Customer from '@/components/goodSearchConpoent/Customer.vue'
 import PeopleList from '@/components/goodSearchConpoent/PeopleList.vue'
@@ -485,8 +390,7 @@ type SalesSummaryRow = {
 }
 
 //  搜索弹框显示状�
-const searchPopoverVisible = ref(false)
-useClosePopoverOnLeave(searchPopoverVisible)
+const filtersOpen = ref(false)
 
 // 搜索表单数据 - 默认筛选类型为"按商品
 const searchForm = reactive<SearchFormModel>({
@@ -523,6 +427,7 @@ const isClosingPeopleDialog = ref(false)
 
 // 用户弹窗控制
 const showUserDialog = ref(false)
+
 const isClosingUserDialog = ref(false)
 
 // 分页相关
@@ -807,14 +712,13 @@ const loadTableData = async () => {
 }
 
 const handleSearch = () => {
-  searchPopoverVisible.value = false
   currentPage.value = 1
   loadTableData()
 }
 
 // 重置搜索
 const handleResetSearch = () => {
-  searchPopoverVisible.value = false
+  filtersOpen.value = false
   Object.assign(searchForm, {
     filterType: 'product',
     warehouse: '',
@@ -999,30 +903,10 @@ const formatDate = (date: Date): string => {
 }
 
 /* 搜索弹框样式 */
-.search-popover {
-  padding: 0;
-}
-
-.search-form {
-  padding: 16px;
-}
-
-.form-item {
-  margin-bottom: 16px;
-}
-
-.date-range-container {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.form-label {
-  display: block;
-  margin-bottom: 6px;
-  font-size: 14px;
-  color: #606266;
-  font-weight: 500;
+.filter-panel {
+  padding: 14px 16px;
+  background: #fff;
+  border-top: 1px solid var(--psi-border);
 }
 
 /* 分割线样�?*/
@@ -1184,20 +1068,6 @@ const formatDate = (date: Date): string => {
   .operation-left {
     border-bottom: 1px solid #e4e7ed;
     padding-bottom: 12px;
-  }
-
-  .search-popover {
-    width: 280px !important;
-  }
-
-  .date-range-container {
-    flex-direction: column;
-    gap: 10px;
-  }
-
-  .date-range-container .el-date-picker {
-    width: 100% !important;
-    margin-right: 0 !important;
   }
 
   .pagination-container {

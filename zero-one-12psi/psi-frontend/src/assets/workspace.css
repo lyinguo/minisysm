@@ -58,5 +58,159 @@ button:focus-visible,a:focus-visible{outline:2px solid #3565dc;outline-offset:3p
 }
 .routerPage .layout:has(> .quick-lookup) { justify-content: flex-start; }
 .routerPage .layout:has(> .quick-lookup) > :last-child { margin-left: auto; }
-.routerPage .quick-lookup .el-button--primary:not(.is-link) { color: #fff; }
-.routerPage .quick-lookup .el-button--primary.is-link { color: var(--el-color-primary); }
+
+/* 查询区只影响筛选条件，单据录入和表格内的编辑器保持原尺寸。 */
+:is(.routerPage, .el-popover) :is(
+  .quick-lookup, .search-trigger-group, .filter-grid, .document-search,
+  .user-filters, .toolbar:has(> .el-input), .archive-filters, .catalog-search, .return-search,
+  .filters, .filter-panel, .search-form, .search-popup-card, .product-search-row,
+  [class$="-search-container"] .toolbar, [role="search"]
+) {
+  --el-input-height: 36px;
+  --el-component-size: 36px;
+  --el-text-color-placeholder: #798ba6;
+  --el-border-color: #d6e0ef;
+  --el-border-color-hover: #8aa7d8;
+  --el-font-size-base: 14px;
+}
+:is(.routerPage, .el-popover) :is(
+  .quick-lookup, .search-trigger-group, .filter-grid, .document-search, .user-filters,
+  .toolbar:has(> .el-input), .archive-filters, .catalog-search, .return-search, .filters,
+  .filter-panel, .search-form, .product-search-row, [role="search"]
+) :is(.el-input__wrapper, .el-select__wrapper) {
+  min-height: 36px;
+  border-radius: 7px;
+  transition: box-shadow .15s ease;
+}
+:is(.routerPage, .el-popover) :is(
+  .quick-lookup, .search-trigger-group, .filter-grid, .document-search, .user-filters,
+  .toolbar:has(> .el-input), .archive-filters, .catalog-search, .return-search, .filters,
+  .filter-panel, .search-form, .product-search-row, [role="search"]
+) :is(.el-input__wrapper, .el-select__wrapper):focus-within {
+  box-shadow: inset 0 0 0 1px var(--el-color-primary), 0 0 0 3px #3565dc16;
+}
+.quick-lookup, .search-trigger-group, .filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+.quick-lookup > .el-input, .search-trigger-group > .el-input {
+  width: clamp(148px, 14vw, 224px);
+  max-width: 100%;
+}
+.routerPage :is(.quick-lookup, .search-trigger-group, .filter-actions,
+  .operation-bar:has(.report-search, .quick-lookup) .operation-right, .layout:has(.report-search) .operation-buttons) .el-button,
+.search-popover-body .filter-actions .el-button {
+  height: 36px;
+  margin: 0;
+  border-radius: 7px;
+  padding-inline: 14px;
+}
+.routerPage :is(.toolbar:has(> .el-input), .document-search, .user-filters, .archive-filters, .catalog-search, .filters) .el-button:not(.is-link),
+.routerPage .operation-left[role="search"] > .el-button,
+.routerPage .operation-left .search-btn,
+.routerPage .dropdown-button.visible-filter-trigger {
+  min-height: 36px;
+}
+.routerPage .toolbar[role="search"] {
+  gap: 10px;
+  align-items: center;
+}
+.routerPage :is(.toolbar, .operation-left)[role="search"] > .el-button {
+  margin-left: 0;
+}
+.routerPage :is(.toolbar, .operation-left) .el-button[aria-expanded="true"],
+.routerPage :is(.search-btn, .visible-filter-trigger, .filter-trigger .el-button)[aria-expanded="true"] {
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+  border-color: var(--el-color-primary-light-5);
+}
+
+/* 报表内联筛选共用一行操作区，右侧留给导出和刷新。 */
+.routerPage .route-page-content :is(.operation-bar, .layout):has(.inline-search-form) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  height: auto;
+  flex: none;
+  padding: 16px 18px;
+  background: white;
+  border: 1px solid var(--psi-border);
+  border-radius: 10px;
+  box-shadow: 0 2px 6px #26344a06;
+}
+.routerPage .route-page-content :is(.operation-bar, .layout):has(.inline-search-form)
+:is(.operation-left, .report-search, .inline-search-form, .inline-search-form > .searchFrom) {
+  display: contents;
+}
+.routerPage .route-page-content :is(.operation-bar, .layout):has(.inline-search-form) :is(.operation-right, .operation-buttons) {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.routerPage .operation-bar:has(.report-search, .quick-lookup) .operation-right .action-btn {
+  color: #455b7d;
+  background: white;
+  border-color: #d6e0ef;
+  gap: 5px;
+}
+.routerPage .operation-bar:has(.report-search, .quick-lookup) .operation-right .action-btn:hover {
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+  border-color: var(--el-color-primary-light-5);
+}
+
+.searchFrom .filter-grid {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(176px, 21%)), 1fr));
+  align-items: end;
+  gap: 12px 16px;
+}
+.searchFrom .filter-grid .el-form-item {
+  min-width: 0;
+  margin: 0 !important;
+}
+.searchFrom .filter-grid .el-form-item__label {
+  display: block;
+  height: auto;
+  padding: 0;
+  margin: 0 0 5px;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  color: #415573;
+}
+.searchFrom .filter-grid :is(.el-input, .el-select) {
+  width: 100% !important;
+  min-width: 0;
+}
+.searchFrom .filter-grid .el-input__wrapper {
+  height: 36px !important;
+  padding: 0 11px !important;
+}
+.el-popover.searchPopover:has(.search-popover-body) {
+  width: min(560px, calc(100vw - 32px)) !important;
+  padding: 16px;
+  border-radius: 12px;
+}
+.search-popover-body .filter-actions {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--psi-border);
+}
+.search-popover-body .filter-actions .closeBtn { margin-left: auto; }
+@media (max-width: 760px) {
+  .routerPage .route-page-content :is(.operation-bar, .layout):has(.inline-search-form) {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px;
+  }
+  .routerPage .route-page-content :is(.operation-bar, .layout):has(.inline-search-form) :is(.operation-right, .operation-buttons) {
+    justify-content: flex-start;
+  }
+}

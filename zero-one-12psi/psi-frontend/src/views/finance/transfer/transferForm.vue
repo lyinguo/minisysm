@@ -36,7 +36,7 @@
           <div class="filter-row">
             <div class="filter-item">
               <label>单据编号</label>
-              <el-input v-model="searchForm.number" placeholder="请输入单据编号"></el-input>
+              <el-input clearable v-model="searchForm.number" placeholder="请输入单据编号"></el-input>
             </div>
             <div class="filter-item">
               <label>单据日期</label>
@@ -51,47 +51,47 @@
             </div>
             <div class="filter-item">
               <label>关联人员</label>
-              <el-input 
-                v-model="searchForm.peopleName" 
-                placeholder="请选择关联人员" 
-                readonly 
-                @click="showPeopleDialog = true">
-              </el-input>
+              <PickerFilter
+                v-model="searchForm.peopleName"
+                placeholder="请选择关联人员"
+                @open="showPeopleDialog = true"
+                @clear="searchForm.peopleId = ''"
+              />
             </div>
           </div>
           
           <div class="filter-row">
             <div class="filter-item">
               <label>审核状态</label>
-              <el-select v-model="searchForm.examine" placeholder="请选择审核状态">
+              <el-select clearable v-model="searchForm.examine" placeholder="请选择审核状态">
                 <el-option label="已审核" value="1"></el-option>
                 <el-option label="未审核" value="0"></el-option>
               </el-select>
             </div>
             <div class="filter-item">
               <label>结算账户</label>
-              <el-input 
-                v-model="searchForm.accountName" 
-                placeholder="请选择结算账户" 
-                readonly 
-                @click="showAccountDialog = true">
-              </el-input>
+              <PickerFilter
+                v-model="searchForm.accountName"
+                placeholder="请选择结算账户"
+                @open="showAccountDialog = true"
+                @clear="searchForm.accountId = ''"
+              />
             </div>
             <div class="filter-item">
               <label>制单人</label>
-              <el-input 
-                v-model="searchForm.userName" 
-                placeholder="请选择制单人" 
-                readonly 
-                @click="showUserDialog = true">
-              </el-input>
+              <PickerFilter
+                v-model="searchForm.userName"
+                placeholder="请选择制单人"
+                @open="showUserDialog = true"
+                @clear="searchForm.userId = ''"
+              />
             </div>
           </div>
           
           <div class="filter-row">
             <div class="filter-item">
               <label>备注信息</label>
-              <el-input v-model="searchForm.data" placeholder="请输入备注信息"></el-input>
+              <el-input clearable v-model="searchForm.data" placeholder="请输入备注信息"></el-input>
             </div>
             <div class="filter-item"></div>
             <div class="filter-item"></div>
@@ -273,6 +273,7 @@
   </template>
   
   <script setup lang="ts">
+import PickerFilter from '@/components/goodSearchConpoent/PickerFilter.vue'
   import QuickLookup from '@/components/goodSearchConpoent/QuickLookup.vue'
   import { ref, reactive, computed, onMounted } from 'vue'
   import { ElMessage, ElMessageBox } from 'element-plus'

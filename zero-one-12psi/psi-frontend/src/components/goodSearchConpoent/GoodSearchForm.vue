@@ -1,632 +1,245 @@
 <template>
-  <!-- 根元素：用于继承外部传入的属性（如 class） -->
-  <div v-bind="$attrs">
-    <!-- 内联模式：直接显示表单 -->
-    <div v-if="config.inline" class="inline-search-form">
-    <el-form class="searchFrom" ref="searchFormRef" inline @submit.prevent @keydown.enter="onEnter">
-      <!-- 商品名称 -->
-      <el-form-item v-if="config.showGoods !== false">
-        <el-input placeholder="请输入商品名称" v-model="formData.goods" clearable></el-input>
-      </el-form-item>
-
-      <!-- 单据编号 -->
-      <el-form-item v-if="config.showNumber !== false">
-        <el-input placeholder="请输入单据编号" v-model="formData.number" clearable></el-input>
-      </el-form-item>
-
-      <!-- 供应商（点击弹出供应商高级搜索） -->
-      <el-form-item v-if="config.showSupplier !== false">
+  <div v-bind="$attrs" class="report-search">
+    <SearchPanel
+      v-model:visible="popoverVisible"
+      :inline="config.inline"
+      :dates-only="datesOnly"
+      @before-hide="handlePopoverBeforeHide"
+    >
+      <template #quick>
         <el-input
-          v-model="formData.supplier"
-          placeholder="请选择供应商"
-          readonly
-          clearable
-          style="cursor: pointer"
-          @mousedown.prevent
-          @click.stop="handleSupplierInputFocus"
-        >
-          <template #suffix>
-            <el-icon @click.stop="handleSupplierInputFocus" style="cursor: pointer">
-              <Search />
-            </el-icon>
-          </template>
-        </el-input>
-      </el-form-item>
-
-      <!-- 客户（点击弹出客户高级搜索） -->
-      <el-form-item v-if="config.showCustomer === true">
-        <el-input
-          v-model="formData.customer"
-          placeholder="请选择客户"
-          readonly
-          clearable
-          style="cursor: pointer"
-          @mousedown.prevent
-          @click.stop="handleCustomerInputFocus"
-        >
-          <template #suffix>
-            <el-icon @click.stop="handleCustomerInputFocus" style="cursor: pointer">
-              <Search />
-            </el-icon>
-          </template>
-        </el-input>
-      </el-form-item>
-
-      <!-- 仓库（点击弹出仓库高级搜索） -->
-      <el-form-item v-if="config.showWarehouse === true">
-        <el-input
-          v-model="formData.warehouse"
-          placeholder="请选择仓库"
-          readonly
-          clearable
-          style="cursor: pointer"
-          @mousedown.prevent
-          @click.stop="handleWarehouseInputFocus"
-        >
-          <template #suffix>
-            <el-icon @click.stop="handleWarehouseInputFocus" style="cursor: pointer">
-              <Search />
-            </el-icon>
-          </template>
-        </el-input>
-      </el-form-item>
-
-      <!-- 资金账户（点击弹出账户高级搜索） -->
-      <el-form-item v-if="config.showAccount === true">
-        <el-input
-          v-model="formData.account"
-          placeholder="请选择资金账户"
-          readonly
-          clearable
-          style="cursor: pointer"
-          @mousedown.prevent
-          @click.stop="handleAccountInputFocus"
-        >
-          <template #suffix>
-            <el-icon @click.stop="handleAccountInputFocus" style="cursor: pointer">
-              <Search />
-            </el-icon>
-          </template>
-        </el-input>
-      </el-form-item>
-
-      <!-- 关联人员（点击弹出人员高级搜索） -->
-      <el-form-item v-if="config.showPeople !== false">
-        <el-input
-          v-model="formData.people"
-          placeholder="请选择关联人员"
-          readonly
-          clearable
-          style="cursor: pointer"
-          @mousedown.prevent
-          @click.stop="handlePeopleInputFocus"
-        >
-          <template #suffix>
-            <el-icon @click.stop="handlePeopleInputFocus" style="cursor: pointer">
-              <Search />
-            </el-icon>
-          </template>
-        </el-input>
-      </el-form-item>
-
-      <!-- 单据开始日期 -->
-      <el-form-item v-if="config.showBillDate !== false">
-        <el-date-picker
-          v-model="formData.startTime"
-          placeholder="单据开始日期"
-          value-format="YYYY-MM-DD"
-          type="date"
-          :teleported="false"
-          @visible-change="handleDatePickerVisibleChange"
-        ></el-date-picker>
-      </el-form-item>
-
-      <!-- 单据结束日期 -->
-      <el-form-item v-if="config.showBillDate !== false">
-        <el-date-picker
-          v-model="formData.endTime"
-          placeholder="单据结束日期"
-          value-format="YYYY-MM-DD"
-          type="date"
-          :teleported="false"
-          @visible-change="handleDatePickerVisibleChange"
-        ></el-date-picker>
-      </el-form-item>
-
-      <!-- 到货开始日期 -->
-      <el-form-item v-if="config.showArrivalDate !== false">
-        <el-date-picker
-          v-model="formData.startArrival"
-          placeholder="到货开始日期"
-          value-format="YYYY-MM-DD"
-          type="date"
-          :teleported="false"
-          @visible-change="handleDatePickerVisibleChange"
-        ></el-date-picker>
-      </el-form-item>
-
-      <!-- 到货结束日期 -->
-      <el-form-item v-if="config.showArrivalDate !== false">
-        <el-date-picker
-          v-model="formData.endArrival"
-          placeholder="到货结束日期"
-          value-format="YYYY-MM-DD"
-          type="date"
-          :teleported="false"
-          @visible-change="handleDatePickerVisibleChange"
-        ></el-date-picker>
-      </el-form-item>
-
-      <!-- 制单人（点击弹出用户高级搜索） -->
-      <el-form-item v-if="config.showUser !== false">
-        <el-input
-          v-model="formData.user"
-          :placeholder="config.userPlaceholder || '请选择制单人'"
-          readonly
-          clearable
-          style="cursor: pointer"
-          @mousedown.prevent
-          @click.stop="handleUserInputFocus"
-        >
-          <template #suffix>
-            <el-icon @click.stop="handleUserInputFocus" style="cursor: pointer">
-              <Search />
-            </el-icon>
-          </template>
-        </el-input>
-      </el-form-item>
-
-      <!-- 审核状态 -->
-      <el-form-item v-if="config.showExamine !== false">
-        <el-select
-          v-model="formData.examine"
-          placeholder="请选择审核状态"
-          clearable
-          class="full-width-select"
-          :teleported="false"
-          @click.stop
-        >
-          <el-option label="未审核" :value="1" @click.stop></el-option>
-          <el-option label="已审核" :value="2" @click.stop></el-option>
-        </el-select>
-      </el-form-item>
-
-      <!-- 入库状态 -->
-      <el-form-item v-if="config.showState !== false">
-        <el-select
-          v-model="formData.state"
-          placeholder="请选择入库状态"
-          clearable
-          class="full-width-select"
-          :teleported="false"
-          @click.stop
-        >
-          <el-option label="未入库" :value="1" @click.stop></el-option>
-          <el-option label="部分入库" :value="2" @click.stop></el-option>
-          <el-option label="已入库" :value="3" @click.stop></el-option>
-          <el-option label="关闭" :value="4" @click.stop></el-option>
-        </el-select>
-      </el-form-item>
-
-      <!-- 备注信息 -->
-      <el-form-item v-if="config.showRemark !== false">
-        <el-input placeholder="请输入备注信息" v-model="formData.data" clearable></el-input>
-      </el-form-item>
-
-      <!-- 自定义字段 -->
-      <template v-if="config.customFields && config.customFields.length > 0">
-        <el-form-item v-for="field in config.customFields" :key="field.key">
-          <!-- 输入框类型 -->
-          <el-input
-            v-if="field.type === 'input'"
-            v-model="formData[field.key]"
-            :placeholder="field.label"
-            clearable
-          ></el-input>
-
-          <!-- 下拉选择类型 -->
-          <el-select
-            v-else-if="field.type === 'select'"
-            v-model="formData[field.key]"
-            :placeholder="field.label"
-            :multiple="field.multiple || false"
-            :collapse-tags="field.collapseTags !== false"
-            clearable
-            class="full-width-select"
-            :teleported="false"
-            @click.stop
-          >
-            <el-option
-              v-for="option in field.options"
-              :key="option.value"
-              :label="option.label"
-              :value="option.value"
-              @click.stop
-            ></el-option>
-          </el-select>
-
-          <!-- 日期选择类型 -->
-          <el-date-picker
-            v-else-if="field.type === 'date'"
-            v-model="formData[field.key]"
-            :placeholder="field.label"
-            value-format="YYYY-MM-DD"
-            type="date"
-            :teleported="false"
-            @visible-change="handleDatePickerVisibleChange"
-          ></el-date-picker>
-
-          <!-- NodList类型 -->
-          <nodList
-            v-else-if="field.type === 'nodList' && field.nodListConfig"
-            v-model="formData[field.key]"
-            :placeholder="field.label"
-            :action="field.nodListConfig.action"
-            :scene="field.nodListConfig.scene"
-          ></nodList>
-
-          <!-- 树形选择器类型 -->
-          <el-tree-select
-            v-else-if="field.type === 'treeSelect'"
-            v-model="formData[field.key]"
-            :data="field.treeData || []"
-            :placeholder="field.label"
-            :check-strictly="field.checkStrictly !== false"
-            :render-after-expand="field.renderAfterExpand !== false"
-            :multiple="field.multiple || false"
-            :clearable="field.clearable !== false"
-            class="full-width-select"
-            :teleported="false"
-            @click.stop
-            @visible-change="handleSelectVisibleChange"
-            @change="handleSelectChange"
-          />
-        </el-form-item>
+          v-for="field in quickFields" :key="field.key" class="quick-field"
+          v-model="formData[field.key]" :aria-label="field.label" :placeholder="field.label"
+          clearable @keydown.enter="onEnter"
+        />
+        <template v-if="datesOnly">
+          <el-date-picker v-model="formData.startTime" type="date" value-format="YYYY-MM-DD" placeholder="开始日期" />
+          <el-date-picker v-model="formData.endTime" type="date" value-format="YYYY-MM-DD" placeholder="结束日期" />
+        </template>
+        <el-button type="primary" :icon="Search" @click="handleSearch">搜索</el-button>
+        <el-button :icon="RefreshLeft" @click="resetAndSearch">重置</el-button>
       </template>
 
-      <el-divider></el-divider>
+      <el-form class="searchFrom" label-position="top" @submit.prevent @keydown.enter="onEnter">
+        <div class="filter-grid">
+          <el-form-item label="商品名称" v-if="config.showGoods !== false">
+            <el-input placeholder="请输入商品名称" v-model="formData.goods" clearable></el-input>
+          </el-form-item>
 
-      <!-- 搜索按钮 -->
-      <el-button type="primary" class="searchBtn" @click="handleSearch">
-        <el-icon><Search /></el-icon>
-        搜索
-      </el-button>
-    </el-form>
-  </div>
+          <el-form-item label="单据编号" v-if="config.showNumber !== false">
+            <el-input placeholder="请输入单据编号" v-model="formData.number" clearable></el-input>
+          </el-form-item>
 
-  <div v-else class="search-trigger-group" role="search" aria-label="列表查询">
-    <el-input
-      v-for="field in quickFields" :key="field.key" class="quick-field"
-      v-model="formData[field.key]" :aria-label="field.label" :placeholder="field.label"
-      clearable @keydown.enter="onEnter"
-    />
-    <template v-if="datesOnly">
-      <el-date-picker v-model="formData.startTime" type="date" value-format="YYYY-MM-DD" placeholder="开始日期" />
-      <el-date-picker v-model="formData.endTime" type="date" value-format="YYYY-MM-DD" placeholder="结束日期" />
-    </template>
-    <el-button type="primary" :icon="Search" @click="handleSearch">搜索</el-button>
-  <el-popover
-    v-if="!datesOnly"
-    v-model:visible="popoverVisible"
-    popper-class="searchPopover"
-    teleported
-    :persistent="false"
-    placement="bottom-start"
-    trigger="click"
-    :hide-after="0"
-    @before-hide="handlePopoverBeforeHide"
-  >
-    <div class="search-popover-body" @mousedown.stop @click.stop>
-    <el-form class="searchFrom" ref="searchFormRef" inline @submit.prevent @keydown.enter="onEnter">
-      <!-- 商品名称 -->
-      <el-form-item v-if="config.showGoods !== false">
-        <el-input placeholder="请输入商品名称" v-model="formData.goods" clearable></el-input>
-      </el-form-item>
+          <el-form-item label="供应商" v-if="config.showSupplier !== false">
+            <PickerFilter
+              v-model="formData.supplier"
+              placeholder="请选择供应商"
+              @open="handleSupplierInputFocus"
+              @clear="onPickerClear"
+            />
+          </el-form-item>
 
-      <!-- 单据编号 -->
-      <el-form-item v-if="config.showNumber !== false">
-        <el-input placeholder="请输入单据编号" v-model="formData.number" clearable></el-input>
-      </el-form-item>
+          <el-form-item label="客户" v-if="config.showCustomer === true">
+            <PickerFilter
+              v-model="formData.customer"
+              placeholder="请选择客户"
+              @open="handleCustomerInputFocus"
+              @clear="onPickerClear"
+            />
+          </el-form-item>
 
-      <!-- 供应商（点击弹出供应商高级搜索） -->
-      <el-form-item v-if="config.showSupplier !== false">
-        <el-input
-          v-model="formData.supplier"
-          placeholder="请选择供应商"
-          readonly
-          clearable
-          style="cursor: pointer"
-          @mousedown.prevent
-          @click.stop="handleSupplierInputFocus"
-        >
-          <template #suffix>
-            <el-icon @click.stop="handleSupplierInputFocus" style="cursor: pointer">
-              <Search />
-            </el-icon>
-          </template>
-        </el-input>
-      </el-form-item>
+          <el-form-item label="仓库" v-if="config.showWarehouse === true">
+            <PickerFilter
+              v-model="formData.warehouse"
+              placeholder="请选择仓库"
+              @open="handleWarehouseInputFocus"
+              @clear="onPickerClear"
+            />
+          </el-form-item>
 
-      <!-- 客户（点击弹出客户高级搜索） -->
-      <el-form-item v-if="config.showCustomer === true">
-        <el-input
-          v-model="formData.customer"
-          placeholder="请选择客户"
-          readonly
-          clearable
-          style="cursor: pointer"
-          @mousedown.prevent
-          @click.stop="handleCustomerInputFocus"
-        >
-          <template #suffix>
-            <el-icon @click.stop="handleCustomerInputFocus" style="cursor: pointer">
-              <Search />
-            </el-icon>
-          </template>
-        </el-input>
-      </el-form-item>
+          <el-form-item label="资金账户" v-if="config.showAccount === true">
+            <PickerFilter
+              v-model="formData.account"
+              placeholder="请选择资金账户"
+              @open="handleAccountInputFocus"
+              @clear="onPickerClear"
+            />
+          </el-form-item>
 
-      <!-- 仓库（点击弹出仓库高级搜索） -->
-      <el-form-item v-if="config.showWarehouse === true">
-        <el-input
-          v-model="formData.warehouse"
-          placeholder="请选择仓库"
-          readonly
-          clearable
-          style="cursor: pointer"
-          @mousedown.prevent
-          @click.stop="handleWarehouseInputFocus"
-        >
-          <template #suffix>
-            <el-icon @click.stop="handleWarehouseInputFocus" style="cursor: pointer">
-              <Search />
-            </el-icon>
-          </template>
-        </el-input>
-      </el-form-item>
+          <el-form-item label="关联人员" v-if="config.showPeople !== false">
+            <PickerFilter
+              v-model="formData.people"
+              placeholder="请选择关联人员"
+              @open="handlePeopleInputFocus"
+              @clear="onPickerClear"
+            />
+          </el-form-item>
 
-      <!-- 资金账户（点击弹出账户高级搜索） -->
-      <el-form-item v-if="config.showAccount === true">
-        <el-input
-          v-model="formData.account"
-          placeholder="请选择资金账户"
-          readonly
-          clearable
-          style="cursor: pointer"
-          @mousedown.prevent
-          @click.stop="handleAccountInputFocus"
-        >
-          <template #suffix>
-            <el-icon @click.stop="handleAccountInputFocus" style="cursor: pointer">
-              <Search />
-            </el-icon>
-          </template>
-        </el-input>
-      </el-form-item>
+          <el-form-item label="单据开始日期" v-if="config.showBillDate !== false">
+            <el-date-picker
+              v-model="formData.startTime"
+              placeholder="单据开始日期"
+              value-format="YYYY-MM-DD"
+              type="date"
+              :teleported="!config.inline"
+              @visible-change="handleDatePickerVisibleChange"
+            ></el-date-picker>
+          </el-form-item>
 
-      <!-- 关联人员（点击弹出人员高级搜索） -->
-      <el-form-item v-if="config.showPeople !== false">
-        <el-input
-          v-model="formData.people"
-          placeholder="请选择关联人员"
-          readonly
-          clearable
-          style="cursor: pointer"
-          @mousedown.prevent
-          @click.stop="handlePeopleInputFocus"
-        >
-          <template #suffix>
-            <el-icon @click.stop="handlePeopleInputFocus" style="cursor: pointer">
-              <Search />
-            </el-icon>
-          </template>
-        </el-input>
-      </el-form-item>
+          <el-form-item label="单据结束日期" v-if="config.showBillDate !== false">
+            <el-date-picker
+              v-model="formData.endTime"
+              placeholder="单据结束日期"
+              value-format="YYYY-MM-DD"
+              type="date"
+              :teleported="!config.inline"
+              @visible-change="handleDatePickerVisibleChange"
+            ></el-date-picker>
+          </el-form-item>
 
-      <!-- 单据开始日期 -->
-      <el-form-item v-if="config.showBillDate !== false">
-        <el-date-picker
-          v-model="formData.startTime"
-          placeholder="单据开始日期"
-          value-format="YYYY-MM-DD"
-          type="date"
-          teleported
-          @visible-change="handleDatePickerVisibleChange"
-        ></el-date-picker>
-      </el-form-item>
+          <el-form-item label="到货开始日期" v-if="config.showArrivalDate !== false">
+            <el-date-picker
+              v-model="formData.startArrival"
+              placeholder="到货开始日期"
+              value-format="YYYY-MM-DD"
+              type="date"
+              :teleported="!config.inline"
+              @visible-change="handleDatePickerVisibleChange"
+            ></el-date-picker>
+          </el-form-item>
 
-      <!-- 单据结束日期 -->
-      <el-form-item v-if="config.showBillDate !== false">
-        <el-date-picker
-          v-model="formData.endTime"
-          placeholder="单据结束日期"
-          value-format="YYYY-MM-DD"
-          type="date"
-          teleported
-          @visible-change="handleDatePickerVisibleChange"
-        ></el-date-picker>
-      </el-form-item>
+          <el-form-item label="到货结束日期" v-if="config.showArrivalDate !== false">
+            <el-date-picker
+              v-model="formData.endArrival"
+              placeholder="到货结束日期"
+              value-format="YYYY-MM-DD"
+              type="date"
+              :teleported="!config.inline"
+              @visible-change="handleDatePickerVisibleChange"
+            ></el-date-picker>
+          </el-form-item>
 
-      <!-- 到货开始日期 -->
-      <el-form-item v-if="config.showArrivalDate !== false">
-        <el-date-picker
-          v-model="formData.startArrival"
-          placeholder="到货开始日期"
-          value-format="YYYY-MM-DD"
-          type="date"
-          teleported
-          @visible-change="handleDatePickerVisibleChange"
-        ></el-date-picker>
-      </el-form-item>
+          <el-form-item :label="(config.userPlaceholder || '制单人').replace(/^请选择/, '')" v-if="config.showUser !== false">
+            <PickerFilter
+              v-model="formData.user"
+              :placeholder="config.userPlaceholder || '请选择制单人'"
+              @open="handleUserInputFocus"
+              @clear="onPickerClear"
+            />
+          </el-form-item>
 
-      <!-- 到货结束日期 -->
-      <el-form-item v-if="config.showArrivalDate !== false">
-        <el-date-picker
-          v-model="formData.endArrival"
-          placeholder="到货结束日期"
-          value-format="YYYY-MM-DD"
-          type="date"
-          teleported
-          @visible-change="handleDatePickerVisibleChange"
-        ></el-date-picker>
-      </el-form-item>
-
-      <!-- 制单人（点击弹出用户高级搜索） -->
-      <el-form-item v-if="config.showUser !== false">
-        <el-input
-          v-model="formData.user"
-          :placeholder="config.userPlaceholder || '请选择制单人'"
-          readonly
-          clearable
-          style="cursor: pointer"
-          @mousedown.prevent
-          @click.stop="handleUserInputFocus"
-        >
-          <template #suffix>
-            <el-icon @click.stop="handleUserInputFocus" style="cursor: pointer">
-              <Search />
-            </el-icon>
-          </template>
-        </el-input>
-      </el-form-item>
-
-      <!-- 审核状态 -->
-      <el-form-item v-if="config.showExamine !== false">
-        <el-select
-          v-model="formData.examine"
-          placeholder="请选择审核状态"
-          clearable
-          class="full-width-select"
-          teleported
-          @visible-change="handleSelectVisibleChange"
-          @change="handleSelectChange"
-          @click.stop
-        >
-          <el-option label="未审核" :value="1" @click.stop></el-option>
-          <el-option label="已审核" :value="2" @click.stop></el-option>
-        </el-select>
-      </el-form-item>
-
-      <!-- 入库状态 -->
-      <el-form-item v-if="config.showState !== false">
-        <el-select
-          v-model="formData.state"
-          placeholder="请选择入库状态"
-          clearable
-          class="full-width-select"
-          teleported
-          @visible-change="handleSelectVisibleChange"
-          @change="handleSelectChange"
-          @click.stop
-        >
-          <el-option label="未入库" :value="1" @click.stop></el-option>
-          <el-option label="部分入库" :value="2" @click.stop></el-option>
-          <el-option label="已入库" :value="3" @click.stop></el-option>
-          <el-option label="关闭" :value="4" @click.stop></el-option>
-        </el-select>
-      </el-form-item>
-
-      <!-- 备注信息 -->
-      <el-form-item v-if="config.showRemark !== false">
-        <el-input placeholder="请输入备注信息" v-model="formData.data" clearable></el-input>
-      </el-form-item>
-
-      <!-- 自定义字段 -->
-      <template v-if="config.customFields && config.customFields.length > 0">
-        <el-form-item v-for="field in config.customFields" :key="field.key">
-          <!-- 输入框类型 -->
-          <el-input
-            v-if="field.type === 'input'"
-            v-model="formData[field.key]"
-            :placeholder="field.label"
-            clearable
-          ></el-input>
-
-          <!-- 下拉选择类型 -->
-          <el-select
-            v-else-if="field.type === 'select'"
-            v-model="formData[field.key]"
-            :placeholder="field.label"
-            :multiple="field.multiple || false"
-            :collapse-tags="field.collapseTags !== false"
-            clearable
-            class="full-width-select"
-            teleported
-            @visible-change="handleSelectVisibleChange"
-            @change="handleSelectChange"
-            @click.stop
-          >
-            <el-option
-              v-for="option in field.options"
-              :key="option.value"
-              :label="option.label"
-              :value="option.value"
+          <el-form-item label="审核状态" v-if="config.showExamine !== false">
+            <el-select
+              v-model="formData.examine"
+              placeholder="请选择审核状态"
+              clearable
+              class="full-width-select"
+              :teleported="!config.inline"
+              @visible-change="handleSelectVisibleChange"
+              @change="handleSelectChange"
               @click.stop
-            ></el-option>
-          </el-select>
+            >
+              <el-option label="未审核" :value="1" @click.stop></el-option>
+              <el-option label="已审核" :value="2" @click.stop></el-option>
+            </el-select>
+          </el-form-item>
 
-          <!-- 日期选择类型 -->
-          <el-date-picker
-            v-else-if="field.type === 'date'"
-            v-model="formData[field.key]"
-            :placeholder="field.label"
-            value-format="YYYY-MM-DD"
-            type="date"
-            teleported
-            @visible-change="handleDatePickerVisibleChange"
-          ></el-date-picker>
+          <el-form-item label="入库状态" v-if="config.showState !== false">
+            <el-select
+              v-model="formData.state"
+              placeholder="请选择入库状态"
+              clearable
+              class="full-width-select"
+              :teleported="!config.inline"
+              @visible-change="handleSelectVisibleChange"
+              @change="handleSelectChange"
+              @click.stop
+            >
+              <el-option label="未入库" :value="1" @click.stop></el-option>
+              <el-option label="部分入库" :value="2" @click.stop></el-option>
+              <el-option label="已入库" :value="3" @click.stop></el-option>
+              <el-option label="关闭" :value="4" @click.stop></el-option>
+            </el-select>
+          </el-form-item>
 
-          <!-- NodList类型 -->
-          <nodList
-            v-else-if="field.type === 'nodList' && field.nodListConfig"
-            v-model="formData[field.key]"
-            :placeholder="field.label"
-            :action="field.nodListConfig.action"
-            :scene="field.nodListConfig.scene"
-          ></nodList>
+          <el-form-item label="备注信息" v-if="config.showRemark !== false">
+            <el-input placeholder="请输入备注信息" v-model="formData.data" clearable></el-input>
+          </el-form-item>
 
-          <!-- 树形选择器类型 -->
-          <el-tree-select
-            v-else-if="field.type === 'treeSelect'"
-            v-model="formData[field.key]"
-            :data="field.treeData || []"
-            :placeholder="field.label"
-            :check-strictly="field.checkStrictly !== false"
-            :render-after-expand="field.renderAfterExpand !== false"
-            :multiple="field.multiple || false"
-            :clearable="field.clearable !== false"
-            class="full-width-select"
-            teleported
-            @click.stop
-            @visible-change="handleSelectVisibleChange"
-            @change="handleSelectChange"
-          />
-        </el-form-item>
-      </template>
+          <template v-if="config.customFields && config.customFields.length > 0">
+            <el-form-item :label="field.label.replace(/^请(输入|选择)/, '')" v-for="field in config.customFields" :key="field.key">
+              <el-input
+                v-if="field.type === 'input'"
+                v-model="formData[field.key]"
+                :placeholder="field.label"
+                clearable
+              ></el-input>
 
-      <el-divider></el-divider>
+              <el-select
+                v-else-if="field.type === 'select'"
+                v-model="formData[field.key]"
+                :placeholder="field.label"
+                :multiple="field.multiple || false"
+                :collapse-tags="field.collapseTags !== false"
+                clearable
+                class="full-width-select"
+                :teleported="!config.inline"
+                @visible-change="handleSelectVisibleChange"
+                @change="handleSelectChange"
+                @click.stop
+              >
+                <el-option
+                  v-for="option in field.options"
+                  :key="option.value"
+                  :label="option.label"
+                  :value="option.value"
+                  @click.stop
+                ></el-option>
+              </el-select>
 
-      <!-- 搜索按钮 -->
-      <el-button type="primary" class="searchBtn" @click="handleSearch">
-        <el-icon><Search /></el-icon>
-        搜索
-      </el-button>
-      <!-- 关闭按钮 -->
-      <el-button class="closeBtn" @click.stop="handleClosePopover"> 关闭 </el-button>
-    </el-form>
-    </div>
+              <el-date-picker
+                v-else-if="field.type === 'date'"
+                v-model="formData[field.key]"
+                :placeholder="field.label"
+                value-format="YYYY-MM-DD"
+                type="date"
+                :teleported="!config.inline"
+                @visible-change="handleDatePickerVisibleChange"
+              ></el-date-picker>
 
-    <!-- 触发按钮 -->
-    <template #reference>
-      <span class="filter-trigger">
-        <el-button :icon="Filter" :aria-expanded="popoverVisible" @click.stop="popoverVisible = !popoverVisible">
-          {{ popoverVisible ? '收起筛选' : '更多筛选' }}
-        </el-button>
-      </span>
-    </template>
-  </el-popover>
-    <el-button link type="primary" @click="resetAndSearch">重置</el-button>
-  </div>
+              <nodList
+                v-else-if="field.type === 'nodList' && field.nodListConfig"
+                v-model="formData[field.key]"
+                :placeholder="field.label"
+                :action="field.nodListConfig.action"
+                :scene="field.nodListConfig.scene"
+              ></nodList>
+
+              <el-tree-select
+                v-else-if="field.type === 'treeSelect'"
+                v-model="formData[field.key]"
+                :data="field.treeData || []"
+                :placeholder="field.label"
+                :check-strictly="field.checkStrictly !== false"
+                :render-after-expand="field.renderAfterExpand !== false"
+                :multiple="field.multiple || false"
+                :clearable="field.clearable !== false"
+                class="full-width-select"
+                :teleported="!config.inline"
+                @click.stop
+                @visible-change="handleSelectVisibleChange"
+                @change="handleSelectChange"
+              />
+            </el-form-item>
+          </template>
+        </div>
+        <div class="filter-actions">
+          <el-button type="primary" :icon="Search" @click="handleSearch">搜索</el-button>
+          <el-button :icon="RefreshLeft" @click="resetAndSearch">重置</el-button>
+          <el-button v-if="!config.inline" class="closeBtn" @click.stop="handleClosePopover">关闭</el-button>
+        </div>
+      </el-form>
+    </SearchPanel>
 
   <!-- 供应商高级搜索弹窗 -->
   <el-dialog
@@ -785,7 +398,9 @@ import { computed, ref, reactive, watch, onMounted, onBeforeUnmount, onUnmounted
 import { onBeforeRouteLeave } from 'vue-router'
 import type { SearchFormData, GoodSearchConfig } from './type'
 import NodList from '@/components/lib/NodList.vue'
-import { Search, Filter } from '@element-plus/icons-vue'
+import { Search, RefreshLeft } from '@element-plus/icons-vue'
+import SearchPanel from './SearchPanel.vue'
+import PickerFilter from './PickerFilter.vue'
 import Supplier from '@/components/goodSearchConpoent/Supplier.vue'
 import Customer from '@/components/goodSearchConpoent/Customer.vue'
 import Warehouse from '@/components/goodSearchConpoent/Warehouse.vue'
@@ -827,9 +442,6 @@ const props = withDefaults(defineProps<Props>(), {
 })
 
 const emit = defineEmits<Emits>()
-
-// 表单引用
-const searchFormRef = ref()
 
 // 快捷输入框和完整筛选共用一份表单，沿用各业务页面原有的参数名。
 const quickFields = computed(() => {
@@ -965,6 +577,11 @@ const handleSearch = () => {
   emit('update:modelValue', formData)
   emit('search', { ...formData })
   if (popoverVisible.value) handleClosePopover()
+}
+
+// 内联报表直接更新列表，更多筛选允许用户调整完多项再统一搜索。
+function onPickerClear() {
+  if (props.config.inline) handleSearch()
 }
 
 function onEnter(event: Event) {
@@ -1801,31 +1418,3 @@ function handleAccountDialogClosed() {
   }
 }
 </script>
-
-<style lang="scss" scoped>
-.searchFrom {
-  max-width: 800px;
-}
-
-/* 让下拉框宽度和其他输入框一致 */
-.full-width-select {
-  width: 200px;
-}
-.closeBtn {
-  margin: 0;
-}
-.search-trigger-group {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.search-trigger-group .quick-field { width: clamp(138px, 13vw, 206px); }
-.search-trigger-group .el-button { margin: 0; }
-.filter-trigger { display: inline-flex; }
-.search-trigger-group :deep(.el-date-editor.el-input) { width: 160px; }
-.search-popover-body {
-  max-height: min(65vh, 560px);
-  overflow: auto;
-}
-</style>

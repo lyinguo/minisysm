@@ -32,13 +32,11 @@
               <el-form-item class="form-item">
                 <!-- 使用自定义用户选择器，避免事件冒泡问题 -->
                 <div class="custom-user-selector">
-                  <el-input 
+                  <PickerFilter
                     v-model="searchForm.user"
                     placeholder="请选择操作用户"
-                    readonly
-                    suffix-icon="ArrowDown"
-                    @click="toggleUserDropdown"
-                    ref="userInputRef"
+                    @open="toggleUserDropdown"
+                    @clear="userDropdownVisible = false"
                   />
                   
                   <!-- 用户下拉框 -->
@@ -171,6 +169,7 @@
 </template>
 
 <script setup lang="ts">
+import PickerFilter from '@/components/goodSearchConpoent/PickerFilter.vue'
 import QuickLookup from '@/components/goodSearchConpoent/QuickLookup.vue'
 import { ref, reactive, onMounted, nextTick, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -205,7 +204,6 @@ const searchPopover = ref()
 // 用户选择器相关状态
 const userDropdownVisible = ref(false)
 const userSearchKeyword = ref('')
-const userInputRef = ref()
 const userSearchInputRef = ref()
 const allUsers = ref<any[]>([])
 const userPage = reactive({ current: 1, total: 0, size: 6 })

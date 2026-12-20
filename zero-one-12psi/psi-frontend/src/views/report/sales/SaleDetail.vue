@@ -346,7 +346,9 @@ const mapBackendRowToItem = (item: any): SalesDetailRow => {
 
 // ====================== 5. 调用查询接口 ======================
 
+let latestQuery = 0
 const fetchTableData = async () => {
+  const query = ++latestQuery
   loading.value = true
   try {
     const params: SalesDetailFormQueryUsingGetParams = {
@@ -356,7 +358,7 @@ const fetchTableData = async () => {
     }
 
     const res = await salesDetailFormQueryUsingGet({ params })
-    console.log('【销售明细表接口返回】', res)
+    if (query !== latestQuery) return
 
     const anyRes: any = res
     let pageWrapper: PageDTO14 | undefined
@@ -378,12 +380,12 @@ const fetchTableData = async () => {
     tableData.value = rows.map((item: any) => mapBackendRowToItem(item))
     total.value = totalCount
   } catch (error: any) {
-    console.error('获取销售明细表失败', error)
+    if (query !== latestQuery) return
     ElMessage.error(error?.message || '获取销售明细表失败')
     tableData.value = []
     total.value = 0
   } finally {
-    loading.value = false
+    if (query === latestQuery) loading.value = false
   }
 }
 
@@ -393,14 +395,10 @@ const handleSearch = (formData: SearchFormData) => {
   Object.assign(searchFormData, formData)
   currentPage.value = 1
   fetchTableData()
-  ElMessage.success('数据已刷新')
 }
 
 const handleRefresh = () => {
-  Object.assign(searchFormData, getDefaultSearchFormData())
-  currentPage.value = 1
   fetchTableData()
-  ElMessage.success('数据已刷新')
 }
 
 const handleExport = async () => {
