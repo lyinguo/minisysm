@@ -198,7 +198,6 @@ const openDetail = (row: SaleOrderData) => {
 }
 
 const handleDetailSave = (payload: any) => {
-  ElMessage.success('详情已保存')
   detailVisible.value = false
   // 刷新列表
   loadTableData()
@@ -438,6 +437,7 @@ const onBatchExamine = async (type: 1 | 0) => {
   try {
     const request: SaleOrderVerifyRequest = {
       ids,
+      versions: Object.fromEntries(validRows.map(row => [row.id!, row.version || ''])),
       num: type
     }
     const response = await salesBookApi.verifySaleOrders(request)

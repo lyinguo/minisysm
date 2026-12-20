@@ -6,6 +6,8 @@ import type { AxiosRequestConfig } from 'axios'
  * 销售订单数据对象
  */
 export interface SaleOrderData {
+  version?: string
+  peopleName?: string
   id?: string
   number?: string
   time?: string
@@ -75,6 +77,7 @@ export interface SaleOrderDetailData {
  */
 export interface SaleOrderVerifyRequest {
   ids: string[]
+  versions: Record<string, string>
   num: number // 1:审核, 0:反审核
 }
 
@@ -141,8 +144,8 @@ const http = useHttp()
  * 销售订单API
  */
 export const salesBookApi = {
-  saveDraft(data:SaleOrderData): Promise<JsonVO<string>> {
-    return http.post('/sale/order/draft',data)
+  saveDraft(data:SaleOrderData): Promise<JsonVO<{id:string; version:string}>> {
+    return http.post('/sale/order/draft?withVersion=true',data)
   },
   /**
    * 获取销售订单列表（条件+分页）

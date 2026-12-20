@@ -97,6 +97,15 @@ public class SaleOrderRelations {
         }
     }
 
+    // Every save replaces ALL order lines with fresh IDs, even for header-only changes.
+    // The first persisted line ID is an opaque revision, also returned by the paged list.
+    public void requireVersion(String id,String expected) {
+        List<String> current=db.queryForList("SELECT id FROM sor_info WHERE pid=? ORDER BY id LIMIT 1 FOR UPDATE",String.class,id);
+        if(current.isEmpty()) throw new IllegalArgumentException("订单没有明细，请核实后再操作");
+        if(blank(expected) || !current.get(0).equals(expected))
+            throw new IllegalArgumentException("销售订单已变更，请刷新后重新核对");
+    }
+
     public void requireReversible(String id) {
         if(!db.queryForList("SELECT id FROM sell WHERE source=? LIMIT 1 FOR UPDATE",id).isEmpty()
             || !db.queryForList("SELECT id FROM sor_info WHERE pid=? AND COALESCE(handle,0)<>0 LIMIT 1 FOR UPDATE",id).isEmpty())
@@ -180,6 +189,7 @@ public class SaleOrderRelations {
             if(heads.size()!=1)throw new IllegalArgumentException("只能修改未审核且未执行的销售订单");
             frame=String.valueOf(heads.get(0).get("frame"));
             access.requireFrame(actor,frame);
+            requireVersion(id,order.getVersion());
             requireReversible(id);
         }
         requireFrame(frame);
@@ -196,12 +206,12 @@ public class SaleOrderRelations {
             actual=actual.add(line.getTpt());
         }
         if(update){
-            db.update("UPDATE sor SET customer=?,time=?,number=?,arrival=?,total=?,actual=?,people=?,logistics=?,data=? WHERE id=?",
-                order.getCustomer(),order.getTime(),number,order.getArrival().toLocalDate(),total,actual,order.getPeople(),order.getLogistics(),order.getData(),id);
+            db.update("UPDATE sor SET customer=?,time=?,number=?,arrival=?,total=?,actual=?,people=?,logistics=?,file=COALESCE(?,file),data=? WHERE id=?",
+                order.getCustomer(),order.getTime(),number,order.getArrival().toLocalDate(),total,actual,order.getPeople(),order.getLogistics(),order.getFile(),order.getData(),id);
             db.update("DELETE FROM sor_info WHERE pid=?",id);
         }else{
-            db.update("INSERT INTO sor(id,frame,customer,time,number,total,actual,arrival,people,logistics,data,examine,state,`user`) VALUES(?,?,?,?,?,?,?,?,?,?,?,0,0,?)",
-                id,frame,order.getCustomer(),order.getTime(),number,total,actual,order.getArrival().toLocalDate(),order.getPeople(),order.getLogistics(),order.getData(),actor.getId());
+            db.update("INSERT INTO sor(id,frame,customer,time,number,total,actual,arrival,people,logistics,file,data,examine,state,`user`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0,0,?)",
+                id,frame,order.getCustomer(),order.getTime(),number,total,actual,order.getArrival().toLocalDate(),order.getPeople(),order.getLogistics(),order.getFile(),order.getData(),actor.getId());
         }
         for(SaleOrderInfoDTO item:order.getItems()){
             db.update("INSERT INTO sor_info(id,pid,goods,attr,unit,warehouse,price,nums,discount,dsc,total,tax,tat,tpt,data,handle) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)",
@@ -209,6 +219,7 @@ public class SaleOrderRelations {
                 item.getDsc(),item.getTotal(),item.getTax(),item.getTat(),item.getTpt(),item.getData());
         }
         order.setId(id);
+        order.setVersion(db.queryForObject("SELECT id FROM sor_info WHERE pid=? ORDER BY id LIMIT 1 FOR UPDATE",String.class,id));
         return id;
     }
 }

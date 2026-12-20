@@ -16,6 +16,8 @@ import java.time.LocalDateTime;
 public class SaleOrderListDTO {
     @ApiModelProperty(value = "销售订单id",example = "1")
     private String id;
+    @ApiModelProperty("订单明细版本，修改或审核时原样提交")
+    private String version;
     @ApiModelProperty(value = "所属组织",example = "示例组织")
     private String frame;
     @ApiModelProperty(value = "客户",example = "张三")
@@ -33,6 +35,7 @@ public class SaleOrderListDTO {
     private BigDecimal actual;
     @ApiModelProperty(value = "关联人员",example = "李四")
     private String people;
+    private String peopleName;
     @ApiModelProperty(value = "到货日期",example = "2020-01-01")
     private LocalDateTime arrival;
     @ApiModelProperty(value = "物流信息",example = "物流信息")

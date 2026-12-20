@@ -4,6 +4,7 @@ import io.swagger.annotations.ApiModel;
 import io.swagger.annotations.ApiModelProperty;
 
 import java.util.List;
+import java.util.Map;
 
 @ApiModel("销售订单审核请求对象")
 public class SaleOrderVerifyDTO {
@@ -13,6 +14,12 @@ public class SaleOrderVerifyDTO {
 
     @ApiModelProperty(value = "状态数字（1表示审核，0表示反审核）", example = "1", required = true)
     private Integer num;
+
+    @ApiModelProperty(value = "每张已查看订单对应的明细版本", required = true)
+    private Map<String,String> versions;
+
+    public Map<String,String> getVersions() { return versions; }
+    public void setVersions(Map<String,String> versions) { this.versions = versions; }
 
     // Getter & Setter
     public List<String> getIds() {

@@ -57,6 +57,8 @@
 
     <select id="list" resultType="com.zeroone.star.project.dto.j4.sale.SaleOrderListDTO">
         select sor.*,
+            (select p.name from people p where p.id=sor.people) as peopleName,
+            (select min(i.id) from sor_info i where i.pid=sor.id) as version,
             (select c.name from customer c where c.id=sor.customer) as customerName,
             (select c.number from customer c where c.id=sor.customer) as customerNumber
         from sor

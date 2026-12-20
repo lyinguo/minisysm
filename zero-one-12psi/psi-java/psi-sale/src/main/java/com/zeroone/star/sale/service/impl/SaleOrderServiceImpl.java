@@ -122,11 +122,12 @@ public class SaleOrderServiceImpl extends ServiceImpl<SaleOrderMapper, SaleOrder
     public Boolean verifyOrder(SaleOrderVerifyDTO request) {
         com.zeroone.star.project.components.user.UserDTO actor=access.authorize("/sale/order/saleOrdersVerify");
         if(request==null || request.getIds()==null || request.getIds().isEmpty()
-            || !Arrays.asList(0,1).contains(request.getNum()))throw new IllegalArgumentException("请选择有效的订单与审核状态");
+            || request.getIds().size()>200 || request.getVersions()==null || !Arrays.asList(0,1).contains(request.getNum()))throw new IllegalArgumentException("请选择有效的订单与审核状态");
         for(String id:new TreeSet<>(request.getIds())){
-            SaleOrder original=getOne(new QueryWrapper<SaleOrder>().eq("id",id).eq("state",0).last("FOR UPDATE"));
-            if(original==null)throw new IllegalArgumentException("订单不存在或已执行");
+            SaleOrder original=getOne(new QueryWrapper<SaleOrder>().eq("id",id).eq("state",0).eq("examine",1-request.getNum()).last("FOR UPDATE"));
+            if(original==null)throw new IllegalArgumentException("订单不存在、已执行或审核状态已变化，请刷新列表");
             access.requireFrame(actor,original.getFrame());
+            relations.requireVersion(id,request.getVersions().get(id));
             if(request.getNum()==0) relations.requireReversible(id);
         }
         UpdateWrapper<SaleOrder> wrapper = new UpdateWrapper<>();

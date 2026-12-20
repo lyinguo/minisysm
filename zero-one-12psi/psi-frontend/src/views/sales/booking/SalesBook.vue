@@ -10,18 +10,18 @@
           <div class="form-item">
             <label class="form-label">客户</label>
             <el-input
-              v-model="headerForm.customer"
+              v-model="headerForm.customer" :disabled="readOnlyOrder"
               placeholder="请选择客户"
               readonly
               clearable
               class="customer-select"
               style="cursor: pointer"
-              @click="showCustomerDialog = true"
-              @keydown.enter="showCustomerDialog = true"
+              @click="!readOnlyOrder && (showCustomerDialog = true)"
+              @keydown.enter="!readOnlyOrder && (showCustomerDialog = true)"
               @clear="handleClearCustomer"
             >
               <template #suffix>
-                <el-icon @click.stop="showCustomerDialog = true" style="cursor: pointer">
+                <el-icon @click.stop="!readOnlyOrder && (showCustomerDialog = true)" style="cursor: pointer">
                   <ArrowDown />
                 </el-icon>
               </template>
@@ -52,7 +52,7 @@
           <div class="form-item">
             <label class="form-label">单据日期</label>
             <el-date-picker
-              v-model="headerForm.documentDate"
+              v-model="headerForm.documentDate" :disabled="readOnlyOrder"
               type="date"
               placeholder="请选择日期"
               format="YYYY-MM-DD"
@@ -65,7 +65,7 @@
           <div class="form-item">
             <label class="form-label">单据编号</label>
             <el-input
-              v-model="headerForm.documentNumber"
+              v-model="headerForm.documentNumber" :disabled="readOnlyOrder"
               placeholder="请输入单据编号"
               clearable
               class="number-input"
@@ -87,7 +87,7 @@
             >
               审核
             </el-button>
-            <BusinessButton action-type="refresh" @action="handleRefresh" />
+            <el-button :disabled="saving || auditing || loadingOrder" @click="handleRefresh">新建订单</el-button>
             <el-button type="primary" @click="handleOpenReport"> 报表 </el-button>
           </ButtonGroup>
 
@@ -95,7 +95,7 @@
           <ButtonGroup v-else align="right" gap="0px">
             <BusinessButton action-type="generate" @action="handleGenerate" />
             <BusinessButton action-type="unaudit" @action="handleUnaudit" :loading="auditing" />
-            <BusinessButton action-type="refresh" @action="handleRefresh" />
+            <el-button :disabled="saving || auditing || loadingOrder" @click="handleRefresh">新建订单</el-button>
             <el-button type="primary" @click="handleOpenReport"> 报表 </el-button>
           </ButtonGroup>
         </div>
@@ -117,7 +117,7 @@
           </el-table-column>
 
           <!-- 第二列：操作 -->
-          <el-table-column label="操作" width="100" align="center">
+          <el-table-column v-if="!readOnlyOrder" label="操作" width="100" align="center">
             <template #default="scope">
               <el-button
                 v-if="!scope.row.productName"
@@ -164,11 +164,12 @@
           <!-- 仓库（表头带🔁批量按钮） -->
           <el-table-column v-if="visibleColumns.warehouse" label="仓库" align="center" min-width="176">
             <template #header>
-              <el-select-v2 :model-value="undefined" filterable :options="warehouseOptions" placeholder="批量选择仓库"
+              <span v-if="readOnlyOrder">仓库</span>
+              <el-select-v2 v-else :model-value="undefined" filterable :options="warehouseOptions" placeholder="批量选择仓库"
                 aria-label="批量选择仓库" :loading="choiceLoading" @change="id=>tableData.forEach(row=>{if(row.productName)row.warehouse=id})" />
             </template>
             <template #default="{row}">
-              <el-select-v2 v-if="row.productName" v-model="row.warehouse" filterable :options="warehouseOptions"
+              <el-select-v2 v-if="row.productName" v-model="row.warehouse" :disabled="readOnlyOrder" filterable :options="warehouseOptions"
                 aria-label="销售仓库" placeholder="选择仓库" :loading="choiceLoading" />
             </template>
           </el-table-column>
@@ -177,7 +178,7 @@
           <el-table-column label="单价" align="center">
             <template #default="{ row }">
               <div
-                contenteditable="true"
+                :contenteditable="!readOnlyOrder"
                 class="editable-cell"
                 @input="onEditableInput(row, 'price', $event)"
                 @blur="onEditableBlur(row, 'price', $event)"
@@ -191,7 +192,7 @@
           <el-table-column label="数量" align="center">
             <template #default="{ row }">
               <div
-                contenteditable="true"
+                :contenteditable="!readOnlyOrder"
                 class="editable-cell"
                 @input="onEditableInput(row, 'quantity', $event)"
                 @blur="onEditableBlur(row, 'quantity', $event)"
@@ -215,7 +216,7 @@
             <template #header>
               <div class="flex-center">
                 <span>税率(%)</span>
-                <el-button type="text" size="small" @click="showTaxBatch = true">
+                <el-button type="text" size="small" v-if="!readOnlyOrder" @click="showTaxBatch = true">
                   <el-icon><Refresh /></el-icon>
                 </el-button>
               </div>
@@ -223,7 +224,7 @@
 
             <template #default="{ row }">
               <div
-                contenteditable="true"
+                :contenteditable="!readOnlyOrder"
                 class="editable-cell"
                 @input="onEditableInput(row, 'taxRate', $event)"
                 @blur="onEditableBlur(row, 'taxRate', $event)"
@@ -251,7 +252,7 @@
           <el-table-column label="备注信息" align="center">
             <template #default="{ row }">
               <div
-                contenteditable="true"
+                :contenteditable="!readOnlyOrder"
                 class="editable-cell"
                 @input="onEditableInput(row, 'remark', $event)"
                 @blur="onEditableBlur(row, 'remark', $event)"
@@ -302,7 +303,7 @@
     </div>
 
     <!-- 底部表单 -->
-    <DocumentForm ref="documentFormRef" :fields="purchaseBookFields" :amount="Number(totalSum)" />
+    <DocumentForm ref="documentFormRef" :key="footerKey" :fields="purchaseBookFields" :amount="netAmount" :amount-precision="4" :computed-amounts="true" :disabled="readOnlyOrder" />
 
     <!-- 生成单据弹窗 -->
     <el-dialog
@@ -357,6 +358,7 @@ import Price from '@/components/ag-Grid/Price.vue'
 import { nextTick } from 'vue'
 
 import SalesCustomerPicker from '../SalesCustomerPicker.vue'
+import { orderAmounts, orderFooter, restoreOrderFooter, reviewedLines } from './orderEditor'
 import { useSalesChoices, orderItems } from '../salesChoices'
 import { copyApprovedOrder } from '../orderCopy'
 import { usePageRevisit } from '@/composables/usePageRevisit'
@@ -514,11 +516,12 @@ const totalCount = computed(
   () => tableData.value.filter((r: any) => r.productName && r.quantity > 0).length
 )
 
+const netAmount = computed(() => tableData.value.reduce((sum,row) => sum + Number(row.amount || 0), 0))
 const totalSum = computed(() => {
   return tableData.value
     .filter((r) => r.productName)
     .reduce((sum, r) => sum + (Number(r.total) || 0), 0)
-    .toFixed(2)
+    .toFixed(4)
 })
 
 // 仓库选择变化时触发
@@ -630,9 +633,7 @@ function recalculate(row: any) {
   const rate = parseFloat(row.taxRate) || 0
 
   // 计算金额、税额、总计
-  row.amount = +(price * qty * (1 - Number(row.discount || 0)/100)).toFixed(4)
-  row.taxAmount = +((row.amount * rate) / 100).toFixed(4)
-  row.total = +(row.amount + row.taxAmount).toFixed(4)
+  Object.assign(row,orderAmounts(price,qty,Number(row.discount || 0),rate))
 
   // 计算完后立即刷新状态栏
   updateStatusBar()
@@ -745,6 +746,7 @@ interface ExtendedColDef extends ColDef {
 }
 
 // 销售订单需要的字段
+const footerKey = ref(0)
 const purchaseBookFields = [
   'documentCost', // 单据金额
   'actualAmount', // 实际金额
@@ -783,6 +785,17 @@ const currentRowIndex = ref<number | null>(null)
 
 // 审核状态管理
 const isAudited = ref(false)
+const loadingOrder = ref(false)
+const readOnlyOrder = computed(() => isAudited.value || saving.value || auditing.value || loadingOrder.value)
+const revision = ref('')
+const savedFields = ref('')
+function currentFields() {
+  return JSON.stringify([customerId.value, headerForm.documentNumber, headerForm.documentDate,
+    orderItems(tableData.value), orderFooter(documentFormRef.value?.formdata,headerForm.documentDate)])
+}
+watch([totalSum,documentFormRef], () => {
+  if(documentFormRef.value)documentFormRef.value.formdata.actualAmount = Number(totalSum.value)
+})
 
 // 生成弹窗控制
 const showGeneratePopup = ref(false)
@@ -798,7 +811,7 @@ const getUniqid = () => {
  * 保存销售订单
  */
 const saveSaleOrder = async () => {
-  if (saving.value) return
+  if (readOnlyOrder.value) return
 
   try {
     saving.value = true
@@ -835,7 +848,9 @@ const saveSaleOrder = async () => {
       return
     }
     const documentFormData = documentFormRef.value?.formdata
-    const arrivalDate = documentFormData?.arrivalDate || headerForm.documentDate
+    const {pending,...footer}=orderFooter(documentFormData,headerForm.documentDate)
+    if(pending){ ElMessage.warning('附件尚未上传成功，请重新上传或移除');return }
+    const submitted = currentFields()
 
     // 构建保存数据
     const saveData: SaleOrderData = {
@@ -847,20 +862,17 @@ const saveSaleOrder = async () => {
       actual: Number(documentFormData?.actualAmount) || parseFloat(totalSum.value) || 0,
       examine: isAudited.value ? 1 : 0,
       state: 0, // 未出库
-      people: documentFormData?.relatedPerson || '',
-      logistics:
-        typeof documentFormData?.logistics === 'string'
-          ? documentFormData.logistics
-          : documentFormData?.logistics?.number || '',
-      data: documentFormData?.remarks || '',
+      ...footer,
       frame: choiceFrame.value,
-      arrival: formatOrderDateTime(arrivalDate)
+      version: revision.value || undefined
     }
 
     if (currentOrderId.value) saveData.id = currentOrderId.value
     const response = await salesBookApi.saveDraft(saveData)
     if (response.code === 10000 && response.data) {
-      currentOrderId.value = response.data
+      currentOrderId.value = response.data.id
+      revision.value = response.data.version
+      savedFields.value = submitted
       // 保存到 Pinia store
       purchaseStore.savePurchaseBookData({
         headerForm: {
@@ -890,7 +902,7 @@ const saveSaleOrder = async () => {
  * 审核销售订单
  */
 const auditSaleOrder = async () => {
-  if (auditing.value) return
+  if (auditing.value || saving.value || loadingOrder.value) return
 
   if (!currentOrderId.value) {
     ElMessage.warning('请先保存订单再进行审核')
@@ -898,10 +910,15 @@ const auditSaleOrder = async () => {
   }
 
   try {
+    if(!revision.value || savedFields.value!==currentFields()){
+      ElMessage.warning('请先保存修改，再审核销售订单')
+      return
+    }
     auditing.value = true
 
     const request: SaleOrderVerifyRequest = {
       ids: [currentOrderId.value],
+      versions: { [currentOrderId.value]: revision.value },
       num: 1 // 审核
     }
 
@@ -925,7 +942,7 @@ const auditSaleOrder = async () => {
  * 反审核销售订单
  */
 const unauditSaleOrder = async () => {
-  if (auditing.value) return
+  if (auditing.value || saving.value || loadingOrder.value) return
 
   if (!currentOrderId.value) {
     ElMessage.warning('订单ID不存在')
@@ -937,6 +954,7 @@ const unauditSaleOrder = async () => {
 
     const request: SaleOrderVerifyRequest = {
       ids: [currentOrderId.value],
+      versions: { [currentOrderId.value]: revision.value },
       num: 0 // 反审核
     }
 
@@ -1071,6 +1089,8 @@ const downloadFile = (blob: Blob, filename: string) => {
  * 加载订单数据（用于编辑现有订单）
  */
 const loadOrderData = async (orderId: string) => {
+  if (loadingOrder.value) return
+  loadingOrder.value=true
   try {
     // 加载订单基本信息
     const query: SaleOrderQuery = {
@@ -1082,7 +1102,10 @@ const loadOrderData = async (orderId: string) => {
     const listResponse = await salesBookApi.getSaleOrdersList(query)
     if (listResponse.code === 10000 && listResponse.data?.rows && listResponse.data.rows.length > 0) {
       const order = listResponse.data.rows[0]
+      const detailResponse = await salesBookApi.getSaleOrderInfo({number:order.number})
+      const lines = reviewedLines(order,detailResponse.data || [])
       currentOrderId.value = order.id || ''
+      revision.value = order.version || ''
 
       // 填充表头数据
       customerId.value = order.customer || ''
@@ -1093,22 +1116,17 @@ const loadOrderData = async (orderId: string) => {
       // 设置审核状态
       isAudited.value = order.examine === 1
 
-      // 加载订单详情
-      const detailResponse = await salesBookApi.getSaleOrderInfo({
-        number: order.number
-      })
-
-      if (detailResponse.code === 10000 && detailResponse.data) {
-        // 处理详情数据，填充到表格
-        processOrderDetails(detailResponse.data)
-      }
+      processOrderDetails([lines])
+      await nextTick()
+      if(documentFormRef.value)restoreOrderFooter(documentFormRef.value.formdata,order)
+      savedFields.value=currentFields()
 
       ElMessage.success('✅ 订单数据加载成功')
     }
   } catch (error) {
     console.error('❌ 加载订单数据失败:', error)
-    ElMessage.error('加载订单数据失败')
-  }
+    ElMessage.error('加载订单数据失败，请刷新订单列表')
+  } finally { loadingOrder.value=false }
 }
 
 /**
@@ -1191,16 +1209,23 @@ function handleUnaudit() {
 /**
  * 刷新按钮处理函数
  */
-function handleRefresh() {
-  // 重置表单
+async function handleRefresh() {
+  if(saving.value || auditing.value || loadingOrder.value)return
+  if(customerId.value || tableData.value.some(row=>row.productName) || documentFormRef.value?.formdata.remarks){
+    try {
+      await ElMessageBox.confirm('未保存的输入将清空，已保存的订单可以从报表查询。','新建订单',
+        {confirmButtonText:'新建订单',cancelButtonText:'继续编辑'})
+    } catch {return}
+  }
   resetForm()
-  ElMessage.success('已刷新')
 }
 
 /**
  * 重置表单
  */
 const resetForm = () => {
+  revision.value=savedFields.value=''
+  footerKey.value++
   headerForm.customer = ''
   customerId.value=''
   headerForm.documentDate = today()

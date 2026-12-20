@@ -64,8 +64,14 @@ public class SaleOrderController implements SaleOrderApis {
     }
 
     @PostMapping("/draft")
-    public JsonVO<String> draft(@RequestBody SaleOrderListDTO dto) {
-        return JsonVO.success(relations.save(dto,dto.getId()!=null && !dto.getId().isEmpty()));
+    public JsonVO<?> draft(@RequestBody SaleOrderListDTO dto,
+                           @RequestParam(defaultValue="false",value="withVersion") boolean withVersion) {
+        String id=relations.save(dto,dto.getId()!=null && !dto.getId().isEmpty());
+        if(!withVersion) return JsonVO.success(id);
+        java.util.Map<String,String> saved=new java.util.LinkedHashMap<>();
+        saved.put("id",id);
+        saved.put("version",dto.getVersion());
+        return JsonVO.success(saved);
     }
 
     @Resource

@@ -54,11 +54,28 @@ def api(s):
     row,=listed
     assert row['id']==order and row['customer']==s.customer and row['customerName']==customer
     assert row['user']==s.actor and row['total']==220 and row['actual']==246
-    assert save(dict(body,id=order,items=body['items'][:1]))['code']==10000
+    edit=dict(body,id=order,version=row['version'],items=body['items'][:1])
+    assert save(edit)['code']==10000
+    assert save(edit)['code']!=10000
+    verify='/sale/order/saleOrdersVerify'
+    current=s.sale('POST','/sale/order/saleOrdersList',dict(pageIndex=1,pageSize=10,number=body['number']))['rows'][0]
+    assert current['version'] and current['version']!=row['version']
+    for stale in [{},{order:row['version']}]:
+        assert s.request('POST',verify,dict(ids=[order],num=1,versions=stale),'sale')['code']!=10000
+    assert sql(s.state,'SELECT examine FROM sor WHERE id='+literal(order))=='0'
     items=s.sale('GET','/sale/order/saleOrderInfo?number='+body['number'])[0]
     assert len(items)==1 and items[0]['goodsName']==goods+'A' and items[0]['warehouseName']==warehouse
-    assert s.sale('POST','/sale/order/saleOrdersVerify',dict(ids=[order],num=1))
-    assert save(dict(body,id=order))['code']!=10000
+    sibling=save(dict(body,number=s.body()['number']))['data']
+    pair=sorted([order,sibling])
+    versions={key:s.sale('POST','/sale/order/saleOrdersList',dict(pageIndex=1,pageSize=1,id=key))['rows'][0]['version'] for key in pair}
+    stale=dict(versions)
+    stale[pair[-1]]=uuid4().hex
+    assert s.request('POST',verify,dict(ids=pair,num=1,versions=stale),'sale')['code']!=10000
+    assert sql(s.state,'SELECT SUM(examine) FROM sor WHERE id IN ('+','.join(map(literal,pair))+')')=='0'
+    assert s.sale('POST',verify,dict(ids=pair,num=1,versions=versions))
+    assert s.request('POST',verify,dict(ids=pair,num=1,versions=versions),'sale')['code']!=10000
+    print('PASS stale edit, stale approval, mixed-version batch rollback and reviewed batch approval')
+    assert save(dict(body,id=order,version=current['version']))['code']!=10000
     direct=s.create(s.body())
     assert s.sale('GET','/sale/form/document/'+direct)['header']['customer']==s.customer
     print('PASS scoped customers, names and IDs, rollback on second line, duplicate, edit, approval, direct sale')
@@ -73,7 +90,8 @@ def linked_shipments(s):
     body['items'][0].update(tax=13,discount=10,nums=5)
     order=s.sale('POST','/sale/order/draft',body)
     verify='/sale/order/saleOrdersVerify'
-    s.sale('POST',verify,dict(ids=[order],num=1))
+    versions={order:s.sale('POST','/sale/order/saleOrdersList',dict(pageIndex=1,pageSize=10,number=body['number']))['rows'][0]['version']}
+    s.sale('POST',verify,dict(ids=[order],num=1,versions=versions))
     def remaining():
         return s.sale('GET','/sale/order/approved?id='+order)['items'][0]
     line=remaining()
@@ -93,7 +111,7 @@ def linked_shipments(s):
     assert add(dict(shipment(3),items=shipment(3)['items']*2))['code']!=10000
     first=s.create(shipment(2))
     assert remaining()['available']==3 and s.inventory()==10
-    assert s.request('POST',verify,dict(ids=[order],num=0),'sale')['code']!=10000
+    assert s.request('POST',verify,dict(ids=[order],num=0,versions=versions),'sale')['code']!=10000
     detail=s.sale('GET','/sale/form/document/'+first)
     assert detail['header']['sourceNumber']==body['number'] and detail['header']['actual']==203.4
     edit=dict(detail['header'],version=detail['version'],items=detail['items'],data='QA keep source')
@@ -129,7 +147,7 @@ def linked_shipments(s):
         s.sale('POST','/sale/form/check?check=false',[identifier])
         s.sale('DELETE','/sale/form/deleteSales',[identifier])
         assert remaining()['available']==left
-    s.sale('POST',verify,dict(ids=[order],num=0))
+    s.sale('POST',verify,dict(ids=[order],num=0,versions=versions))
     print('PASS 5 units, 10% discount, 13% tax, 2+3 shipments, concurrent drafts, stock/AR, reversal, release')
 
 
@@ -219,15 +237,21 @@ def ui(page,s):
             row.locator('input[aria-label="销售仓库"]').fill(warehouse)
             page.locator('.el-select-dropdown__item:visible').filter(has_text=warehouse).first.click()
             expect(page.locator('.el-select-dropdown__item:visible').filter(has_text=warehouse)).to_have_count(0)
-        with page.expect_response('**/sale/order/draft') as result:
+        with page.expect_response('**/sale/order/draft*') as result:
             page.get_by_role('button',name='保存',exact=True).first.click()
         data=result.value.json()
         assert data['code']==10000, data.get('message')
-        order=data['data']
+        order=data['data']['id']
+        assert data['data']['version']
         number=sql(s.state,'SELECT number FROM sor WHERE customer='+literal(s.customer)+' AND id='+literal(order))
         assert number
         assert sql(s.state,'SELECT COUNT(*) FROM sor_info WHERE pid='+literal(order)+' AND warehouse='+literal(s.warehouse))=='2'
         assert float(sql(s.state,'SELECT actual FROM sor WHERE id='+literal(order)))==55
+        editor_note=page.get_by_placeholder('请输入备注信息')
+        editor_note.fill('unsaved change')
+        page.get_by_role('button',name='审核',exact=True).first.click()
+        expect(page.locator('.el-message:visible').filter(has_text='请先保存')).to_be_visible()
+        assert sql(s.state,'SELECT examine FROM sor WHERE id='+literal(order))=='0'
         page.goto(ROOT+'/sales-booking-report',wait_until='domcontentloaded')
         query=page.locator('.quick-field input[placeholder="请输入单据编号"]').first
         query.fill(number)
@@ -239,6 +263,32 @@ def ui(page,s):
         for suffix in 'AB':
             expect(dialog).to_contain_text(goods+suffix)
         expect(dialog).to_contain_text(warehouse)
+        qty=dialog.locator('.el-table__row:visible').filter(has_text=goods+'A').first.locator('.editable-cell').nth(1)
+        qty.fill('3')
+        qty.press('Tab')
+        dialog.get_by_role('button',name='审核',exact=True).first.click()
+        expect(page.locator('.el-message:visible').filter(has_text='请先保存')).to_be_visible(timeout=3500)
+        assert sql(s.state,'SELECT examine FROM sor WHERE id='+literal(order))=='0'
+        qty.fill('1')
+        qty.press('Tab')
+        from datetime import date,timedelta
+        arrival=(date.today()+timedelta(days=7)).isoformat()
+        date_input=dialog.get_by_placeholder('请选择到货日期')
+        date_input.fill(arrival)
+        date_input.press('Enter')
+        note='QA reviewed '+number
+        dialog.get_by_placeholder('请输入备注信息').fill(note)
+        with page.expect_response('**/sale/order/saleOrdersList'):
+            with page.expect_response('**/sale/order/saleOrdersUpdate') as updated:
+                dialog.get_by_role('button',name='保存',exact=True).first.click()
+            assert updated.value.json()['code']==10000, updated.value.json().get('message')
+        expect(dialog).to_have_count(0)
+        assert sql(s.state,'SELECT arrival FROM sor WHERE id='+literal(order))==arrival
+        assert sql(s.state,'SELECT data FROM sor WHERE id='+literal(order))==note
+        row.get_by_text('详情',exact=True).click()
+        expect(dialog.get_by_placeholder('请输入备注信息')).to_have_value(note)
+        expect(dialog.get_by_placeholder('请选择到货日期')).to_have_value(arrival)
+        print('PASS browser refuses unsaved approval and persists changed delivery date and remarks')
         print('PASS browser customer and two goods, warehouse, sale price and persisted list/detail')
         dialog.get_by_role('button',name='审核',exact=True).first.click()
         expect(dialog).to_have_count(0)
