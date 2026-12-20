@@ -360,6 +360,7 @@
 </template>
 
 <script setup lang="ts">
+import { usePageRevisit } from '@/composables/usePageRevisit'
 import { tradeDocumentDefaults } from '@/utils/tradeDocumentDefaults'
 import DocumentForm from '@/components/documentform/DocumentForm.vue'
 import OperationPopTable from '@/components/operationpoptable/OperationPopTable.vue'
@@ -375,7 +376,7 @@ import type { GridReadyEvent, GridApi, ColDef, GridOptions } from 'ag-grid-commu
 import { Check, Refresh, Search, Setting, Edit, Delete } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
-import { usePurchaseStore } from '@/stores/purchase'
+import { useSalesStore } from '@/stores/purchase'
 import { useCommonStore } from '@/stores/common'
 import { useUserStore } from '@/stores/user'
 import { requiredText, extractApiErrorMessage, validateFormWithFocus } from '@/utils/formValidation'
@@ -789,7 +790,7 @@ const formatOrderDateTime = (dateString?: string) => {
 }
 
 // 初始化 Pinia store
-const purchaseStore = usePurchaseStore()
+const purchaseStore = useSalesStore()
 
 // 定义响应式数据
 const rowData = ref<any[]>([])
@@ -1740,6 +1741,7 @@ function handleGeneratePurchaseReturn() {
 }
 
 // 在组件挂载后的操作
+usePageRevisit(loadOrgOptions)
 onMounted(async () => {
   await loadOrgOptions()
 

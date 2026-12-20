@@ -22,7 +22,8 @@ vi.mock('@/apis/http', () => ({
   closeLoading: vi.fn(), showLoading: vi.fn(), DataUpType: {}
 }))
 
-import plugin from './http'
+import plugin, { pendingReads } from './http'
+import { showLoading, closeLoading } from '@/apis/http'
 
 describe('expired login handling', () => {
   beforeEach(() => {
@@ -34,6 +35,20 @@ describe('expired login handling', () => {
       return Promise.resolve()
     })
     plugin.install({ provide: vi.fn() } as any, { router: { replace: mocks.replace } as any })
+  })
+
+  it('keeps navigation available for reads and closes only the originating write mask', async () => {
+    const { requestInterceptor, responseInterceptor } = mocks.interceptors
+    const read = requestInterceptor({ method: 'get', showLoading: true, headers: {} })
+    expect(pendingReads.value).toBe(1)
+    expect(showLoading).not.toHaveBeenCalled()
+    const write = requestInterceptor({ method: 'post', showLoading: true, headers: {} })
+    expect(showLoading).toHaveBeenCalledOnce()
+    await responseInterceptor({ config: read, data: { code: 10000 } })
+    expect(pendingReads.value).toBe(0)
+    expect(closeLoading).not.toHaveBeenCalled()
+    await responseInterceptor({ config: write, data: { code: 10000 } })
+    expect(closeLoading).toHaveBeenCalledOnce()
   })
 
   it('clears credentials before redirecting when refresh returns a business failure', async () => {

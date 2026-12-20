@@ -332,7 +332,7 @@
     </div>
 
     <!-- 底部表单 -->
-    <DocumentForm ref="documentFormRef" :fields="purchaseBookFields" />
+    <DocumentForm ref="documentFormRef" :fields="purchaseBookFields" :amount="Number(totalSum)" />
 
     <!-- 生成单据弹窗 -->
     <el-dialog
@@ -365,7 +365,7 @@ import 'ag-grid-community/styles/ag-theme-alpine.css'
 import type { GridReadyEvent, GridApi, ColDef, GridOptions } from 'ag-grid-community'
 import { Check, Refresh, Search, Setting, Edit, Delete } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { usePurchaseStore } from '@/stores/purchase'
+import { useSalesStore } from '@/stores/purchase'
 
 import axios from 'axios'
 
@@ -803,7 +803,7 @@ const headerForm = reactive<HeaderForm>({
 })
 
 // 初始化 Pinia store
-const purchaseStore = usePurchaseStore()
+const purchaseStore = useSalesStore()
 
 // 底部单据表单
 const documentFormRef = ref<InstanceType<typeof DocumentForm> | null>(null)

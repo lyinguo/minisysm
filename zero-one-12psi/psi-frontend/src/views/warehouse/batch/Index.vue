@@ -13,6 +13,7 @@
     <el-divider />
 
     <NormalTable
+      v-loading="loading"
       :tabdata="tablePageData"
       :taboperbtns="tableOperBtns"
       :istabexpand="false"
@@ -77,6 +78,7 @@
 </template>
 
 <script lang="ts" setup>
+import { usePageRevisit } from '@/composables/usePageRevisit'
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import NormalTable from '@/components/normaltable/NormalTable.vue'
@@ -277,7 +279,11 @@ function handleDetailDialogClose() {
   batchDetailDialog.batchData = null
 }
 
+const loading = ref(false)
+let requestVersion = 0
 async function fetchBatchData(): Promise<void> {
+  const version = ++requestVersion
+  loading.value = true
   try {
     const params: BatchListRequest = {
       pageIndex: tablePageData.pageIndex,
@@ -301,17 +307,26 @@ async function fetchBatchData(): Promise<void> {
     await getBatchList(
       params,
       (data) => {
+        if (version !== requestVersion) return
         tablePageData.rows = processBatchData(data.rows || [])
         tablePageData.total = data.total || 0
         extractWarehouseColumns(data.rows || [])
       },
       (error) => {
+        if (version !== requestVersion) return
+        tablePageData.rows = []
+        tablePageData.total = 0
         ElMessage.warning((error as any)?.message || '获取批次数据失败')
       }
     )
   } catch (error) {
+    if (version !== requestVersion) return
+    tablePageData.rows = []
+    tablePageData.total = 0
     ElMessage.error('服务器响应超时!')
     console.error('Error fetching batch data:', error)
+  } finally {
+    if (version === requestVersion) loading.value = false
   }
 }
 
@@ -394,6 +409,7 @@ function handleReload(): void {
   ElMessage.success('页面刷新成功!')
 }
 
+usePageRevisit(fetchBatchData)
 onMounted(() => {
   fetchBatchData()
 })

@@ -248,6 +248,7 @@
 </template>
 
 <script setup lang="ts">
+import { usePageRevisit } from '@/composables/usePageRevisit'
 import '../styles/common-styles.css'
 import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -415,7 +416,9 @@ function safeParseData(data: any): any {
 }
 
 // 从API获取账户列表数据
+let requestVersion = 0
 const fetchAccountList = async () => {
+  const version = ++requestVersion
   try {
     loading.value = true
     // 准备查询参数，移除空字符串和无效值，避免JSON解析错误
@@ -438,6 +441,7 @@ const fetchAccountList = async () => {
     console.log('Fetching account list with params:', params)
     
     const response = await AccountAPI.getAccountList(params)
+    if (version !== requestVersion) return
     
     // 安全解析响应数据
     const safeResponse = safeParseData(response)
@@ -468,11 +472,13 @@ const fetchAccountList = async () => {
         rows: accountList.value
       }
     } else {
-      ElMessage.error(safeResponse?.message || '获取账户列表失败')
+      throw new Error(safeResponse?.message || '获取账户列表失败')
     }
   } catch (error) {
+    if (version !== requestVersion) return
     accountList.value = []
     tablePageData.value.rows = []
+    tablePageData.value.total = 0
     console.error('获取账户列表异常:', error)
     
     // 提供更详细的错误信息
@@ -489,7 +495,7 @@ const fetchAccountList = async () => {
       ElMessage.error(`获取账户列表失败: ${errorMessage}`)
     }
   } finally {
-    loading.value = false
+    if (version === requestVersion) loading.value = false
   }
 }
 
@@ -499,6 +505,7 @@ const updateTableData = () => {
 }
 
 // 生命周期
+usePageRevisit(fetchAccountList)
 onMounted(() => {
   fetchAccountList()
   document.addEventListener('click', handleDocumentClick)

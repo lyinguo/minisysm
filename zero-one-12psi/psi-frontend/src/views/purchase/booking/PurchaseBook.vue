@@ -41,6 +41,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import { usePageRevisit } from '@/composables/usePageRevisit'
 import {computed,onMounted,reactive,ref,watch} from 'vue'
 import {useRouter} from 'vue-router'
 import {usePurchaseStore} from '@/stores/purchase'
@@ -99,7 +100,12 @@ async function save(){
     rows.value=[];header.documentNumber=newNumber();header.remarks='';persist()
   }catch(e){error.value=e instanceof Error?e.message:'保存失败，输入已保留'}finally{saving.value=false}
 }
-onMounted(()=>{void loadWarehouses();rows.value.forEach(row=>void loadSupply(row))})
+function refreshOptions() {
+  void loadWarehouses()
+  rows.value.forEach(row => void loadSupply(row))
+}
+onMounted(refreshOptions)
+usePageRevisit(refreshOptions)
 </script>
 <style scoped>
 .purchase-entry{padding:18px;display:flex;flex-direction:column;gap:16px;min-width:0}.entry-header{display:flex;flex-wrap:wrap;gap:10px;margin-top:6px}.entry-header :deep(.el-form-item){margin:0}.entry-actions{display:flex;gap:10px;flex-wrap:wrap}.el-input-number{width:100%}small{display:block;color:#737d8c}.supply-hint{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:#737d8c}.error{color:#c33737}.split-preview{padding:12px 18px;background:#f5f8fc;border-radius:8px}.split-preview h3{margin:0 0 10px}.split-preview p{margin:6px 0}

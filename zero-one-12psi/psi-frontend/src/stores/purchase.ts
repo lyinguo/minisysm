@@ -56,7 +56,7 @@ export interface TransferData {
   timestamp?: number
 }
 
-export const usePurchaseStore = defineStore('purchase', {
+const createTradeStore = <Id extends string>(id: Id) => defineStore(id, {
   state: () => ({
     items: [] as PurchaseItem[],
     // 采购订单数据
@@ -138,3 +138,7 @@ export const usePurchaseStore = defineStore('purchase', {
     }
   }
 })
+
+// 表单复用同一组编辑操作，但两种业务的草稿、金额和临时传递数据必须隔离。
+export const usePurchaseStore = createTradeStore('purchase')
+export const useSalesStore = createTradeStore('sales')

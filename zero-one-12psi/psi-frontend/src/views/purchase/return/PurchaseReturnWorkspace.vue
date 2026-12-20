@@ -98,7 +98,7 @@ import { extractApiErrorMessage } from '@/utils/formValidation'
 
 const route = useRoute()
 const router = useRouter()
-const tab = ref(route.name === 'SalesReturnReport' || typeof route.query.draft === 'string' ? 'saved' : 'source')
+const tab = ref(route.name === 'PurchaseReturnReport' || typeof route.query.draft === 'string' ? 'saved' : 'source')
 const sourceNumber = ref(''), sourceSupplier = ref(''), sourcePage = ref(1), sourceTotal = ref(0), sources = ref<Record<string, any>[]>([]), sourceLoading = ref(false), sourceError = ref('')
 const returnNumber = ref(''), returnSupplier = ref(''), savedPage = ref(1), savedTotal = ref(0), savedRows = ref<Record<string, any>[]>([]), savedLoading = ref(false), savedError = ref('')
 const entryError = ref(''), editorError = ref(''), editorVisible = ref(false), editorLoading = ref(false), busy = ref(false)

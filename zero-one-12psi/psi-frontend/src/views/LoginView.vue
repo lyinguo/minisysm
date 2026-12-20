@@ -135,7 +135,7 @@ import { ref, reactive, onMounted } from 'vue'
 import { login } from '@/apis/login/index'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import { useRouter } from 'vue-router'
-import { useTabStore } from '@/stores/tab'
+import { resetWorkspace } from '@/stores/resetWorkspace'
 import {
   User,
   Lock,
@@ -220,8 +220,7 @@ function doLogin(code: string) {
       } else {
         localStorage.removeItem('rememberedUsername')
       }
-      // 重置标签页数据
-      useTabStore().reset()
+      resetWorkspace()
       // 登录成功提示
       ElMessage.success('登录成功，欢迎回来！')
       // 延迟跳转，让用户看到成功提示

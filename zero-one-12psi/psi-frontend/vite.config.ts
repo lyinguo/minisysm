@@ -12,6 +12,13 @@ import svgLoader from 'vite-svg-loader'
 
 // https://vite.dev/config/
 export default defineConfig({
+  // 自动导入在 Vite 扫描之后生成。先预构建入口，避免首次打开业务页时整页重载。
+  optimizeDeps: {
+    include: [
+      'element-plus/es', 'crypto-js',
+      'echarts/core', 'echarts/charts', 'echarts/components', 'echarts/renderers'
+    ]
+  },
   server: {
     host: '0.0.0.0',
     port: 3000,
@@ -41,25 +48,18 @@ export default defineConfig({
   },
   build: {
     assetsDir: 'static',
-    chunkSizeWarningLimit: 1000,
-    rollupOptions: {
-      output: {
-        manualChunks(id) {
-          if (id.includes('node_modules')) {
-            return id.toString().split('node_modules/')[1].split('/')[0].toString()
-          }
-        }
-      }
-    }
+    // 保留动态路由的分包边界，避免将 pnpm 下的所有依赖打进同一个首屏文件。
+    chunkSizeWarningLimit: 1000
   },
   plugins: [
     //mkcert(),
     vue(),
+    // main.ts 已全局导入 Element Plus 样式，无需按路由再次生成各组件的样式入口。
     AutoImport({
-      resolvers: [ElementPlusResolver()]
+      resolvers: [ElementPlusResolver({ importStyle: false })]
     }),
     Components({
-      resolvers: [ElementPlusResolver()]
+      resolvers: [ElementPlusResolver({ importStyle: false })]
     }),
     // svg 组件化支持
     svgLoader(),

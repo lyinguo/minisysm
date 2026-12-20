@@ -4,6 +4,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: 'basicdata',
     name: 'BasicData',
+    redirect: '/product-manage',
     meta: {
       title: '基础资料',
       icon: 'mdi:database'

@@ -18,6 +18,7 @@
     <el-divider />
 
     <NormalTable
+      v-loading="loading"
       :tabdata="tablePageData"
       :taboperbtns="tableOperBtns"
       :istabexpand="false"
@@ -106,6 +107,7 @@
 </template>
 
 <script lang="ts" setup>
+import { usePageRevisit } from '@/composables/usePageRevisit'
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import NormalTable from '@/components/normaltable/NormalTable.vue'
@@ -293,7 +295,11 @@ const handleDetailExport = (exportData: any) => {
 }
 
 // 获取库存数据
+const loading = ref(false)
+let requestVersion = 0
 const fetchInventoryData = async (): Promise<void> => {
+  const version = ++requestVersion
+  loading.value = true
   try {
     const params: InventoryListRequest = {
       pageIndex: tablePageData.pageIndex,
@@ -314,49 +320,20 @@ const fetchInventoryData = async (): Promise<void> => {
       }
     })
 
-    // 使用新的API调用方式
-    await new Promise((resolve, reject) => {
-      getInventoryList(
-        params,
-        (data) => {
-          console.log('API响应数据:', data)
-
-          // 处理数据格式
-          const processedData = processInventoryData(data.rows || [])
-
-          // 转换数据格式适配 NormalTable
-          tablePageData.rows = processedData
-          tablePageData.total = data.total || 0
-
-          console.log('更新后的表格数据:', {
-            pageIndex: tablePageData.pageIndex,
-            pageSize: tablePageData.pageSize,
-            total: tablePageData.total,
-            rowsCount: tablePageData.rows.length,
-            hasAttrs: processedData.some((item) => item.attrs && item.attrs.length > 0)
-          })
-
-          // 设置表格列（仓库列）
-          extractWarehouseColumns(data.rows || [])
-
-          resolve(data)
-        },
-        (error) => {
-          console.error('API请求失败:', error)
-          ElMessage({
-            type: 'error',
-            message: '获取库存数据失败'
-          })
-          reject(error)
-        }
-      )
-    })
+    await getInventoryList(params, data => {
+      if (version !== requestVersion) return
+      tablePageData.rows = processInventoryData(data.rows || [])
+      tablePageData.total = data.total || 0
+      extractWarehouseColumns(data.rows || [])
+    }, error => { throw error })
   } catch (error) {
+    if (version !== requestVersion) return
+    tablePageData.rows = []
+    tablePageData.total = 0
     console.error('Error fetching inventory data:', error)
-    ElMessage({
-      type: 'error',
-      message: '服务器响应超时!'
-    })
+    ElMessage.error('获取库存数据失败，请重试')
+  } finally {
+    if (version === requestVersion) loading.value = false
   }
 }
 
@@ -529,6 +506,7 @@ const handleReload = (): void => {
 }
 
 // 生命周期
+usePageRevisit(fetchInventoryData)
 onMounted(() => {
   fetchInventoryData()
 })

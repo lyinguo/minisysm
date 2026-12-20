@@ -19,6 +19,8 @@ export interface TabRoute {
    * 路由地址
    */
   path: string
+  /** 该标签最后一次成功打开的完整地址，保留查询条件和单据定位参数。 */
+  fullPath?: string
   /**
    * 路由名称
    */

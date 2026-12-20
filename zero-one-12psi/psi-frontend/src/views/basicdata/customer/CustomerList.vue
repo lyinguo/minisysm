@@ -369,6 +369,7 @@
 </template>
 
 <script setup lang="ts">
+import { usePageRevisit } from '@/composables/usePageRevisit'
 import '../styles/common-styles.css'
 import { ref, reactive, computed, onMounted, onUnmounted, h } from 'vue'
 import { ElMessage, ElMessageBox, ElNotification } from 'element-plus'
@@ -715,6 +716,7 @@ const updateTableData = () => {
 }
 
 // 生命周期
+usePageRevisit(loadCustomerList)
 onMounted(() => {
   loadCustomerList()
   document.addEventListener('click', handleDocumentClick)

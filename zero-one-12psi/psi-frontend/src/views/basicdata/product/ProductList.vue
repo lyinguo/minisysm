@@ -624,6 +624,7 @@
 </template>
 
 <script setup lang="ts">
+import { usePageRevisit } from '@/composables/usePageRevisit'
 import '../styles/common-styles.css'
 import { ref, computed, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox, ElCascader } from 'element-plus'
@@ -1456,6 +1457,7 @@ const attributeTableColumns: MyTableColumn[] = [
 // 表格数据（初始为空）
 const attributeTableData = ref<any[]>([])
 // 组件挂载时的初始化操作
+usePageRevisit(updateTableData)
 onMounted(() => {
   updateTableData()
 })

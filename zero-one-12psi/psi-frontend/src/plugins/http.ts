@@ -1,4 +1,4 @@
-import { type App, getCurrentInstance, inject } from 'vue'
+import { type App, getCurrentInstance, inject, ref } from 'vue'
 import type { AxiosError, AxiosResponse } from 'axios'
 import { stringify } from 'qs'
 import HttpClient, { closeLoading, DataUpType, showLoading } from '@/apis/http'
@@ -12,6 +12,9 @@ const PLUGIN_SYMBOL = Symbol('http')
 
 /** 全局HTTP实例 */
 let globalHttp: HttpClient | null = null
+
+/** 列表查询在工作台显示进度，不锁住菜单。写操作仍使用原有遮罩。 */
+export const pendingReads = ref(0)
 
 /** 数据状态码 */
 const dataCode = {
@@ -75,6 +78,12 @@ export default {
   install: (app: App, options: HttpPluginOptions) => {
     const store = useUserStore()
     const router = options.router
+    const loadingRequests = new WeakMap<object, () => void>()
+    function finishRequest(config?: object) {
+      if (!config) return
+      loadingRequests.get(config)?.()
+      loadingRequests.delete(config)
+    }
     let refreshPromise: Promise<void> | null = null
     let sessionExpired = false
     // Axios 会复制配置，重试标记必须随配置传递。
@@ -128,7 +137,13 @@ export default {
 
           //显示网络加载提示
           if (config.showLoading) {
-            showLoading()
+            if (config.method?.toLowerCase() === 'get') {
+              pendingReads.value++
+              loadingRequests.set(config, () => { pendingReads.value-- })
+            } else {
+              showLoading()
+              loadingRequests.set(config, closeLoading)
+            }
           }
           return config
         },
@@ -137,7 +152,7 @@ export default {
         },
         responseInterceptor: async (response): Promise<AxiosResponse> => {
           // 关闭网络加载提示
-          closeLoading()
+          finishRequest(response.config)
           // 二进制导出失败时，后端仍可能返回 JSON 鉴权/业务错误。
           if (response.data instanceof Blob && response.data.type.includes('json')) {
             response.data = JSON.parse(await response.data.text())
@@ -252,7 +267,7 @@ export default {
         },
         async responseErrorInterceptor(error): Promise<AxiosResponse> {
           // 关闭网络加载提示
-          closeLoading()
+          finishRequest(error.config)
           if (isRefreshRequest(error.config?.url)) {
             expireSession()
             return Promise.reject(new Error('登录已过期，请重新登录'))

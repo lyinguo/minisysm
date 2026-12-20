@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
-import * as echarts from 'echarts'
+import type { EChartsOption } from 'echarts'
+import * as echarts from 'echarts/core'
+import { BarChart, LineChart, PieChart } from 'echarts/charts'
+import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
+import { CanvasRenderer } from 'echarts/renderers'
 import {
   getStatistics,
   getFunctions,
@@ -23,6 +27,8 @@ import { useUserStore } from '@/stores/user'
 import { navigationEntries } from '@/utils/workspaceNavigation'
 
 type FundItem = { name: string; value: number }
+
+echarts.use([BarChart, LineChart, PieChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer])
 
 const router = useRouter()
 const userStore = useUserStore()
@@ -150,7 +156,9 @@ const saleReturnParams = { type: '销售退货单' } //销售退货单
 const receiptParams = { type: '收款单' } // 收款单
 const defaultPaymentParams = { type: '付款单', from: thirtyDaysAgo, to: today }
 
+let overviewVersion = 0
 async function fetchOverviewData(i = activeDot.value) {
+  const version = ++overviewVersion
   const overviewFetchers = [
     () => getOverviewPurchase(defaultRange),
     () => getOverviewPurchaseReturn(purchaseReturnParams),
@@ -164,7 +172,9 @@ async function fetchOverviewData(i = activeDot.value) {
 
   const fetcher = overviewFetchers[i]
   const { data } = await fetcher()
+  if (version !== overviewVersion) return
   if (!data) {
+    overviewChart?.clear()
     if (i < 6) overviewData.value = []
     else stockData.value = []
     return
@@ -201,7 +211,7 @@ function drawOverview() {
   if (!overviewChart) overviewChart = echarts.init(overviewRef.value)
 
   if (activeDot.value < 6) {
-    const option: echarts.EChartsOption = {
+    const option: EChartsOption = {
       tooltip: { trigger: 'axis' },
       grid: { top: 30, left: 40, right: 20, bottom: 30 },
       xAxis: { type: 'category', boundaryGap: false, data: overviewData.value.map((d) => d.date) },
@@ -217,9 +227,9 @@ function drawOverview() {
         }
       ]
     }
-    overviewChart.setOption(option)
+    overviewChart.setOption(option, { notMerge: true })
   } else {
-    const option: echarts.EChartsOption = {
+    const option: EChartsOption = {
       tooltip: { trigger: 'item' },
       legend: { top: '5%', left: 'center' },
       series: [
@@ -233,7 +243,7 @@ function drawOverview() {
         }
       ]
     }
-    overviewChart.setOption(option)
+    overviewChart.setOption(option, { notMerge: true })
   }
 }
 
@@ -263,7 +273,7 @@ function drawFunds() {
     return lines.join('\n') // 用换行符分行
   }
 
-  const option: echarts.EChartsOption = {
+  const option: EChartsOption = {
     tooltip: { trigger: 'item', formatter: '{b}：{c}' },
     grid: { top: 20, left: 60, right: 20, bottom: 80 },
     xAxis: {
@@ -311,6 +321,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  overviewVersion++
   window.removeEventListener('resize', resizeCharts)
   overviewChart?.dispose()
   fundsChart?.dispose()

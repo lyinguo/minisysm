@@ -1,7 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '../stores/user'
-import { useTabStore } from '@/stores/tab'
 import { useRouterIcons } from '@/stores/router-icons'
 import type { RouteRecordRawArray } from '@/types/Route'
 
@@ -85,14 +84,6 @@ router.beforeEach(async (to, from, next) => {
     next({ name: 'Login' })
     ElMessage.warning('在未登录时，禁止访问其他页面！')
   }
-})
-
-router.afterEach((to) => {
-  if (isWhiteRoute(to.name)) return
-
-  const tabstore = useTabStore()
-  const label = typeof to.meta?.label === 'string' ? to.meta.label : undefined
-  tabstore.syncRouteTab(to.path, label)
 })
 
 export default router

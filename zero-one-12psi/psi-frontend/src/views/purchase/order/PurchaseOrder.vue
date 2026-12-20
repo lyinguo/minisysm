@@ -333,6 +333,7 @@
 </template>
 
 <script setup lang="ts">
+import { usePageRevisit } from '@/composables/usePageRevisit'
 import { tradeDocumentDefaults } from '@/utils/tradeDocumentDefaults'
 import { purchaseSelectionRows, purchaseEntryPayload } from '@/utils/purchaseEntry'
 import DocumentForm from '@/components/documentform/DocumentForm.vue'
@@ -1601,6 +1602,7 @@ function handleGeneratePurchaseReturn() {
 }
 
 // 在组件挂载后的操作
+usePageRevisit(() => Promise.all([loadSupplierOptions(), loadWarehouseOptions()]))
 onMounted(async () => {
   if (instance) {
     grid.context.componentParent = {

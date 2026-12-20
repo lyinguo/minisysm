@@ -224,6 +224,7 @@
 </template>
 
 <script setup lang="ts">
+import { usePageRevisit } from '@/composables/usePageRevisit'
 import '../styles/common-styles.css'
 import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -472,6 +473,7 @@ const loadWarehouseList = async () => {
 const filteredWarehouses = computed(() => warehouseList.value)
 
 // 生命周期
+usePageRevisit(loadWarehouseList)
 onMounted(() => {
   loadWarehouseList()
   document.addEventListener('click', handleDocumentClick)

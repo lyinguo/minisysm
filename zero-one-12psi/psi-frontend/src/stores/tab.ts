@@ -41,39 +41,19 @@ export const useTabStore = defineStore('tab', {
       if (this.getTabIndex(data.path) !== -1) return
       this.tabs.push(data)
     },
-    /**
-     * 路由跳转后同步标签：确保 tab 存在、activeIndex 合法，并 bump viewKey 刷新内容区
-     */
-    syncRouteTab(path: string, label?: string) {
+    /** 只同步已经生效的路由。切换标签不触发强制刷新。 */
+    syncRouteTab(path: string, label?: string, fullPath = path) {
       if (!path) return
-
-      if (path === this.indexPath) {
-        if (this.activeIndex !== path) this.bumpViewKey()
-        this.activeIndex = path
+      this.activeIndex = path
+      if (path === this.indexPath) return
+      const tab = this.tabs.find(item => item.path === path)
+      if (tab) {
+        tab.fullPath = fullPath
+        if (label) tab.label = label
         return
       }
-
-      if (label) {
-        const idx = this.getTabIndex(path)
-        if (idx === -1) {
-          while (this.tabs.length >= MAX_TABS) {
-            this.tabs.shift()
-          }
-          this.tabs.push({ path, label })
-        } else {
-          this.tabs[idx].label = label
-        }
-      } else if (path !== this.indexPath && this.getTabIndex(path) === -1) {
-        while (this.tabs.length >= MAX_TABS) {
-          this.tabs.shift()
-        }
-        this.tabs.push({ path, label: path })
-      }
-
-      if (this.activeIndex !== path) {
-        this.bumpViewKey()
-      }
-      this.activeIndex = path
+      while (this.tabs.length >= MAX_TABS) this.tabs.shift()
+      this.tabs.push({ path, fullPath, label: label || path })
     },
     bumpViewKey() {
       this.viewKey += 1

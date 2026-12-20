@@ -1,8 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { navigationEntries, usageGuide } from './workspaceNavigation'
+import { navigationEntries, sidebarGroups, usageGuide } from './workspaceNavigation'
 import type { Menu } from '@/apis/login/type'
 
 describe('workspace navigation', () => {
+  it('merges duplicate sibling headings without changing the grants or merging named destinations', () => {
+    const a = { id: 'a', text: '销售明细', icon: '', href: '/detail' }
+    const b = { id: 'b', text: '销售排行', icon: '', href: '/ranking' }
+    const group = { id: '1', text: '销售报表', icon: '', children: [a] }
+    const link = { ...group, id: '3', href: '/other' }
+    const result = sidebarGroups([group, { ...group, id: '2', children: [b] }, link])
+    expect(result).toEqual([{ ...group, children: [a, b] }, link])
+    expect(group.children).toEqual([a])
+  })
   it('searches only configured menu entries with existing local routes, including reports', () => {
     const menus: Menu[] = [{ id: 'root', text: '采购管理', icon: '', children: [
       { id: 'purchase', text: '采购单', icon: '', href: '/purchase-order', hasReport: true },

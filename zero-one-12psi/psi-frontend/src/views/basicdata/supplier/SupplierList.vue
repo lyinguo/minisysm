@@ -364,6 +364,7 @@
 </template>
 
 <script setup lang="ts">
+import { usePageRevisit } from '@/composables/usePageRevisit'
 import { downloadTemplate, supplierHeaders, exportRecords } from '@/utils/masterWorkbook'
 import '../styles/common-styles.css'
 import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
@@ -657,6 +658,7 @@ const updateTableData = () => {
 }
 
 // 生命周期
+usePageRevisit(loadSupplierList)
 onMounted(() => {
   // 初始化表格配置
   initTableConfig()

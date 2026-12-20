@@ -1,5 +1,26 @@
 import type { Menu } from '@/apis/login/type'
 
+/** 同一父级可能分批返回同名的纯分组。仅合并导航展示，不改变原菜单和授权。 */
+export function sidebarGroups(menus: Menu[]): Menu[] {
+  const groups = new Map<string, Menu>()
+  const items: Menu[] = []
+  for (const menu of menus) {
+    if (!menu.children?.length || menu.href || menu.hasReport || !menu.text) {
+      items.push(menu)
+      continue
+    }
+    const group = groups.get(menu.text)
+    if (group) {
+      group.children?.push(...menu.children)
+    } else {
+      const entry = { ...menu, children: [...menu.children] }
+      groups.set(menu.text, entry)
+      items.push(entry)
+    }
+  }
+  return items
+}
+
 export interface NavigationEntry { path: string; label: string; group: string }
 export function navigationEntries(menus: Menu[], exists: (path: string) => boolean): NavigationEntry[] {
   const entries = new Map<string, NavigationEntry>()

@@ -61,6 +61,7 @@
 </template>
 
 <script setup lang="ts">
+import { usePageRevisit } from '@/composables/usePageRevisit'
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { getSerialList, type SerialRow } from '@/apis/warehouse/serial'
@@ -77,19 +78,23 @@ const query = reactive({
   state: null as number | null
 })
 
+let requestVersion = 0
 async function loadList(page = query.pageIndex) {
+  const version = ++requestVersion
   query.pageIndex = page
   loading.value = true
   try {
     const res = await getSerialList({ ...query })
+    if (version !== requestVersion) return
     rows.value = res.data?.rows || []
     total.value = res.data?.total || 0
   } catch (error) {
+    if (version !== requestVersion) return
     rows.value = []
     total.value = 0
     ElMessage.error(error instanceof Error ? error.message : '序列查询失败')
   } finally {
-    loading.value = false
+    if (version === requestVersion) loading.value = false
   }
 }
 
@@ -101,6 +106,7 @@ function handleReset() {
   loadList(1)
 }
 
+usePageRevisit(loadList)
 onMounted(() => loadList(1))
 </script>
 

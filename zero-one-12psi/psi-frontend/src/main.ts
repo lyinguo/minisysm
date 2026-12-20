@@ -17,8 +17,6 @@ import './assets/main.css'
 import * as ElementPlusIconsVue from '@element-plus/icons-vue'
 import '@/assets/lib.css' // 引入公用库CSS
 
-// 使用ElementPlus和FcDesigner
-import FcDesigner from '@form-create/designer'
 import ElementPlus from 'element-plus'
 
 import 'element-plus/dist/index.css'
@@ -29,9 +27,7 @@ const app = createApp(App)
 app.use(createPinia())
 app.use(router)
 
-// 使用ElementPlus和FcDesigner
 app.use(ElementPlus, { locale: zhCn })
-app.use(FcDesigner)
 
 for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
   app.component(key, component)

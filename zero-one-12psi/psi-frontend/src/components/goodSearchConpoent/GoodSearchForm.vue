@@ -775,7 +775,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, watch, onMounted, onBeforeUnmount, onUnmounted, nextTick } from 'vue'
+import { ref, reactive, watch, onMounted, onBeforeUnmount, onUnmounted, onDeactivated, onActivated, nextTick } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import type { SearchFormData, GoodSearchConfig } from './type'
 import NodList from '@/components/lib/NodList.vue'
@@ -1033,6 +1033,12 @@ function disposeGoodSearch() {
   hasSelectOpen.value = false
   hasDatePickerOpen.value = false
   popoverVisible.value = false
+  isClosingSupplierDialog.value = false
+  isClosingPeopleDialog.value = false
+  isClosingUserDialog.value = false
+  isClosingCustomerDialog.value = false
+  isClosingWarehouseDialog.value = false
+  isClosingAccountDialog.value = false
   showSupplierDialog.value = false
   showPeopleDialog.value = false
   showUserDialog.value = false
@@ -1326,8 +1332,17 @@ watch(
 onBeforeRouteLeave(async () => {
   disposeGoodSearch()
   await nextTick()
+  // 后续守卫仍可能取消跳转，此时搜索框必须继续可用。
+  resumeSearch()
   return true
 })
+
+function resumeSearch() {
+  isDisposed = false
+  isManualClose.value = false
+}
+onDeactivated(disposeGoodSearch)
+onActivated(resumeSearch)
 
 // 初始化
 onMounted(() => {
