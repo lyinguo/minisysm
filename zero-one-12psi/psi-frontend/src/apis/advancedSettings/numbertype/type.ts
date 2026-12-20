@@ -12,6 +12,8 @@ export interface ReceiptgetDTO {
   numberType?: string
   /** 编号 */
   number?: number
+  /** 查询结果包含完整编号，生成接口仅返回组成字段 */
+  receipt?: string
   /** 创建时间 */
   create_time?: string
 }

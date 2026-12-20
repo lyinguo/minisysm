@@ -42,6 +42,16 @@ export function navigationEntries(menus: Menu[], exists: (path: string) => boole
 
 export interface UsageGuide { group: string; summary: string; steps: string[]; note?: string }
 const guides: Record<string, UsageGuide> = {
+  '/doc-numbering': {
+    group: '高级设置',
+    summary: '按单据类型生成编号、查询和复制历史编号。生成编号不会创建业务单据。',
+    steps: [
+      '选择采购订单、销售单等单据类型，下方会自动列出这类编号。',
+      '确认需要新编号后，点击“生成编号”。每次生成都会新增一条编号记录。',
+      '要找已有编号，输入完整编号或部分数字，再点击对应行的“复制”。'
+    ],
+    note: '这里的记录仅用于管理编号。查看实际订单、入库或付款情况，请到对应的业务报表。'
+  },
   '/system/backup': { group: '系统设置', summary: '生成并下载当前业务数据库的SQL备份，留存维护前的数据。', steps: ['使用系统管理员账号，检查Docker与MySQL备份环境。', '生成并下载备份，确认浏览器保存SQL文件。', '将备份妥善保管，恢复前先在独立空数据库中验证。'], note: '只备份数据库，不包含上传附件、Redis及服务配置；下载文件包含账号与业务数据，不应上传到公开仓库。' },
   '/dashboard': { group: '工作台', summary: '从业务入口开始，按资料准备、业务录入、结果查询的顺序使用系统。', steps: ['首次使用先维护组织、商品、仓库和往来单位。', '选择采购、销售或库存业务，录入单据并核对明细。', '在对应报表中按日期、单位和商品查看业务结果。'] },
   '/user-manage': { group: '账号与权限', summary: '维护系统登录账号，为用户选择所属组织和角色。', steps: ['先准备组织和角色，再点击“新增用户”。', '填写名称、登录账号、手机号和初始密码；组织和角色均需选择。', '点击“编辑”维护资料，修改已有用户时密码留空表示保持原密码。'], note: '登录账号创建后不能修改；被历史业务引用的用户不能直接删除。' },

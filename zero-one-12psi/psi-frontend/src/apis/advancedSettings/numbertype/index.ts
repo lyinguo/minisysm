@@ -52,9 +52,9 @@ export function addReceiptNumber(data: ReceiptAddNumberDTO): Promise<ReceiptgetJ
  * @param data 删除数据
  * @returns Promise<any> 返回删除结果
  */
-export function removeReceiptNumber(data: ReceiptRemoveNumberDTO): Promise<any> {
+export function removeReceiptNumber(data: ReceiptRemoveNumberDTO) {
   const http = useHttp()
-  return http.delete(currBaseUrl + '/remove-number', { data }) as Promise<any>
+  return http.delete<string>(currBaseUrl + '/remove-number', data)
 }
 
 export default {
