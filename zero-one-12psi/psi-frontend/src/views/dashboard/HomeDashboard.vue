@@ -22,18 +22,41 @@ import {
 } from '@/apis/dashboard/dashboard'
 import dayjs from 'dayjs'
 import { ElMessage } from 'element-plus'
+import PageGuide from '@/components/workspace/PageGuide.vue'
+import {
+  ArrowRight,
+  Coin,
+  TrendCharts,
+  Tickets,
+  Wallet,
+  TopRight,
+  InfoFilled
+} from '@element-plus/icons-vue'
 import GettingStarted from '@/components/workspace/GettingStarted.vue'
 import { useUserStore } from '@/stores/user'
 import { navigationEntries } from '@/utils/workspaceNavigation'
 
 type FundItem = { name: string; value: number }
 
-echarts.use([BarChart, LineChart, PieChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer])
+echarts.use([
+  BarChart,
+  LineChart,
+  PieChart,
+  GridComponent,
+  LegendComponent,
+  TooltipComponent,
+  CanvasRenderer
+])
 
 const router = useRouter()
 const userStore = useUserStore()
-const destinations = computed(() => navigationEntries(userStore.menus || [], path => router.resolve(path).matched.length > 0 && router.resolve(path).name !== 'NotFound'))
-const availablePath = (path: string) => destinations.value.some(entry => entry.path === path)
+const destinations = computed(() =>
+  navigationEntries(
+    userStore.menus || [],
+    (path) => router.resolve(path).matched.length > 0 && router.resolve(path).name !== 'NotFound'
+  )
+)
+const availablePath = (path: string) => destinations.value.some((entry) => entry.path === path)
 const go = (path: string) => {
   if (availablePath(path)) void router.push(path)
   else ElMessage.info('当前入口不可用，请通过顶部搜索或左侧菜单选择业务页面')
@@ -50,6 +73,18 @@ type KpiItem = {
   unit?: string
   to: string
 }
+const metricIcons: Record<string, typeof Coin> = {
+  sales: Coin,
+  gross: TrendCharts,
+  count: Tickets,
+  income: Wallet
+}
+function formatMetric(item: KpiItem) {
+  return Number(item.value).toLocaleString('zh-CN', {
+    minimumFractionDigits: item.key === 'count' ? 0 : 2,
+    maximumFractionDigits: 4
+  })
+}
 const kpis = ref<KpiItem[]>([])
 
 /* ========================= 常用功能 + 汇总信息 ========================= */
@@ -61,7 +96,8 @@ const overviewRef = ref<HTMLDivElement | null>(null)
 let overviewChart: echarts.ECharts | null = null
 
 const chartTitles = ['采购单', '采购退货单', '销售单', '销售退货单', '收款单', '付款单', '库存数据']
-const dots = Array.from({ length: 7 }, (_, i) => i)
+const trendLoading = ref(false)
+const trendError = ref('')
 const activeDot = ref(0)
 const activeTitle = computed(() => chartTitles[activeDot.value])
 const overviewData = ref<{ date: string; value: number }[]>([])
@@ -79,8 +115,8 @@ const totalAsset = computed(() =>
 const fundsRef = ref<HTMLDivElement | null>(null)
 let fundsChart: echarts.ECharts | null = null
 const fundsData = ref<FundItem[]>([])
-const COLOR_NEG = '#8b6f47'
-const COLOR_POS = '#52c41a'
+const COLOR_NEG = '#d58c47'
+const COLOR_POS = '#139888'
 
 /* ========================= 数据获取 ========================= */
 
@@ -91,7 +127,7 @@ async function fetchStatistics() {
   kpis.value = [
     {
       key: 'sales',
-      label: '日销售额',
+      label: '销售额',
       value: data.dailySales.amount,
       rate: data.dailySales.rate,
       unit: '元',
@@ -99,7 +135,7 @@ async function fetchStatistics() {
     },
     {
       key: 'gross',
-      label: '日销售毛利',
+      label: '销售毛利',
       value: data.dailyGross.amount,
       rate: data.dailyGross.rate,
       unit: '元',
@@ -107,7 +143,7 @@ async function fetchStatistics() {
     },
     {
       key: 'count',
-      label: '日销售笔数',
+      label: '销售笔数',
       value: data.dailyCount.amount,
       rate: data.dailyCount.rate,
       unit: '笔',
@@ -115,7 +151,7 @@ async function fetchStatistics() {
     },
     {
       key: 'income',
-      label: '日资金收入',
+      label: '资金收入',
       value: data.dailyIncome.amount,
       rate: data.dailyIncome.rate,
       unit: '元',
@@ -128,7 +164,7 @@ async function fetchStatistics() {
 async function fetchShortcuts() {
   const { data } = await getFunctions()
   if (!data) return
-  shortcuts.value = Array.isArray(data) ? data.filter(item => availablePath(item.to)) : []
+  shortcuts.value = Array.isArray(data) ? data.filter((item) => availablePath(item.to)) : []
 }
 
 // 汇总信息
@@ -171,9 +207,16 @@ async function fetchOverviewData(i = activeDot.value) {
   ]
 
   const fetcher = overviewFetchers[i]
-  const { data } = await fetcher()
+  let data
+  try {
+    data = (await fetcher()).data
+  } catch (err) {
+    if (version !== overviewVersion) return
+    trendError.value = '趋势数据加载失败'
+    throw err
+  }
   if (version !== overviewVersion) return
-  if (!data) {
+  if (!data?.list?.length) {
     overviewChart?.clear()
     if (i < 6) overviewData.value = []
     else stockData.value = []
@@ -212,18 +255,43 @@ function drawOverview() {
 
   if (activeDot.value < 6) {
     const option: EChartsOption = {
-      tooltip: { trigger: 'axis' },
-      grid: { top: 30, left: 40, right: 20, bottom: 30 },
-      xAxis: { type: 'category', boundaryGap: false, data: overviewData.value.map((d) => d.date) },
-      yAxis: { type: 'value' },
+      tooltip: { trigger: 'axis', confine: true },
+      grid: { top: 26, left: 8, right: 22, bottom: 10, containLabel: true },
+      xAxis: {
+        type: 'category',
+        boundaryGap: false,
+        data: overviewData.value.map((d) => d.date),
+        axisTick: { show: false },
+        axisLine: { lineStyle: { color: '#e0eaed' } },
+        axisLabel: {
+          margin: 15,
+          color: '#708792',
+          hideOverlap: true,
+          formatter: (value) => value.replace(/^\d{4}-/, '')
+        }
+      },
+      yAxis: {
+        type: 'value',
+        axisLabel: { color: '#708792' },
+        splitLine: { lineStyle: { type: 'dashed', color: '#e3ebed' } }
+      },
       series: [
         {
           name: activeTitle.value,
           type: 'line',
-          smooth: true,
+          smooth: 0.2,
           symbol: 'circle',
+          symbolSize: 7,
+          showSymbol: overviewData.value.length <= 8,
+          color: COLOR_POS,
+          lineStyle: { width: 3 },
           data: overviewData.value.map((d) => d.value),
-          areaStyle: {}
+          areaStyle: {
+            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+              { offset: 0, color: '#28b89960' },
+              { offset: 1, color: '#28b89904' }
+            ])
+          }
         }
       ]
     }
@@ -231,13 +299,15 @@ function drawOverview() {
   } else {
     const option: EChartsOption = {
       tooltip: { trigger: 'item' },
-      legend: { top: '5%', left: 'center' },
+      legend: { top: '2%', type: 'scroll', left: 'center' },
+      color: ['#139888', '#548ccf', '#eda852', '#9577ca', '#7bc5bb', '#70a6b2'],
       series: [
         {
           name: '库存分布',
           type: 'pie',
           radius: ['40%', '70%'],
-          avoidLabelOverlap: false,
+          avoidLabelOverlap: true,
+          center: ['50%', '55%'],
           label: { show: true, formatter: '{b}: {c}' },
           data: stockData.value
         }
@@ -247,9 +317,21 @@ function drawOverview() {
   }
 }
 
-function hoverDot(i: number) {
+async function changeTrend(i: number) {
   activeDot.value = i
-  fetchOverviewData(i)
+  trendLoading.value = true
+  trendError.value = ''
+  overviewChart?.clear()
+  overviewData.value = []
+  stockData.value = []
+  const version = overviewVersion + 1
+  try {
+    await fetchOverviewData(i)
+  } catch {
+    // 当前请求失败时显示重试入口，过期请求不会替换新数据。
+  } finally {
+    if (overviewVersion === version) trendLoading.value = false
+  }
 }
 
 function drawFunds() {
@@ -275,11 +357,11 @@ function drawFunds() {
 
   const option: EChartsOption = {
     tooltip: { trigger: 'item', formatter: '{b}：{c}' },
-    grid: { top: 20, left: 60, right: 20, bottom: 80 },
+    grid: { top: 20, left: 10, right: 16, bottom: 8, containLabel: true },
     xAxis: {
       type: 'category',
       data: categories,
-      axisLabel: { color: '#666', fontSize: 13, formatter: (value: string) => wrapLabel(value) },
+      axisLabel: { color: '#708792', fontSize: 13, formatter: (value: string) => wrapLabel(value) },
 
       axisLine: { lineStyle: { color: '#ccc' } },
       axisTick: { show: false }
@@ -287,14 +369,14 @@ function drawFunds() {
     yAxis: {
       type: 'value',
       axisLine: { show: false },
-      axisLabel: { color: '#666' },
-      splitLine: { lineStyle: { color: '#e9e9e9' } }
+      axisLabel: { color: '#708792' },
+      splitLine: { lineStyle: { type: 'dashed', color: '#e3ebed' } }
     },
     series: [
       {
         type: 'bar',
         data: seriesData,
-        barWidth: 100,
+        barMaxWidth: 42,
         label: { show: true, position: 'top', color: '#333', fontWeight: 600, formatter: '{c}' },
         itemStyle: { borderRadius: [4, 4, 0, 0] }
       }
@@ -305,9 +387,15 @@ function drawFunds() {
 }
 
 /* ========================= 生命周期 ========================= */
-const resizeCharts = () => { overviewChart?.resize(); fundsChart?.resize() }
+const resizeCharts = () => {
+  overviewChart?.resize()
+  fundsChart?.resize()
+}
+let chartObserver: ResizeObserver | undefined
 onMounted(async () => {
-  window.addEventListener('resize', resizeCharts)
+  chartObserver = new ResizeObserver(resizeCharts)
+  if (overviewRef.value) chartObserver.observe(overviewRef.value)
+  if (fundsRef.value) chartObserver.observe(fundsRef.value)
   const results = await Promise.allSettled([
     fetchStatistics(),
     fetchShortcuts(),
@@ -316,13 +404,13 @@ onMounted(async () => {
     fetchFundsData(),
     fetchOverviewData(0)
   ])
-  failedSections.value = results.filter(result => result.status === 'rejected').length
+  failedSections.value = results.filter((result) => result.status === 'rejected').length
   dashboardLoading.value = false
 })
 
 onBeforeUnmount(() => {
   overviewVersion++
-  window.removeEventListener('resize', resizeCharts)
+  chartObserver?.disconnect()
   overviewChart?.dispose()
   fundsChart?.dispose()
 })
@@ -330,82 +418,163 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="home">
-    <GettingStarted />
-    <el-alert v-if="failedSections" title="部分统计暂未加载成功，可继续使用业务入口，稍后刷新页面重试。" type="warning" :closable="false" show-icon />
-    <div class="dashboard-section-heading"><h2>经营概览</h2><span>统计数据以已录入的业务为准</span></div>
-    <!-- 顶部统计 -->
-    <div v-if="kpis.length || dashboardLoading" v-loading="dashboardLoading" class="top-row">
-      <button v-for="item in kpis" :key="item.key" type="button" class="kpi-card hoverable" :disabled="!availablePath(item.to)" :title="availablePath(item.to) ? '查看相关报表' : '当前账号没有相关报表入口'" @click="go(item.to)">
-        <div class="kpi-header">
-          <span>{{ item.label }}</span>
-        </div>
-        <div class="kpi-body">
-          <div class="amount">{{ item.value }}{{ item.unit }}</div>
-          <div class="rate" :style="{ color: item.rate >= 0 ? '#4caf50' : '#f44336' }">
-            {{ item.rate }}%
-          </div>
-        </div>
-      </button>
-    </div>
+    <PageGuide />
+    <el-alert
+      v-if="failedSections"
+      title="部分统计加载失败，可继续使用业务入口，稍后刷新重试。"
+      type="warning"
+      :closable="false"
+      show-icon
+    />
+    <section aria-label="今日经营概览">
+      <div class="dashboard-section-heading">
+        <h2>今日经营概览</h2>
+        <el-tooltip
+          placement="top"
+          content="对比值按今日数值除以昨日数值计算。今日为零时显示 0%，昨日为零且今日有数值时显示 100%。"
+        >
+          <button class="comparison" type="button">
+            <el-icon><InfoFilled /></el-icon>昨日对比说明
+          </button>
+        </el-tooltip>
+      </div>
+      <div v-if="kpis.length || dashboardLoading" v-loading="dashboardLoading" class="top-row">
+        <button
+          v-for="item in kpis"
+          :key="item.key"
+          type="button"
+          class="kpi-card"
+          :disabled="!availablePath(item.to)"
+          :title="availablePath(item.to) ? '查看相关报表' : '当前账号没有相关报表入口'"
+          @click="go(item.to)"
+        >
+          <span class="kpi-header">
+            <span class="icon-tile"
+              ><el-icon><component :is="metricIcons[item.key]" /></el-icon
+            ></span>
+            {{ item.label }}
+            <el-icon v-if="availablePath(item.to)" class="metric-link"><TopRight /></el-icon>
+          </span>
+          <span class="kpi-body">
+            <span class="amount"
+              >{{ formatMetric(item) }} <small>{{ item.unit }}</small></span
+            >
+            <span class="rate">昨日对比 {{ item.rate }}%</span>
+          </span>
+        </button>
+      </div>
+    </section>
 
-    <!-- 常用功能 & 汇总信息 -->
     <div class="section">
       <div class="panel">
-        <div class="panel-title">常用功能</div>
-        <div class="panel-content shortcuts">
-          <div v-for="s in shortcuts" :key="s.label" class="shortcut hoverable" @click="go(s.to)">
-            <span>{{ s.label }}</span>
+        <div class="panel-title">
+          <div>
+            <h2>业务趋势</h2>
+            <small v-if="activeDot < 6 && overviewData.length" class="trend-period">
+              {{ overviewData[0].date }} 至 {{ overviewData[overviewData.length - 1].date }}
+            </small>
           </div>
-          <p v-if="!shortcuts.length" class="dashboard-empty">可从上方业务入口或顶部功能搜索开始。</p>
+          <el-select
+            :model-value="activeDot"
+            aria-label="趋势统计类型"
+            class="trend-select"
+            @change="changeTrend"
+          >
+            <el-option v-for="(title, i) in chartTitles" :key="title" :value="i" :label="title" />
+          </el-select>
+        </div>
+        <div v-loading="trendLoading" class="chart-panel">
+          <div
+            ref="overviewRef"
+            class="chart"
+            role="img"
+            :aria-label="activeTitle + '统计图'"
+          ></div>
+          <el-empty
+            v-if="
+              !dashboardLoading &&
+              !trendLoading &&
+              !(activeDot < 6 ? overviewData.length : stockData.length)
+            "
+            :description="trendError || '暂无可用统计数据'"
+            :image-size="64"
+          >
+            <el-button v-if="trendError" @click="changeTrend(activeDot)">重新加载</el-button>
+          </el-empty>
         </div>
       </div>
+      <GettingStarted class="panel" />
+    </div>
 
+    <div class="section">
       <div class="panel">
-        <div class="panel-title">汇总信息</div>
-        <div class="panel-content summary">
-          <div v-for="s in summary" :key="s.label" class="summary-item hoverable" @click="go(s.to)">
-            <div class="name">{{ s.label }}</div>
-            <div class="num">{{ s.value }}</div>
-          </div>
+        <h2>常用功能</h2>
+        <div class="shortcuts">
+          <button
+            v-for="s in shortcuts"
+            :key="s.to"
+            type="button"
+            class="shortcut"
+            @click="go(s.to)"
+          >
+            {{ s.label }}<el-icon><ArrowRight /></el-icon>
+          </button>
+          <p v-if="!shortcuts.length" class="dashboard-empty">可从业务入口或顶部功能搜索开始。</p>
+        </div>
+      </div>
+      <div class="panel">
+        <h2>汇总信息</h2>
+        <div class="summary">
+          <button
+            v-for="s in summary"
+            :key="s.label"
+            type="button"
+            class="summary-item"
+            :disabled="!availablePath(s.to)"
+            @click="go(s.to)"
+          >
+            <span>{{ s.label }}</span
+            ><strong>{{ s.value }}</strong>
+          </button>
         </div>
       </div>
     </div>
-
-    <!-- 数据概览 -->
-    <div class="panel">
-      <div class="panel-title flex-between">
-        <span>{{ activeTitle }}</span>
-        <div class="dots">
-          <span
-            v-for="i in dots"
-            :key="i"
-            class="dot"
-            :class="{ active: activeDot === i }"
-            role="button" tabindex="0" :aria-label="'查看' + chartTitles[i]" :title="chartTitles[i]" :aria-pressed="activeDot === i"
-            @click="hoverDot(i)" @keydown.enter="hoverDot(i)" @keydown.space.prevent="hoverDot(i)"
-          >{{ chartTitles[i] }}</span>
-        </div>
-      </div>
-      <div class="chart-panel"><div ref="overviewRef" class="chart"></div><el-empty v-if="!dashboardLoading && !(activeDot < 6 ? overviewData.length : stockData.length)" description="暂无可用统计数据" :image-size="64" /></div>
-    </div>
-
-    <!-- 底部资产 & 资金 -->
-    <div class="bottom">
+    <div class="section bottom">
       <div class="panel">
-        <div class="panel-title">资产数据</div>
-        <div v-if="assets.length" class="total">总资产：{{ totalAsset.toFixed(2) }} 元</div>
+        <h2>资产数据</h2>
+        <div v-if="assets.length" class="total">
+          总资产
+          {{
+            totalAsset.toLocaleString('zh-CN', {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2
+            })
+          }}
+          元
+        </div>
         <el-empty v-else-if="!dashboardLoading" description="暂无可用资产数据" :image-size="64" />
-        <div class="asset-list">
-          <div v-for="a in assets" :key="a.label" class="asset-item hoverable" @click="go(a.to)">
-            <div class="left">{{ a.label }}</div>
-            <div class="right">{{ a.value }}</div>
-          </div>
-        </div>
+        <button
+          v-for="a in assets"
+          :key="a.label"
+          type="button"
+          class="asset-item"
+          :disabled="!availablePath(a.to)"
+          @click="go(a.to)"
+        >
+          <span>{{ a.label }}</span
+          ><strong>{{ a.value }}</strong>
+        </button>
       </div>
-
       <div class="panel">
-        <div class="panel-title">资金数据</div>
-        <div class="chart-panel"><div ref="fundsRef" class="funds-chart"></div><el-empty v-if="!dashboardLoading && !fundsData.length" description="暂无可用资金数据" :image-size="64" /></div>
+        <h2>资金数据</h2>
+        <div class="chart-panel">
+          <div ref="fundsRef" class="funds-chart" role="img" aria-label="资金统计图"></div>
+          <el-empty
+            v-if="!dashboardLoading && !fundsData.length"
+            description="暂无可用资金数据"
+            :image-size="64"
+          />
+        </div>
       </div>
     </div>
   </div>
@@ -413,148 +582,275 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .home {
-  padding: 16px;
-  background: #f6f8fa;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 20px;
+  padding-bottom: 8px;
+  color: var(--psi-ink);
+  font-variant-numeric: tabular-nums;
 }
-.top-row {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 12px;
+h2 {
+  font-size: 17px;
+  font-weight: 660;
+  line-height: 1.5;
 }
-.kpi-card {
-  background: #fff;
-  border-radius: 10px;
-  padding: 14px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+.dashboard-section-heading,
+.panel-title,
+.kpi-body,
+.asset-item,
+.shortcut {
   display: flex;
-  flex-direction: column;
   justify-content: space-between;
+  align-items: center;
+  gap: 10px;
 }
-.kpi-header {
-  font-weight: 600;
-  color: #666;
+.dashboard-section-heading {
+  margin-bottom: 12px;
 }
-.kpi-body {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+button {
+  background: none;
+  padding: 0;
+  border: 0;
+  text-align: left;
+  color: inherit;
+  font-size: 14px;
 }
-.amount {
-  font-size: 20px;
-  font-weight: 700;
+button:enabled {
+  cursor: pointer;
 }
-.rate {
-  font-weight: 600;
+.comparison {
+  color: var(--psi-muted);
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  font-size: 12px;
 }
-
+.top-row,
 .section {
   display: grid;
-  grid-template-columns: 1.1fr 1fr;
-  gap: 12px;
+  gap: 18px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
+.top-row {
+  min-height: 110px;
+}
+.section {
+  grid-template-columns: minmax(0, 1.9fr) minmax(340px, 1fr);
+}
+.bottom {
+  grid-template-columns: minmax(320px, 1fr) minmax(0, 1.6fr);
+}
+.kpi-card,
 .panel {
   background: #fff;
-  border-radius: 10px;
-  padding: 12px;
+  border: 1px solid var(--psi-border);
+  border-radius: 14px;
+  padding: 20px 22px;
+  box-shadow: var(--psi-shadow);
+  min-width: 0;
 }
-.panel-title {
-  font-weight: 600;
-  border-bottom: 1px solid #eee;
-  padding-bottom: 6px;
-}
-.shortcuts {
-  display: flex;
-  justify-content: space-around;
-  padding-top: 10px;
-}
-.shortcut {
-  background: #fafafa;
-  padding: 14px 0;
-  width: 22%;
-  text-align: center;
-  border-radius: 8px;
-  border: 1px solid #f1f1f1;
-}
-.summary {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  padding-top: 10px;
-}
-.summary-item {
-  background: #fafafa;
-  border-radius: 8px;
-  border: 1px solid #f1f1f1;
-  padding: 10px;
-}
-.name {
-  color: #666;
-}
-.num {
-  font-size: 20px;
-  font-weight: 700;
-  margin-top: 4px;
-}
-
-.chart {
-  height: 320px;
-}
-
-.dots {
-  display: flex;
-  gap: 8px;
-}
-.dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #ccc;
-}
-.dot.active {
-  background: #333;
-}
-
-.bottom {
-  display: grid;
-  grid-template-columns: 1fr 1.4fr;
-  gap: 12px;
-}
-.total {
-  font-weight: 600;
-  padding: 8px 0;
-}
-.asset-list {
+.kpi-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 14px;
+  transition:
+    box-shadow 0.2s,
+    border-color 0.2s;
 }
-.asset-item {
-  background: #fafafa;
-  border: 1px solid #f1f1f1;
-  border-radius: 8px;
-  padding: 8px 12px;
+.kpi-card:enabled:hover {
+  border-color: #8bc8bf;
+  box-shadow: 0 5px 18px #2969560d;
+}
+.kpi-header {
   display: flex;
-  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-weight: 550;
+  color: #405964;
+  width: 100%;
+}
+.icon-tile {
+  height: 34px;
+  width: 34px;
+  display: grid;
+  place-items: center;
+  font-size: 19px;
+  border-radius: 10px;
+  color: #087e72;
+  background: #def5ef;
+}
+.kpi-card:nth-child(2) .icon-tile {
+  background: #e8f1ff;
+  color: #4176ca;
+}
+.kpi-card:nth-child(3) .icon-tile {
+  background: #f1ebfc;
+  color: #7a5dc0;
+}
+.kpi-card:nth-child(4) .icon-tile {
+  background: #fff2dc;
+  color: #b8751b;
+}
+.metric-link {
+  margin-left: auto;
+  color: #93a6ad;
+  font-size: 16px;
+}
+.kpi-card:hover .metric-link {
+  color: var(--psi-accent);
+}
+.kpi-body {
+  flex-wrap: wrap;
+  align-items: baseline;
+  width: 100%;
+  gap: 3px 10px;
+}
+.amount {
+  font-size: clamp(23px, 1.95vw, 32px);
+  font-weight: 650;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.amount small {
+  font-size: 13px;
+  font-weight: 500;
+  color: #526c77;
+}
+.rate {
+  font-size: 12px;
+  color: var(--psi-muted);
+}
+.trend-select {
+  width: 142px;
+}
+.chart-panel {
+  position: relative;
+}
+.trend-period {
+  font-size: 12px;
+  color: var(--psi-muted);
+}
+.chart {
+  height: 285px;
+  margin-top: 6px;
 }
 .funds-chart {
   height: 260px;
+}
+.chart-panel > .el-empty {
+  position: absolute;
+  inset: 0;
+}
+.shortcuts,
+.summary {
+  display: grid;
+  gap: 10px;
+  margin-top: 18px;
+}
+.shortcuts {
+  grid-template-columns: repeat(auto-fit, minmax(min(138px, 100%), 1fr));
+}
+.shortcut {
+  background: #f4f8f8;
+  color: #365b63;
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 13px;
+}
+.shortcut .el-icon {
+  color: #94abb1;
+}
+.summary {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.summary-item {
+  color: var(--psi-muted);
+  text-align: center;
+  padding-block: 8px;
+  border-radius: 8px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.summary-item strong {
+  display: block;
+  margin-top: 5px;
+  font-size: 21px;
+  font-weight: 630;
+  color: var(--psi-ink);
+}
+.dashboard-empty {
+  grid-column: 1/-1;
+  font-size: 13px;
+  color: var(--psi-muted);
+}
+.total {
+  padding: 18px 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--psi-accent);
+}
+.asset-item {
   width: 100%;
+  padding: 12px 8px;
+  color: #506973;
+  border-top: 1px solid #e9eff2;
 }
-.hoverable {
-  cursor: pointer;
-  transition: 0.1s;
+.asset-item strong {
+  font-weight: 600;
+  color: var(--psi-ink);
 }
-.hoverable:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.06);
+:is(.asset-item, .shortcut, .summary-item):enabled:hover {
+  color: var(--psi-accent);
+  background: var(--el-color-primary-light-9);
+}
+@media (max-width: 1300px) {
+  .kpi-card,
+  .panel {
+    padding: 17px;
+  }
+  .top-row,
+  .section {
+    gap: 14px;
+  }
+}
+@media (max-width: 1050px) {
+  .top-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .section {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 699px) {
+  .home {
+    gap: 16px;
+  }
+  .top-row {
+    gap: 10px;
+  }
+  .kpi-card {
+    padding: 13px;
+    gap: 10px;
+  }
+  .kpi-header {
+    font-size: 13px;
+    gap: 7px;
+  }
+  .icon-tile {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    font-size: 16px;
+  }
+  .chart,
+  .funds-chart {
+    height: 238px;
+  }
+  .trend-select {
+    width: 122px;
+  }
+  h2 {
+    font-size: 16px;
+  }
 }
 </style>
-
-<style scoped>
-.home{padding:0;background:transparent;gap:20px}.dashboard-section-heading{display:flex;align-items:center;gap:12px;margin:8px 0 -6px}.dashboard-section-heading h2{font-size:17px;font-weight:600;color:#26344a}.dashboard-section-heading span{font-size:12px;color:#8490a3}.kpi-card{border:1px solid #e5eaf1;box-shadow:none;min-height:115px;text-align:left;font:inherit;gap:16px;padding:20px}.kpi-card:disabled{cursor:default;opacity:.8}.kpi-card:disabled:hover{transform:none;box-shadow:none}.amount{font-size:27px;font-variant-numeric:tabular-nums;color:#26344a}.rate{font-size:12px}.panel{border:1px solid #e5eaf1;padding:20px}.panel-title{padding-bottom:14px;color:#34455f;font-size:14px;gap:16px;flex-wrap:wrap}.dots{flex-wrap:wrap;gap:5px}.dot{width:auto;height:auto;border-radius:6px;padding:5px 9px;font-size:11px;line-height:1.4;background:#f3f6fb;color:#7a899f;cursor:pointer}.dot.active{background:#ecf2ff;color:#3565dc}.dashboard-empty{font-size:13px;color:#8a95a6;padding:14px 0}.shortcut{border-radius:8px;background:#f5f8ff;color:#4c6ba8}.asset-item{background:#f8faff;border:0}.total{color:#3565dc;font-size:18px;padding:20px 0}
-@media(max-width:1050px){.top-row{grid-template-columns:repeat(2,minmax(0,1fr))}.section,.bottom{grid-template-columns:1fr}.panel{padding:16px}}@media(max-width:560px){.top-row{grid-template-columns:1fr}.dashboard-section-heading{align-items:flex-start;flex-direction:column;gap:4px}.amount{font-size:24px}.chart{height:260px}}
-</style>
-
-<style scoped>.chart-panel{position:relative}.chart-panel>.el-empty{position:absolute;inset:0;pointer-events:none}</style>

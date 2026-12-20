@@ -1,52 +1,268 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { QuestionFilled, ArrowRight } from '@element-plus/icons-vue'
+import { QuestionFilled, Calendar, List, Plus } from '@element-plus/icons-vue'
+import LogisticsArt from './LogisticsArt.vue'
 import { navigationEntries, usageGuide } from '@/utils/workspaceNavigation'
 import { useUserStore } from '@/stores/user'
 const route = useRoute()
 const router = useRouter()
 const user = useUserStore()
+const dashboard = computed(() => route.path === '/dashboard')
+const dateLabel = new Intl.DateTimeFormat('zh-CN', {
+  year: 'numeric',
+  month: 'long',
+  day: 'numeric',
+  weekday: 'long'
+}).format(new Date())
+const entries = computed(() =>
+  navigationEntries(user.menus || [], (path) => {
+    const match = router.resolve(path)
+    return match.matched.length > 0 && match.name !== 'NotFound'
+  })
+)
+const quickEntries = computed(() =>
+  [
+    { path: '/sales-booking', label: '新建销售订单' },
+    { path: '/purchase-booking', label: '新建采购订单' }
+  ].filter((item) => entries.value.some((entry) => entry.path === item.path))
+)
 const relatedPage = computed(() => {
   const match = route.path.match(/^\/(purchase|sales)-(booking|order|return)(-report)?$/)
   if (!match) return undefined
   const path = match[3] ? route.path.replace(/-report$/, '') : route.path + '-report'
-  const target = navigationEntries(user.menus, value => router.resolve(value).matched.length > 0).find(entry => entry.path === path)
+  const target = entries.value.find((entry) => entry.path === path)
   if (!target) return undefined
   return { path, label: match[3] ? '前往开单' : '查询已保存单据' }
 })
 const open = ref(false)
 const guide = computed(() => usageGuide(route.path))
-const title = computed(() => route.path === '/dashboard' ? '工作台' : String(route.meta.label || guide.value.group))
-watch(() => route.path, () => { open.value = false })
+const title = computed(() =>
+  route.path === '/dashboard' ? '工作台' : String(route.meta.label || guide.value.group)
+)
+watch(
+  () => route.path,
+  () => {
+    open.value = false
+  }
+)
 </script>
 <template>
-  <section class="page-guide" aria-label="当前页面说明">
+  <section class="page-guide" :class="{ welcome: dashboard }" aria-label="当前页面说明">
     <div class="page-guide__heading">
+      <LogisticsArt v-if="dashboard" class="welcome-art" />
       <div class="page-guide__copy">
-        <div class="page-guide__breadcrumb">{{ guide.group }} <template v-if="title !== guide.group"><el-icon><ArrowRight /></el-icon> {{ title }}</template></div>
-        <h1>{{ title }}</h1>
-        <p>{{ guide.summary }}</p>
+        <template v-if="dashboard">
+          <div class="today">
+            <el-icon><Calendar /></el-icon>{{ dateLabel }}
+          </div>
+          <h1>欢迎回来，{{ user.user?.username || '用户' }}</h1>
+        </template>
+        <template v-else>
+          <h1>{{ title }}</h1>
+          <p>{{ guide.summary }}</p>
+        </template>
       </div>
       <div class="page-guide__actions">
-        <el-button v-if="relatedPage" type="primary" plain @click="router.push(relatedPage.path)">{{ relatedPage.label }}</el-button>
-        <el-button :icon="QuestionFilled" :aria-expanded="open" aria-controls="page-operation-guide" @click="open = !open">{{ open ? '收起指引' : '如何使用' }}</el-button>
+        <template v-if="dashboard">
+          <el-button
+            v-for="entry in quickEntries"
+            :key="entry.path"
+            :icon="Plus"
+            type="primary"
+            :plain="entry.path === '/purchase-booking'"
+            @click="router.push(entry.path)"
+          >
+            {{ entry.label }}
+          </el-button>
+        </template>
+        <el-button
+          v-if="relatedPage"
+          type="primary"
+          :icon="List"
+          @click="router.push(relatedPage.path)"
+          >{{ relatedPage.label }}</el-button
+        >
+        <el-button
+          :icon="QuestionFilled"
+          :aria-expanded="open"
+          aria-controls="page-operation-guide"
+          @click="open = !open"
+          >{{ open ? '收起指引' : '如何使用' }}</el-button
+        >
       </div>
     </div>
     <div v-if="open" id="page-operation-guide" class="page-guide__instructions">
-      <ol><li v-for="step in guide.steps" :key="step">{{ step }}</li></ol>
+      <ol>
+        <li v-for="step in guide.steps" :key="step">{{ step }}</li>
+      </ol>
       <p v-if="guide.note" class="page-guide__note">{{ guide.note }}</p>
     </div>
   </section>
 </template>
 <style scoped>
-.page-guide{flex:none;padding:22px 26px 18px;background:#fff;border-bottom:1px solid var(--psi-border,#e5eaf1)}
-.page-guide__heading{display:flex;align-items:center;justify-content:space-between;gap:24px}.page-guide__copy{min-width:0}
-.page-guide__actions{display:flex;gap:8px;flex-wrap:wrap;flex:none}.page-guide__actions .el-button+.el-button{margin-left:0}
-.page-guide__breadcrumb{display:flex;align-items:center;gap:8px;font-size:12px;color:#8490a3;margin-bottom:7px}
-h1{font-size:23px;line-height:1.35;font-weight:650;color:#1d2b43;margin:0 0 6px}p{margin:0;color:#68788f;font-size:13px;line-height:1.7}
-.page-guide__instructions{background:#f3f7ff;border:1px solid #dee8ff;border-radius:10px;margin-top:16px;padding:14px 18px}
-ol{padding-left:20px;display:grid;gap:7px;color:#3c506e;font-size:13px}.page-guide__note{margin-top:12px;color:#716034}
-@media(max-width:720px){.page-guide__heading{flex-wrap:wrap}.page-guide__actions{width:100%}.page-guide__actions .el-button{padding:8px;font-size:12px}}
-@media(max-width:720px){.page-guide{padding:14px 16px}.page-guide__heading{align-items:flex-start;gap:12px}h1{font-size:20px}.page-guide__breadcrumb{display:none}.page-guide__heading>.el-button{padding:8px;font-size:12px}p{font-size:12px}}
+.page-guide {
+  flex: none;
+  padding: 22px var(--psi-gutter) 0;
+  color: var(--psi-ink);
+}
+.page-guide__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 22px;
+}
+.page-guide__copy {
+  min-width: 0;
+}
+.page-guide__actions {
+  display: flex;
+  gap: 9px;
+  flex-wrap: wrap;
+  flex: none;
+}
+.page-guide__actions .el-button {
+  height: 35px;
+  font-size: 13px;
+  margin: 0;
+}
+h1 {
+  font-size: 23px;
+  font-weight: 670;
+  line-height: 1.38;
+  margin: 0 0 5px;
+  overflow-wrap: anywhere;
+}
+p {
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--psi-muted);
+}
+.page-guide__instructions {
+  background: white;
+  border: 1px solid var(--psi-border);
+  border-radius: 12px;
+  margin-top: 12px;
+  padding: 14px 18px;
+  max-height: 28vh;
+  overflow: auto;
+}
+ol {
+  padding-left: 20px;
+  display: grid;
+  gap: 7px;
+  font-size: 13px;
+}
+.page-guide__note {
+  margin-top: 12px;
+  color: #775827;
+}
+.welcome {
+  padding: 0;
+}
+.welcome .page-guide__heading {
+  position: relative;
+  overflow: hidden;
+  padding: 24px 30px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 18px;
+  border: 1px solid #d1e8e4;
+  border-radius: 16px;
+  background: linear-gradient(108deg, #f5fcfa 8%, #e5f6f2 52%, #ceede7 100%);
+}
+.welcome .page-guide__copy,
+.welcome .page-guide__actions {
+  position: relative;
+  max-width: 60%;
+}
+.welcome h1 {
+  margin: 6px 0 0;
+  font-size: 26px;
+}
+.today {
+  color: #42786f;
+  font-size: 13px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.today .el-icon {
+  font-size: 16px;
+}
+.welcome-art {
+  position: absolute;
+  height: 112%;
+  width: 48%;
+  right: 2%;
+  top: 0;
+}
+.welcome .el-button.is-plain {
+  background: #fff;
+  border-color: #90cbbf;
+}
+.welcome .el-button.is-plain:hover {
+  background: var(--psi-accent);
+}
+@media (max-width: 860px) {
+  .welcome .page-guide__heading {
+    padding: 20px;
+  }
+  .welcome .page-guide__actions {
+    max-width: none;
+  }
+  .welcome-art {
+    height: 80%;
+    top: -3%;
+    right: 0;
+    width: 38%;
+  }
+}
+@media (max-width: 720px) {
+  .page-guide {
+    padding: 14px var(--psi-gutter) 0;
+  }
+  .page-guide__heading {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  h1 {
+    font-size: 20px;
+  }
+  p {
+    font-size: 12px;
+  }
+  .page-guide__actions {
+    max-width: 100%;
+    gap: 6px;
+  }
+  .page-guide__actions .el-button {
+    padding-inline: 9px;
+    font-size: 12px;
+  }
+  .welcome {
+    padding: 0;
+  }
+  .welcome .page-guide__heading {
+    padding: 16px;
+    gap: 15px;
+  }
+  .welcome h1 {
+    font-size: 20px;
+  }
+  .welcome-art {
+    height: 68%;
+    right: -12px;
+    width: 44%;
+  }
+  .welcome .page-guide__actions .el-button {
+    padding-inline: 7px;
+  }
+  .today {
+    font-size: 11px;
+    gap: 4px;
+  }
+}
 </style>

@@ -12,76 +12,100 @@ const viewport = ref<HTMLElement>()
 const offsets = new Map<string, { address: string; top: number; left: number }>()
 // 只保留可安全恢复的页面。带单据定位参数的链接、权限、结算和审核页面重新读取。
 const cacheable = new Set([
-  '/customer-manage', '/supplier-manage', '/product-manage', '/warehouse-manage', '/fund-account',
-  '/inventory-query', '/batch-query', '/serial-query',
-  '/purchase-booking-report', '/purchase-order-report', '/sales-booking-report', '/sales-order-report',
+  '/customer-manage',
+  '/supplier-manage',
+  '/product-manage',
+  '/warehouse-manage',
+  '/fund-account',
+  '/inventory-query',
+  '/batch-query',
+  '/serial-query',
+  '/purchase-booking-report',
+  '/purchase-order-report',
+  '/sales-booking-report',
+  '/sales-order-report',
   ...entryPages
 ])
 const listLimit = 8
 const recent = ref<{ path: string; version: number }[]>([])
-const retained = computed(() => recent.value.filter(item => store.getTabIndex(item.path) >= 0))
-const activeCached = computed(() => retained.value.some(item => item.path === route.path))
+const retained = computed(() => recent.value.filter((item) => store.getTabIndex(item.path) >= 0))
+const activeCached = computed(() => retained.value.some((item) => item.path === route.path))
 
-watch(() => store.tabs.map(tab => tab.path), paths => {
-  recent.value = recent.value.filter(item => paths.includes(item.path))
-  for (const path of offsets.keys()) {
-    if (path !== store.indexPath && !paths.includes(path)) offsets.delete(path)
-  }
-})
-
-watch([() => route.fullPath, () => store.viewKey], ([fullPath, version], previous, invalidate) => {
-  const path = route.path
-  const oldAddress = previous[0] ?? ''
-  const oldPath = oldAddress.split(/[?#]/)[0]
-  // 退货页自行处理来源和草稿参数，保存、关闭弹窗时保留当前视图和滚动位置。
-  if (salesReturnPages.has(path) && path === oldPath && version === previous[1]) return
-  if (oldPath && viewport.value && oldPath !== path) {
-    offsets.set(oldPath, { address: oldAddress, top: viewport.value.scrollTop, left: viewport.value.scrollLeft })
-  }
-  if (oldPath === path || version !== previous[1]) offsets.delete(path)
-  const others = recent.value.filter(item => item.path !== path)
-  if (cacheable.has(path) && fullPath === path) {
-    const cached = recent.value.find(item => item.path === path)
-    others.push(cached && version === previous[1] ? cached : { path, version })
-  }
-  const entries = others.filter(item => entryPages.has(item.path))
-  const lists = others.filter(item => !entryPages.has(item.path))
-  recent.value = [...entries, ...lists.slice(-listLimit)]
-
-  // 对应完整地址恢复位置。异步列表填充后再定位，用户开始滚动即停止。
-  const saved = offsets.get(path)
-  let cancelled = false
-  let dispose = () => {}
-  invalidate(() => { cancelled = true; dispose() })
-  void nextTick(() => {
-    const el = viewport.value
-    if (cancelled || !el || route.fullPath !== fullPath) return
-    if (!saved || saved.address !== fullPath) {
-      el.scrollTop = el.scrollLeft = 0
-      return
+watch(
+  () => store.tabs.map((tab) => tab.path),
+  (paths) => {
+    recent.value = recent.value.filter((item) => paths.includes(item.path))
+    for (const path of offsets.keys()) {
+      if (path !== store.indexPath && !paths.includes(path)) offsets.delete(path)
     }
-    function restore() {
+  }
+)
+
+watch(
+  [() => route.fullPath, () => store.viewKey],
+  ([fullPath, version], previous, invalidate) => {
+    const path = route.path
+    const oldAddress = previous[0] ?? ''
+    const oldPath = oldAddress.split(/[?#]/)[0]
+    // 退货页自行处理来源和草稿参数，保存、关闭弹窗时保留当前视图和滚动位置。
+    if (salesReturnPages.has(path) && path === oldPath && version === previous[1]) return
+    if (oldPath && viewport.value && oldPath !== path) {
+      offsets.set(oldPath, {
+        address: oldAddress,
+        top: viewport.value.scrollTop,
+        left: viewport.value.scrollLeft
+      })
+    }
+    if (oldPath === path || version !== previous[1]) offsets.delete(path)
+    const others = recent.value.filter((item) => item.path !== path)
+    if (cacheable.has(path) && fullPath === path) {
+      const cached = recent.value.find((item) => item.path === path)
+      others.push(cached && version === previous[1] ? cached : { path, version })
+    }
+    const entries = others.filter((item) => entryPages.has(item.path))
+    const lists = others.filter((item) => !entryPages.has(item.path))
+    recent.value = [...entries, ...lists.slice(-listLimit)]
+
+    // 对应完整地址恢复位置。异步列表填充后再定位，用户开始滚动即停止。
+    const saved = offsets.get(path)
+    let cancelled = false
+    let dispose = () => {}
+    invalidate(() => {
+      cancelled = true
+      dispose()
+    })
+    void nextTick(() => {
+      const el = viewport.value
       if (cancelled || !el || route.fullPath !== fullPath) return
-      el.scrollTop = saved!.top
-      el.scrollLeft = saved!.left
-      if (Math.abs(el.scrollTop - saved!.top) < 1 && Math.abs(el.scrollLeft - saved!.left) < 1) dispose()
-    }
-    const observer = new MutationObserver(restore)
-    const events = ['wheel','touchstart','pointerdown','keydown']
-    const stop = () => dispose()
-    const timer = window.setTimeout(stop, 2500)
-    dispose = () => {
-      observer.disconnect()
-      window.clearTimeout(timer)
-      events.forEach(event => el.removeEventListener(event, stop))
-    }
-    if (saved.top || saved.left) {
-      events.forEach(event => el.addEventListener(event, stop, { passive: true }))
-      observer.observe(el, { childList: true, subtree: true })
-    }
-    restore()
-  })
-}, { immediate: true })
+      if (!saved || saved.address !== fullPath) {
+        el.scrollTop = el.scrollLeft = 0
+        return
+      }
+      function restore() {
+        if (cancelled || !el || route.fullPath !== fullPath) return
+        el.scrollTop = saved!.top
+        el.scrollLeft = saved!.left
+        if (Math.abs(el.scrollTop - saved!.top) < 1 && Math.abs(el.scrollLeft - saved!.left) < 1)
+          dispose()
+      }
+      const observer = new MutationObserver(restore)
+      const events = ['wheel', 'touchstart', 'pointerdown', 'keydown']
+      const stop = () => dispose()
+      const timer = window.setTimeout(stop, 2500)
+      dispose = () => {
+        observer.disconnect()
+        window.clearTimeout(timer)
+        events.forEach((event) => el.removeEventListener(event, stop))
+      }
+      if (saved.top || saved.left) {
+        events.forEach((event) => el.addEventListener(event, stop, { passive: true }))
+        observer.observe(el, { childList: true, subtree: true })
+      }
+      restore()
+    })
+  },
+  { immediate: true }
+)
 </script>
 
 <template>
@@ -93,7 +117,10 @@ watch([() => route.fullPath, () => store.viewKey], ([fullPath, version], previou
           <component :is="Component" />
         </RoutePageBoundary>
       </KeepAlive>
-      <RoutePageBoundary v-if="!activeCached" :key="(salesReturnPages.has(page.path) ? page.path : page.fullPath) + ':' + store.viewKey">
+      <RoutePageBoundary
+        v-if="!activeCached"
+        :key="(salesReturnPages.has(page.path) ? page.path : page.fullPath) + ':' + store.viewKey"
+      >
         <component :is="Component" />
       </RoutePageBoundary>
     </router-view>
@@ -101,7 +128,19 @@ watch([() => route.fullPath, () => store.viewKey], ([fullPath, version], previou
 </template>
 
 <style scoped>
-.routerPage{position:relative;padding:18px 22px;overflow:auto;box-sizing:border-box;flex:1;min-height:0;min-width:0}
-@media(max-width:1000px){.routerPage{padding:14px}}
-@media(max-width:720px){.routerPage{padding:10px}}
+.routerPage {
+  position: relative;
+  padding: 20px var(--psi-gutter) 24px;
+  overflow: auto;
+  box-sizing: border-box;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+
+@media (max-width: 720px) {
+  .routerPage {
+    padding: 12px;
+  }
+}
 </style>

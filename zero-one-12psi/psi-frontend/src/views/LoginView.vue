@@ -1,53 +1,15 @@
 <!-- 登录页面 -->
 <template>
   <div class="login-container">
-    <!-- 左侧品牌展示区域 -->
-    <div class="login-banner">
-      <div class="banner-content">
-        <div class="logo-wrapper">
-          <div class="logo-circle">
-            <el-icon :size="60" color="#fff">
-              <Shop />
-            </el-icon>
-          </div>
-        </div>
-        <h1 class="system-title">库存与销售管理系统</h1>
-        <p class="system-subtitle">智能化库存与销售管理平台</p>
-        <div class="digital-code">
-          <span class="code-text">{{ binaryCode }}</span>
-        </div>
-        <div class="banner-features">
-          <div class="feature-item" v-for="(item, index) in features" :key="index">
-            <el-icon :size="20">
-              <component :is="item.icon" />
-            </el-icon>
-            <span>{{ item.text }}</span>
-          </div>
-        </div>
+    <section class="login-banner">
+      <div class="brand"><BrandMark />库存与销售管理系统</div>
+      <div class="login-copy">
+        <h1>从入库到销售</h1>
+        <p>管理采购、库存与销售，随时核对每笔收付款。</p>
       </div>
-      <!-- 装饰性星球和几何图形 -->
-      <div class="geometric-shapes">
-        <!-- 星球元素 -->
-        <div class="planet planet-1">
-          <div class="planet-ring"></div>
-          <div class="planet-surface">
-            <span class="binary-text">01</span>
-          </div>
-        </div>
-        <div class="planet planet-2"></div>
-        <div class="star star-1"></div>
-        <div class="star star-2"></div>
-        <div class="star star-3"></div>
-        <div class="star star-4"></div>
-        <div class="star star-5"></div>
-        <!-- 原有几何图形 -->
-        <div class="shape shape-1"></div>
-        <div class="shape shape-2"></div>
-        <div class="shape shape-3"></div>
-      </div>
-    </div>
+      <LogisticsArt class="login-art" />
+    </section>
 
-    <!-- 右侧登录表单区域 -->
     <div class="login-form-wrapper">
       <el-result
         v-if="workspaceFailed"
@@ -71,11 +33,13 @@
           :rules="rules"
           class="login-form"
           size="large"
+          label-position="top"
         >
-          <el-form-item prop="username">
+          <el-form-item prop="username" label="账号">
             <el-input
               v-model="formData.username"
               placeholder="请输入账号"
+              autocomplete="username"
               clearable
               @keyup.enter="submitForm"
             >
@@ -87,11 +51,12 @@
             </el-input>
           </el-form-item>
 
-          <el-form-item prop="password">
+          <el-form-item prop="password" label="密码">
             <el-input
               v-model="formData.password"
               type="password"
               placeholder="请输入密码"
+              autocomplete="current-password"
               show-password
               clearable
               @keyup.enter="submitForm"
@@ -104,18 +69,13 @@
             </el-input>
           </el-form-item>
 
-          <el-form-item>
-            <el-checkbox v-model="rememberMe" label="记住密码" />
+          <el-form-item class="remember">
+            <el-checkbox v-model="rememberMe" label="记住账号" />
           </el-form-item>
 
           <el-form-item>
-            <el-button
-              type="primary"
-              class="login-button"
-              :loading="loading"
-              @click="submitForm"
-            >
-              <span v-if="!loading">登 录</span>
+            <el-button type="primary" class="login-button" :loading="loading" @click="submitForm">
+              <span v-if="!loading">登录</span>
               <span v-else>登录中...</span>
             </el-button>
           </el-form-item>
@@ -123,7 +83,7 @@
 
         <!-- 底部信息 -->
         <div class="form-footer">
-          <p class="copyright">© 2026 库存与销售管理系统 版权所有</p>
+          <p class="copyright">© {{ new Date().getFullYear() }} 库存与销售管理系统</p>
         </div>
       </div>
     </div>
@@ -146,15 +106,9 @@ import { login } from '@/apis/login/index'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import { useRouter } from 'vue-router'
 import { resetWorkspace } from '@/stores/resetWorkspace'
-import {
-  User,
-  Lock,
-  Shop,
-  Checked,
-  Timer,
-  DataAnalysis
-} from '@element-plus/icons-vue'
-import { onBeforeUnmount } from 'vue'
+import { User, Lock } from '@element-plus/icons-vue'
+import BrandMark from '@/components/workspace/BrandMark.vue'
+import LogisticsArt from '@/components/workspace/LogisticsArt.vue'
 
 // 是否启用验证码
 const enableVerify = ref(!import.meta.env.DEV)
@@ -163,7 +117,7 @@ const enableVerify = ref(!import.meta.env.DEV)
 const loading = ref(false)
 const workspaceFailed = ref(false)
 
-// 记住密码
+// 记住账号
 const rememberMe = ref(false)
 
 // 获取router对象
@@ -205,31 +159,6 @@ const rules = reactive<FormRules>({
   ]
 })
 
-// 功能特性列表
-const features = [
-  { icon: Checked, text: '安全可靠' },
-  { icon: Timer, text: '高效便捷' },
-  { icon: DataAnalysis, text: '数据分析' }
-]
-
-// 动态二进制代码
-const binaryCode = ref('01010101 01010101 01010101')
-let binaryTimer: number | null = null
-
-// 生成随机二进制字符串
-function generateBinaryCode() {
-  const segments = 3
-  const binarySegments = []
-  for (let i = 0; i < segments; i++) {
-    let segment = ''
-    for (let j = 0; j < 8; j++) {
-      segment += Math.random() > 0.5 ? '1' : '0'
-    }
-    binarySegments.push(segment)
-  }
-  binaryCode.value = binarySegments.join(' ')
-}
-
 /**
  * 执行登录
  * @param code 验证码字符串
@@ -243,7 +172,7 @@ function doLogin(code: string) {
       code: code
     },
     () => {
-      // 记住密码处理
+      // 记住账号处理
       if (rememberMe.value) {
         localStorage.setItem('rememberedUsername', formData.username)
       } else {
@@ -263,7 +192,12 @@ function doLogin(code: string) {
       if (error && typeof error === 'object') {
         if ('message' in error && error.message) {
           errorMessage = error.message as string
-        } else if ('data' in error && error.data && typeof error.data === 'object' && 'message' in error.data) {
+        } else if (
+          'data' in error &&
+          error.data &&
+          typeof error.data === 'object' &&
+          'message' in error.data
+        ) {
           errorMessage = (error.data as any).message
         }
       } else if (typeof error === 'string') {
@@ -315,468 +249,180 @@ function handleSuccess(res: { captchaVerification: string }) {
   doLogin(res.captchaVerification)
 }
 
-// 组件挂载时恢复记住的用户名和启动二进制代码动画
+// 组件挂载时恢复记住的用户名
 onMounted(() => {
   const rememberedUsername = localStorage.getItem('rememberedUsername')
   if (rememberedUsername) {
     formData.username = rememberedUsername
     rememberMe.value = true
   }
-  
-  // 启动二进制代码动画
-  binaryTimer = window.setInterval(() => {
-    generateBinaryCode()
-  }, 2000)
-})
-
-// 组件卸载时清理定时器
-onBeforeUnmount(() => {
-  if (binaryTimer) {
-    clearInterval(binaryTimer)
-  }
 })
 </script>
 
 <style scoped>
 .login-container {
-  display: flex;
-  min-height: 100vh;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: 55fr 45fr;
+  background: white;
+  color: var(--psi-ink);
 }
-
-/* 左侧品牌展示区域 */
 .login-banner {
+  background:
+    radial-gradient(ellipse at 70% 65%, #ceefe8, transparent 60%),
+    linear-gradient(138deg, #f3fbf9, #e1f4ef 60%, #c4e9e3);
   position: relative;
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 60px;
+  display: grid;
+  align-content: center;
+  gap: clamp(12px, 3vh, 36px);
+  padding: 92px 6% 48px;
   overflow: hidden;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
 }
-
-.banner-content {
-  position: relative;
-  z-index: 2;
-  text-align: center;
-  color: #fff;
-}
-
-.logo-wrapper {
-  margin-bottom: 30px;
-  animation: float 3s ease-in-out infinite;
-}
-
-@keyframes float {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-20px);
-  }
-}
-
-.logo-circle {
-  width: 140px;
-  height: 140px;
-  margin: 0 auto;
+.brand {
+  position: absolute;
+  top: 40px;
+  left: 8%;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(255, 255, 255, 0.15);
-  border-radius: 50%;
-  backdrop-filter: blur(10px);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
-  border: 2px solid rgba(255, 255, 255, 0.3);
-}
-
-.system-title {
-  font-size: 48px;
-  font-weight: 700;
-  margin: 0 0 15px 0;
-  letter-spacing: 2px;
-  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
-}
-
-.system-subtitle {
-  font-size: 18px;
-  opacity: 0.9;
-  margin: 0 0 20px 0;
-  letter-spacing: 1px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.digital-code {
-  margin-bottom: 30px;
-  padding: 15px 25px;
-  background: rgba(0, 0, 0, 0.2);
-  border-radius: 8px;
-  font-family: 'Courier New', monospace;
-  backdrop-filter: blur(5px);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-}
-
-.code-text {
-  font-size: 16px;
-  color: #fff;
-  letter-spacing: 3px;
-  text-shadow: 0 0 10px rgba(255, 255, 255, 0.5);
-}
-
-.banner-features {
-  display: flex;
-  gap: 40px;
-  justify-content: center;
-  margin-top: 60px;
-}
-
-.feature-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
   gap: 12px;
-  padding: 20px;
-  background: rgba(255, 255, 255, 0.1);
-  border-radius: 12px;
-  backdrop-filter: blur(10px);
-  transition: all 0.3s ease;
-}
-
-.feature-item:hover {
-  background: rgba(255, 255, 255, 0.2);
-  transform: translateY(-5px);
-}
-
-.feature-item span {
-  font-size: 14px;
-  font-weight: 500;
-}
-
-/* 装饰性几何图形 */
-.geometric-shapes {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-}
-
-.shape {
-  position: absolute;
-  background: rgba(255, 255, 255, 0.05);
-  border-radius: 30% 70% 70% 30% / 30% 30% 70% 70%;
-}
-
-.shape-1 {
-  width: 300px;
-  height: 300px;
-  top: -100px;
-  right: -100px;
-  animation: rotate 20s linear infinite;
-}
-
-.shape-2 {
-  width: 200px;
-  height: 200px;
-  bottom: -50px;
-  left: 10%;
-  animation: rotate 15s linear infinite reverse;
-}
-
-.shape-3 {
-  width: 150px;
-  height: 150px;
-  top: 40%;
-  left: -50px;
-  animation: rotate 25s linear infinite;
-}
-
-@keyframes rotate {
-  0% {
-    transform: rotate(0deg);
-  }
-  100% {
-    transform: rotate(360deg);
-  }
-}
-
-/* 星球元素 */
-.planet {
-  position: absolute;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.15);
-  box-shadow: 0 0 20px rgba(255, 255, 255, 0.3),
-    inset -10px -10px 20px rgba(0, 0, 0, 0.2);
-  backdrop-filter: blur(5px);
-}
-
-.planet-1 {
-  width: 120px;
-  height: 120px;
-  top: 15%;
-  right: 15%;
-  animation: orbit 30s linear infinite;
-}
-
-.planet-2 {
-  width: 80px;
-  height: 80px;
-  bottom: 20%;
-  right: 25%;
-  background: rgba(255, 255, 255, 0.1);
-  animation: orbit 40s linear infinite reverse;
-}
-
-.planet-ring {
-  position: absolute;
-  width: 160px;
-  height: 160px;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%) rotateX(75deg);
-  border: 3px solid rgba(255, 255, 255, 0.2);
-  border-radius: 50%;
-  animation: ringRotate 10s linear infinite;
-}
-
-@keyframes ringRotate {
-  0% {
-    transform: translate(-50%, -50%) rotateX(75deg) rotateZ(0deg);
-  }
-  100% {
-    transform: translate(-50%, -50%) rotateX(75deg) rotateZ(360deg);
-  }
-}
-
-.planet-surface {
-  width: 100%;
-  height: 100%;
-  display: flex;
   align-items: center;
-  justify-content: center;
-  position: relative;
-  z-index: 1;
+  font-weight: 650;
+  font-size: 18px;
 }
-
-.binary-text {
-  font-size: 28px;
+.brand svg {
+  width: 36px;
+}
+.login-copy {
+  margin-left: 9%;
+}
+.login-copy h1 {
+  font-size: clamp(29px, 3vw, 52px);
+  line-height: 1.4;
+  letter-spacing: 0.04em;
   font-weight: 700;
-  color: #fff;
-  font-family: 'Courier New', monospace;
-  text-shadow: 0 0 10px rgba(255, 255, 255, 0.8);
-  animation: binaryGlow 2s ease-in-out infinite;
 }
-
-@keyframes binaryGlow {
-  0%,
-  100% {
-    text-shadow: 0 0 10px rgba(255, 255, 255, 0.8);
-  }
-  50% {
-    text-shadow: 0 0 20px rgba(255, 255, 255, 1), 0 0 30px rgba(255, 255, 255, 0.8);
-  }
+.login-copy p {
+  margin-top: 12px;
+  color: #426660;
+  font-size: clamp(14px, 1.09vw, 18px);
 }
-
-@keyframes orbit {
-  0% {
-    transform: translateY(0) translateX(0);
-  }
-  25% {
-    transform: translateY(-20px) translateX(10px);
-  }
-  50% {
-    transform: translateY(0) translateX(20px);
-  }
-  75% {
-    transform: translateY(20px) translateX(10px);
-  }
-  100% {
-    transform: translateY(0) translateX(0);
-  }
-}
-
-/* 星星元素 */
-.star {
-  position: absolute;
-  width: 3px;
-  height: 3px;
-  background: #fff;
-  border-radius: 50%;
-  box-shadow: 0 0 6px rgba(255, 255, 255, 0.8);
-  animation: twinkle 3s ease-in-out infinite;
-}
-
-.star-1 {
-  top: 10%;
-  left: 20%;
-  animation-delay: 0s;
-}
-
-.star-2 {
-  top: 25%;
-  left: 80%;
-  animation-delay: 0.5s;
-}
-
-.star-3 {
-  top: 60%;
-  left: 15%;
-  animation-delay: 1s;
-}
-
-.star-4 {
-  top: 80%;
-  right: 30%;
-  animation-delay: 1.5s;
-}
-
-.star-5 {
-  top: 40%;
-  right: 10%;
-  width: 4px;
-  height: 4px;
-  animation-delay: 2s;
-}
-
-@keyframes twinkle {
-  0%,
-  100% {
-    opacity: 0.3;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.5);
-  }
-}
-
-/* 右侧登录表单区域 */
-.login-form-wrapper {
-  width: 500px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: #fff;
-  box-shadow: -10px 0 50px rgba(0, 0, 0, 0.1);
-}
-
-.login-form-container {
+.login-art {
   width: 100%;
-  max-width: 400px;
-  padding: 40px;
+  max-width: 830px;
+  margin: 0 auto;
 }
-
-.form-header {
-  text-align: center;
-  margin-bottom: 40px;
+.login-form-wrapper {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  padding: 56px 32px;
 }
-
+.login-form-container {
+  width: min(374px, 100%);
+}
 .form-title {
   font-size: 32px;
-  font-weight: 700;
-  color: #333;
-  margin: 0 0 10px 0;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  font-weight: 680;
+  letter-spacing: 0.02em;
 }
-
 .form-subtitle {
+  margin: 7px 0 34px;
+  color: var(--psi-muted);
   font-size: 14px;
-  color: #999;
-  margin: 0;
 }
-
-.login-form {
-  margin-top: 30px;
+.login-form :deep(.el-form-item__label) {
+  font-size: 14px;
+  margin-bottom: 7px;
+  font-weight: 550;
 }
-
+.login-form :deep(.el-form-item__label:before) {
+  display: none;
+}
+.login-form :deep(.el-input__wrapper) {
+  min-height: 48px;
+  border-radius: 9px;
+  padding: 0 15px;
+}
+.login-form :deep(.el-input__prefix) {
+  font-size: 18px;
+  color: #7e939d;
+}
+.login-form :deep(.el-checkbox__label) {
+  font-size: 14px;
+}
+.remember {
+  margin-top: -8px;
+  margin-bottom: 18px;
+}
 .login-button {
   width: 100%;
   height: 48px;
+  border-radius: 9px;
   font-size: 16px;
+  box-shadow: 0 5px 14px #08776825;
+}
+.login-button span {
   font-weight: 600;
-  letter-spacing: 2px;
-  border-radius: 8px;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  border: none;
-  transition: all 0.3s ease;
 }
-
-.login-button:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 8px 20px rgba(102, 126, 234, 0.4);
-}
-
-.login-button:active {
-  transform: translateY(0);
-}
-
-.form-footer {
-  margin-top: 40px;
-  text-align: center;
-}
-
 .copyright {
   font-size: 12px;
-  color: #999;
-  margin: 0;
+  color: #72818b;
+  text-align: center;
+  margin-top: 56px;
 }
-
-/* 响应式设计 */
-@media (max-width: 1024px) {
+@media (max-width: 1000px) {
+  .login-container {
+    grid-template-columns: 1fr 1fr;
+  }
+  .login-copy {
+    margin-left: 3%;
+  }
+}
+@media (max-width: 760px) {
+  .login-container {
+    display: flex;
+    flex-direction: column;
+  }
   .login-banner {
+    display: flex;
+    align-items: center;
+    padding: 0 24px;
+    min-height: 124px;
+  }
+  .brand {
+    position: relative;
+    left: auto;
+    top: auto;
+    font-size: 17px;
+  }
+  .login-art {
+    position: absolute;
+    width: 190px;
+    right: -12px;
+    bottom: 0;
+  }
+  .login-copy {
     display: none;
   }
-
   .login-form-wrapper {
-    width: 100%;
+    padding: 42px 26px;
+    flex: 1;
   }
-}
-
-@media (max-width: 768px) {
-  .login-form-wrapper {
-    padding: 20px;
-  }
-
-  .login-form-container {
-    padding: 20px;
-  }
-
   .form-title {
     font-size: 28px;
   }
+  .copyright {
+    margin-top: 36px;
+  }
 }
-
-/* Element Plus 样式覆盖 */
-:deep(.el-input__wrapper) {
-  border-radius: 8px;
-  box-shadow: 0 0 0 1px #e4e7ed inset;
-  transition: all 0.3s ease;
+@media (max-width: 420px) {
+  .login-art {
+    width: 142px;
+    right: -10px;
+  }
 }
-
-:deep(.el-input__wrapper:hover) {
-  box-shadow: 0 0 0 1px #c0c4cc inset;
-}
-
-:deep(.el-input__wrapper.is-focus) {
-  box-shadow: 0 0 0 1px #667eea inset;
-}
-
-:deep(.el-form-item) {
-  margin-bottom: 24px;
-}
-
-:deep(.el-checkbox__label) {
-  font-size: 14px;
-  color: #666;
+@media (max-width: 355px) {
+  .login-art {
+    width: 100px;
+  }
 }
 </style>

@@ -65,6 +65,56 @@ def workspace_recovery(page):
     print('PASS workspace import recovery with a single login', flush=True)
 
 
+def verify_workspace_layout(page):
+    """Use real navigation and statistics at desktop and phone widths, without saving documents."""
+    errors = []
+    page.on('pageerror', lambda error: errors.append(error.name))
+    page.set_default_timeout(15000)
+    page.goto(ROOT + '/login', wait_until='domcontentloaded')
+    page.locator('.login-button').wait_for()
+    assert page.get_by_text('记住账号', exact=True).is_visible()
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    sign_in(page)
+    page.locator('.welcome .page-guide__actions').wait_for()
+    page.locator('.kpi-card').first.wait_for()
+    assert page.locator('.kpi-card').count() == 4
+    page.get_by_role('button', name='如何使用').click()
+    page.locator('#page-operation-guide').wait_for()
+    page.get_by_role('button', name='收起指引').click()
+    page.locator('.chart canvas').first.wait_for()
+    for title, endpoint in [('销售单', 'query-overview-sales'), ('库存数据', 'data-overview-room')]:
+        page.locator('.trend-select').click()
+        with page.expect_response('**/homepage/' + endpoint + '*') as response:
+            page.locator('.el-select-dropdown__item:visible').get_by_text(title, exact=True).click()
+        assert response.value.ok and response.value.json()['data'] is not None
+        page.locator('.chart[aria-label="' + title + '统计图"] canvas').first.wait_for()
+    for width in (1280, 768, 390):
+        page.set_viewport_size({'width': width, 'height': 844})
+        page.wait_for_function("""() => {
+          const view = document.querySelector('.routerPage')
+          const chart = document.querySelector('.chart')
+          const canvas = chart.querySelector('canvas')
+          return document.documentElement.scrollWidth <= innerWidth &&
+              view.scrollWidth <= view.clientWidth + 1 && canvas &&
+              Math.abs(canvas.offsetWidth - chart.clientWidth) < 2
+        }""")
+    for label, target in [('新建销售订单', '/sales-booking'), ('新建采购订单', '/purchase-booking')]:
+        page.get_by_role('button', name=label, exact=True).click()
+        page.wait_for_url(ROOT + target)
+        page.locator('.page-guide h1').wait_for()
+        page.locator('[id="tab-/dashboard"]').click()
+        page.locator('.welcome').wait_for()
+    page.get_by_role('button', name='展开导航').click()
+    menu = page.locator('.sidebar-menu')
+    if not menu.get_by_text('销售退货单', exact=True).is_visible():
+        menu.get_by_text('销售管理', exact=True).click()
+    menu.get_by_text('销售退货单', exact=True).click()
+    page.locator('.return-workspace').wait_for()
+    page.locator('.sidebar-menu').wait_for(state='hidden')
+    assert not errors, errors
+    print('PASS dashboard links, trends, chart resizing at 1280/768/390, mobile navigation', flush=True)
+
+
 def exercise(page, on_first_visit=None):
     page.set_default_timeout(15000)
     errors, reloads = [], []
@@ -247,6 +297,8 @@ if __name__ == '__main__':
                 verify_workspace_modules(page)
                 recovery(page)
                 workspace_recovery(page)
+            if not BUILD:
+                verify_workspace_layout(browser.new_page(viewport={'width': 390, 'height': 844}))
             exercise(browser.new_page(viewport={'width': 1440, 'height': 900}))
         finally:
             browser.close()
