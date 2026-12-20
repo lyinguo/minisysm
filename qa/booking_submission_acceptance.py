@@ -21,6 +21,71 @@ class SubmissionSuite(SplitSuite, ReceiveSuite):
         assert data['code'] == 10000, data.get('message')
         return data['data']['rows']
 
+    def targeted_payment(self):
+        # One order, two receipts from the same supplier. Pay only the newer receipt.
+        ReceiveSuite.setup(self)
+        first=self.create_receipt(self.receive_body(1))
+        second=self.create_receipt(dict(self.receive_body(1),time='2026-11-16'))
+        def pay(method,path,body=None):
+            return self.request(method,'/payment-order/'+path,body,'payment')
+        def request(amount):
+            return dict(number='QA-PAY-'+uuid4().hex[:16],time='2026-11-17',supplier=self.supplier,
+                        file='[]',infoList=[dict(account=self.account,money=amount,settle='',data1='')])
+        create='for-purchase/'+second
+        assert pay('GET','purchase-source?id='+second)['code']!=10000
+        # Exercise a legacy approval flag on this suite's disposable unposted draft.
+        def receipt_status():
+            return self.request('GET','/purchase-note/document/'+second,service='purchase')['data']['header']
+        sql(self.state,'UPDATE buy SET examine=1 WHERE id='+literal(second))
+        try:
+            header=receipt_status()
+            assert header['postingConfirmed'] is False and '缺少入账凭据' in header['paymentRestriction']
+            assert pay('GET','purchase-source?id='+second)['code']!=10000
+        finally:
+            sql(self.state,'UPDATE buy SET examine=0 WHERE id='+literal(second))
+        assert self.check([first,second])['code']==10000
+        assert self.post([first,second])['code']==10000
+        header=receipt_status()
+        assert header['postingConfirmed'] is True and not header.get('paymentRestriction')
+        assert self.balance('supplier',self.supplier)==226 and self.inventory()==2
+        source=pay('GET','purchase-source?id='+second)
+        assert source['code']==10000,source.get('message')
+        assert source['data']['remaining']==113
+        for invalid in [request(114),dict(request(10),time='2026-11-15')]:
+            assert pay('POST',create,invalid)['code']!=10000
+            assert sql(self.state,'SELECT COUNT(*) FROM omy WHERE number='+literal(invalid['number']))=='0'
+        with ThreadPoolExecutor(2) as pool:
+            responses=list(pool.map(lambda x: pay('POST',create,x),[request(60),request(60)]))
+        success,=[r for r in responses if r['code']==10000]
+        pid=success['data']
+        assert pay('GET','purchase-source?id='+second)['data']['pending']==pid
+        draft=pay('GET','document/'+pid)['data']
+        assert draft['header']['purchaseTarget']==second
+        assert pay('PUT','document/'+pid,dict(version=draft['version'],time='2026-11-15'))['code']!=10000
+        plan=pay('GET','settlement-preview?id='+pid)['data']
+        target,=plan['allocations']
+        assert plan['source']=='purchase' and target['id']==second and target['money']==60
+        command=dict(id=pid,status=1,version=plan['version'],allocations=[target])
+        # Get a valid version for the older document through an ordinary supplier payment.
+        standard=pay('POST','add',request(60))['data']
+        ordinary=pay('GET','settlement-preview?id='+standard)['data']['allocations']
+        assert ordinary[0]['id']==first
+        assert pay('POST','settle',dict(command,allocations=ordinary))['code']!=10000
+        assert self.balance('account',self.account)==100 and self.balance('supplier',self.supplier)==226
+        assert pay('POST','settle',command)['code']==10000
+        assert self.balance('account',self.account)==40 and self.balance('supplier',self.supplier)==166
+        assert pay('GET','purchase-source?id='+first)['data']['remaining']==113
+        assert pay('GET','purchase-source?id='+second)['data']['remaining']==53
+        assert self.post([second],0)['code']!=10000 and self.inventory()==2
+        posted=pay('GET','document/'+pid)['data']
+        assert pay('POST','settle',dict(id=pid,version=posted['version'],status=0))['code']==10000
+        assert self.balance('account',self.account)==100 and self.balance('supplier',self.supplier)==226
+        assert self.post([second],0)['code']==10000 and self.inventory()==1
+        assert pay('GET','settlement-preview?id='+pid)['code']!=10000
+        assert self.post([first],0)['code']==10000
+        self.unchanged()
+        print('PASS two receipts, concurrent targeted draft, wrong allocation blocked, partial payment, reverse payment before stock')
+
     def unified(self):
         self.setup()
         second=uuid4().hex
@@ -188,6 +253,11 @@ def browser_flow(page, suite):
         path = urlsplit(req.url).path
         if not req.url.startswith(ROOT+'/'):
             return route.abort()
+        if path.startswith('/api/payment-order/'):
+            reply=suite.request(req.method,req.url[len(ROOT+'/api'):],req.post_data_json if req.post_data else None,'payment')
+            if reply.get('code')!=10000:
+                print('Rejected',path,reply.get('code'),reply.get('message'))
+            return route.fulfill(json=reply)
         if path.startswith(('/api/j3-purchase/', '/api/basic_information/', '/api/goods/')):
             purchase = path.startswith('/api/j3-purchase/')
             prefix = '/api/j3-purchase' if purchase else '/api'
@@ -400,6 +470,60 @@ def browser_flow(page, suite):
     progress.get_by_text(receipt['number']+' · 查看入库与付款',exact=True).click()
     expect(note.get_by_role('button',name='反审核',exact=True)).to_be_enabled()
     print('PASS order history opens the same posted receipt, prevents duplicate receiving')
+    account=uuid4().hex
+    accountName='QA-PAY-'+suffix
+    sql(suite.state,'INSERT INTO account(id,name,number,frame,time,initial,balance) VALUES('+
+        ','.join(literal(v) for v in [account,accountName,'QA'+account[:16],suite.state['frame_id'],'2026-11-15',500,500])+');')
+    note.get_by_role('button', name='按本单付款').click()
+    payment=page.locator('.el-dialog:visible').filter(has_text='本次实际付款账户').last
+    expect(payment).to_contain_text(receipt['number'])
+    expect(payment).to_contain_text('175.0000')
+    account_field=payment.locator('.el-table .el-select input:visible').first
+    account_field.click()
+    account_field.fill(accountName)
+    page.locator('.el-select-dropdown__item:visible').filter(has_text=accountName).first.click()
+    with page.expect_response('**/payment-order/for-purchase/*') as created:
+        payment.get_by_role('button',name='保存付款草稿').click()
+    result=created.value.json()
+    assert result['code']==10000,result.get('message')
+    pay_id=result['data']
+    review=payment.get_by_role('button',name='核对结算方案',exact=True)
+    expect(review).to_be_enabled()
+    assert suite.balance('account',account)==500
+    page.reload(wait_until='domcontentloaded')
+    expect(payment).to_contain_text(receipt['number'])
+    review.click()
+    def settle(action):
+        payment.get_by_role('button',name=action,exact=True).click()
+        with page.expect_response('**/payment-order/settle') as command:
+            page.locator('.el-message-box:visible .el-button--primary').click()
+        reply=command.value.json()
+        assert reply['code']==10000,reply.get('message')
+    settle('确认付款并核销')
+    expect(payment.get_by_role('button',name='反审核并撤销本次付款')).to_be_enabled()
+    back=payment.get_by_role('button',name='返回采购单')
+    expect(back).to_be_enabled()
+    assert suite.balance('supplier',suite.supplier)==0 and suite.balance('account',account)==325
+    assert sql(suite.state,"SELECT COUNT(*) FROM buy_bill WHERE type='omy' AND pid="+literal(receipt['id'])+" AND source="+literal(pay_id)+" AND money=175")=='1'
+    back.click()
+    expect(note).to_contain_text('本单已结清')
+    expect(note.get_by_role('button',name='按本单付款')).to_have_count(0)
+    expect(note.get_by_role('button',name='反审核',exact=True)).to_be_disabled()
+    assert suite.inventory()==1
+    print('PASS bound payment after reload, 175 posted only to this receipt, returned to settled receipt')
+    note.get_by_text('查看付款单',exact=False).first.click()
+    settle('反审核并撤销本次付款')
+    expect(review).to_be_enabled()
+    expect(back).to_be_enabled()
+    assert suite.balance('supplier',suite.supplier)==amount and suite.balance('account',account)==500
+    back.click()
+    expect(note).to_contain_text('本单待付 175.0000')
+    note.get_by_role('button',name='按本单付款').click()
+    expect(review).to_be_enabled()
+    assert pay_id in page.url
+    back.click()
+    expect(note).to_contain_text('本单待付 175.0000')
+    print('PASS reversing payment restores cash, payable and reopens the same unpaid draft')
     approve_note('反审核')
     expect(note.get_by_role('button',name='审核',exact=True)).to_be_enabled()
     suite.unchanged()
@@ -426,7 +550,9 @@ def run_browser(suite):
 if __name__ == '__main__':
     import sys
     suite = SubmissionSuite(read_state())
-    if '--browser' in sys.argv:
+    if '--payment' in sys.argv:
+        suite.targeted_payment()
+    elif '--browser' in sys.argv:
         run_browser(suite)
     else:
         suite.unified()

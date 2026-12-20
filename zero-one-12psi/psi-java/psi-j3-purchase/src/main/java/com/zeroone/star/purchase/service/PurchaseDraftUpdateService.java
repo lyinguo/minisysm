@@ -38,6 +38,18 @@ public class PurchaseDraftUpdateService {
         result.put("version",snapshots.version(id,false));
         result.put("attachments",attachments.items(id));
         header.putAll(db.queryForMap("SELECT s.name AS supplierName,f.name AS frameName,p.name AS peopleName,a.name AS accountName FROM buy b LEFT JOIN supplier s ON s.id=b.supplier LEFT JOIN frame f ON f.id=b.frame LEFT JOIN people p ON p.id=b.people LEFT JOIN account a ON a.id=b.account WHERE b.id=?",id));
+        if(n(header.get("examine"))==1) {
+            boolean posted=db.queryForObject("SELECT COUNT(*) FROM psi_purchase_posting WHERE purchase_id=?",Integer.class,id)==1;
+            header.put("postingConfirmed",posted);
+            if(!posted) {
+                header.put("paymentRestriction","历史采购单只有审核标记，缺少入账凭据。请先核对库存和往来账，不能直接付款或反审核。");
+            } else if(!s(header.get("frame")).equals(actor.getFrameId()) || "0".equals(actor.getFrameId())) {
+                header.put("paymentRestriction","请由采购单所属组织的付款人员办理本单付款。");
+            } else if(db.queryForObject("SELECT COUNT(*) FROM supplier WHERE id=? AND (frame=? OR frame='0')",
+                Integer.class,header.get("supplier"),header.get("frame"))!=1) {
+                header.put("paymentRestriction","供应商不存在或归属与本单不符，请先核对供应商资料。");
+            }
+        }
         result.put("header",header);
         result.put("items",db.queryForList("SELECT i.*,g.name AS goodsName,g.number AS goodsNumber,w.name AS warehouseName FROM buy_info i LEFT JOIN goods g ON g.id=i.goods LEFT JOIN warehouse w ON w.id=i.warehouse WHERE i.pid=? ORDER BY i.id",id));
         result.put("settlements",db.queryForList("SELECT bb.*,CASE bb.type WHEN 'buy' THEN (SELECT number FROM buy WHERE id=bb.source) WHEN 'omy' THEN (SELECT number FROM omy WHERE id=bb.source) WHEN 'bre' THEN (SELECT number FROM bre WHERE id=bb.source) WHEN 'bill' THEN (SELECT number FROM bill WHERE id=bb.source) ELSE bb.source END AS sourceNumber FROM buy_bill bb WHERE bb.pid=? ORDER BY bb.time,bb.id",id));

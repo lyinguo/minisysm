@@ -12,6 +12,56 @@ import java.util.*;
 /** Free drafts can be corrected without paying; approval and reversal are explicit separate actions. */
 @Service
 public class PaymentDraftDocumentService {
+    @javax.annotation.Resource
+    private PaymentOrderService orders;
+
+    /** A pending draft is a reminder, never a payment or an allocation. */
+    private Map<String,Object> source(String purchase,String frame) {
+        if(purchase==null || purchase.trim().isEmpty() || purchase.length()>32)
+            throw new IllegalArgumentException("请选择采购单");
+        List<Map<String,Object>> rows=db.queryForList(
+            "SELECT b.id,b.number,b.supplier,s.name AS supplierName,DATE_FORMAT(b.time,'%Y-%m-%d') AS purchaseDate,"
+            +"b.actual-COALESCE((SELECT SUM(money) FROM buy_bill WHERE pid=b.id),0) AS remaining "
+            +"FROM buy b JOIN supplier s ON b.supplier=s.id JOIN psi_purchase_posting p ON p.purchase_id=b.id "
+            +"WHERE b.id=? AND b.frame=? AND b.examine=1 AND (s.frame=b.frame OR s.frame='0')",purchase,frame);
+        if(rows.size()!=1)throw new IllegalArgumentException("未找到本组织已审核入库的采购单，请重新核对");
+        Map<String,Object> row=rows.get(0);
+        if(new BigDecimal(s(row.get("remaining"))).signum()<=0)throw new IllegalArgumentException("本单已结清或金额异常，无需继续付款");
+        List<String> pending=db.queryForList(
+            "SELECT id FROM omy WHERE frame=? AND supplier=? AND examine=0 "
+            +"AND JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(more),more,'{}'),'$.purchaseTarget'))=? ORDER BY id LIMIT 1",
+            String.class,frame,row.get("supplier"),purchase);
+        if(!pending.isEmpty())row.put("pending",pending.get(0));
+        return row;
+    }
+    @Transactional(readOnly=true)
+    public Map<String,Object> purchaseSource(String purchase) {
+        return source(purchase,access.authorize("/payment-order/add").getFrameId());
+    }
+
+    private Map<String,Object> validateSource(String purchase,String frame,OmyWithInfoAddDTO request) {
+        // Use the same lock order as settlement, after acquiring the payment lock.
+        db.update("INSERT INTO psi_document_write_lock(scope) VALUES('buy') ON DUPLICATE KEY UPDATE scope='buy'");
+        db.queryForObject("SELECT scope FROM psi_document_write_lock WHERE scope='buy' FOR UPDATE",String.class);
+        Map<String,Object> row=source(purchase,frame);
+        if(!request.getSupplier().equals(row.get("supplier")))throw new IllegalArgumentException("付款供应商必须与来源采购单一致");
+        if(request.getTime().isBefore(LocalDate.parse(s(row.get("purchaseDate")))))throw new IllegalArgumentException("付款日期不能早于采购单日期");
+        if(request.getTotal().compareTo(new BigDecimal(s(row.get("remaining"))))>0)
+            throw new IllegalArgumentException("付款金额超过本单未付金额，请重新核对");
+        return row;
+    }
+
+    @Transactional(rollbackFor=Exception.class,isolation=Isolation.READ_COMMITTED)
+    public String createForPurchase(String purchase,OmyWithInfoAddDTO request) {
+        UserDTO actor=access.authorize("/payment-order/add");
+        String id=orders.insertOmyWithInfo(request);
+        Map<String,Object> row=validateSource(purchase,actor.getFrameId(),request);
+        if(row.get("pending")!=null)throw new IllegalArgumentException("本单已有付款草稿，请从采购单重新打开");
+        if(db.update("UPDATE omy SET more=JSON_OBJECT('purchaseTarget',?,'purchaseNumber',?) WHERE id=?",
+            row.get("id"),row.get("number"),id)!=1)throw new IllegalStateException("保存付款来源失败");
+        return id;
+    }
+
     public static class Line extends OmyInfoAddDTO {public String id;}
     public static class Revision extends OmyWithInfoAddDTO {public String version;public List<Line> details;}
     public static class Removal {public String version;}
@@ -52,6 +102,11 @@ public class PaymentDraftDocumentService {
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Map<String,Object> document(String id){
         UserDTO actor=access.authorize("/payment-order/query-by-id/{id}");Map<String,Object> head=head(id,false);access.requireFrame(actor,s(head.get("frame")));
+        com.fasterxml.jackson.databind.JsonNode target=versions.purchaseTarget(head);
+        if(target!=null){
+            head.put("purchaseTarget",target.path("purchaseTarget").asText());
+            head.put("purchaseNumber",target.path("purchaseNumber").asText());
+        }
         head.put("examine",head.remove("approval_state"));head.put("nucleus",head.remove("settlement_state"));
         head.putAll(db.queryForMap("SELECT DATE_FORMAT(o.time,'%Y-%m-%d') AS timeText,c.name AS supplierName,f.name AS frameName,p.name AS peopleName FROM omy o LEFT JOIN supplier c ON c.id=o.supplier LEFT JOIN frame f ON f.id=o.frame LEFT JOIN people p ON p.id=o.people WHERE o.id=?",id));
         Map<String,Object> result=new LinkedHashMap<>();result.put("header",head);result.put("version",versions.paymentVersion(id));
@@ -78,6 +133,8 @@ public class PaymentDraftDocumentService {
         Set<String> used=new HashSet<>();
         for(Line line:request.details){if(line==null)throw new IllegalArgumentException("账户明细不能为空");if(line.getPid()!=null && !id.equals(line.getPid()))throw new IllegalArgumentException("账户明细不属于本付款单");if(line.id!=null && !line.id.isEmpty()){if(!oldIds.contains(line.id) || !used.add(line.id))throw new IllegalArgumentException("账户明细ID不存在、不属于本单或重复");}else line.id=uid();}
         request.setInfoList(new ArrayList<OmyInfoAddDTO>(request.details));validation.validateRevision(request,id,s(original.get("frame")));
+        com.fasterxml.jackson.databind.JsonNode target=versions.purchaseTarget(original);
+        if(target!=null)validateSource(target.path("purchaseTarget").asText(),s(original.get("frame")),request);
         if(db.queryForObject("SELECT COUNT(*) FROM period WHERE date>=?",Integer.class,request.getTime())>0)throw new IllegalArgumentException("新的付款日期已结账");
         db.update("UPDATE omy SET supplier=?,time=?,number=?,total=?,people=?,data=? WHERE id=?",request.getSupplier(),request.getTime(),request.getNumber(),request.getTotal(),request.getPeople(),request.getData(),id);
         db.update("DELETE FROM omy_info WHERE pid=?",id);

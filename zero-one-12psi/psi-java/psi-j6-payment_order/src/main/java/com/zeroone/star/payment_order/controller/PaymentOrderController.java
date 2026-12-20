@@ -50,6 +50,16 @@ public class PaymentOrderController implements PaymentOrderApis {
         return JsonVO.success(drafts.document(id));
     }
 
+    @GetMapping("/purchase-source")
+    public JsonVO<java.util.Map<String,Object>> purchaseSource(@RequestParam String id) {
+        return JsonVO.success(drafts.purchaseSource(id));
+    }
+
+    @PostMapping("/for-purchase/{purchase}")
+    public JsonVO<String> payPurchase(@PathVariable String purchase, @Validated @RequestBody OmyWithInfoAddDTO request) {
+        return JsonVO.success(drafts.createForPurchase(purchase,request));
+    }
+
     @GetMapping("/settlement-preview")
     public JsonVO<java.util.Map<String,Object>> settlementPreview(@RequestParam String id) {
         return JsonVO.success(settlements.preview(id));

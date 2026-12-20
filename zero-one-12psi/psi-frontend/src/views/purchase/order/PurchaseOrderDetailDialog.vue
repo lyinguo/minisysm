@@ -10,7 +10,18 @@
   >
     <el-alert v-if="loadError" type="error" :closable="false" show-icon><template #title>{{ loadError }}</template><el-button @click="loadDocument">重新加载</el-button></el-alert>
     <el-alert v-if="saveError" type="error" :title="saveError" :closable="false" show-icon><el-button @click="loadDocument">重新加载单据</el-button></el-alert>
-    <el-alert v-if="isApproved || isChecked" type="info" :closable="false" :title="isApproved ? '已审核单据不能直接修改' : '已核对单据不能直接修改'" />
+    <div v-if="currentDocument && !loading && !loadError" class="receipt-progress">
+      <template v-if="isApproved">
+        <el-alert v-if="currentDocument.header.paymentRestriction" type="warning" :closable="false" :title="currentDocument.header.paymentRestriction" />
+        <strong v-if="currentDocument.header.postingConfirmed">已入库 · {{ outstanding > 0 ? '本单待付 ' + outstanding.toFixed(4) + ' 元' : outstanding === 0 ? '本单已结清' : '请核对核销金额' }}</strong>
+        <el-button v-if="canPay" type="primary" :disabled="saving || attachmentBusy" @click="toPayment()">按本单付款</el-button>
+        <el-button v-for="line in payments" :key="line.source" type="primary" link :disabled="saving || attachmentBusy" @click="toPayment(line.source)">
+          查看付款单 {{ line.sourceNumber }} · {{ Number(line.money).toFixed(4) }} 元
+        </el-button>
+        <span v-if="payments.length">如需撤销入库，请先到付款单反审核。</span>
+      </template>
+      <span v-else>{{ isChecked ? '已核对。确认到货无误，点击“审核”入库并登记应付。' : '待入库。请核实商品、仓库、数量和金额，然后点击“核对”。' }}</span>
+    </div>
     <!-- 顶部工具栏 -->
     <div class="toolbar">
       <div class="left">
@@ -68,7 +79,7 @@
             </template>
           </el-dropdown>
 
-          <el-button class="ml8" :loading="saving" :disabled="loading || saving || attachmentBusy || !!loadError || !currentDocument" @click="toggleApprove">反审核</el-button>
+          <el-button class="ml8" :loading="saving" :disabled="loading || saving || attachmentBusy || !!loadError || !currentDocument || currentDocument.header.postingConfirmed === false || !!payments.length" @click="toggleApprove">反审核</el-button>
         </template>
 
         <!-- 未审核时：显示 保存 + 审核（隐藏"生成"） -->
@@ -480,6 +491,25 @@ const readOnly = computed(() => loading.value || saving.value || attachmentBusy.
 const returnSourceOpen = ref(false), returnSourceLoading = ref(false), returnSourceError = ref('')
 const returnSource = ref<PurchaseReturnSource | null>(null)
 const router = useRouter()
+const payments = computed(() => (currentDocument.value?.settlements || []).filter(line => line.type === 'omy'))
+const outstanding = computed(() => {
+  const doc = currentDocument.value
+  if (!doc || !Array.isArray(doc.settlements)) return NaN
+  const paid = doc.settlements.reduce((sum, line) => sum + Math.round(Number(line.money) * 10000), 0)
+  return (Math.round(Number(doc.header.actual) * 10000) - paid) / 10000
+})
+const canPay = computed(() => currentDocument.value?.header.postingConfirmed === true &&
+  !currentDocument.value.header.paymentRestriction && outstanding.value > 0)
+async function toPayment(payment?: string) {
+  const doc = currentDocument.value
+  if (!doc || !isApproved.value || saving.value || loading.value || attachmentBusy.value) return
+  if (!payment && !canPay.value) return
+  const query = payment ? { payment } : { purchase: String(doc.header.id) }
+  try {
+    const failure = await router.push({ path: '/payment-order', query })
+    if (!failure) innerVisible.value = false
+  } catch (err) { saveError.value = extractErrorMessage(err) }
+}
 let returnSourceSequence = 0
 async function continueReturn(id: string, version: string) {
   if (returnSourceLoading.value || returnSourceError.value || !returnSourceOpen.value || !innerVisible.value) return
@@ -802,6 +832,17 @@ const formatNumber = (n: number | undefined | null) => {
 </script>
 
 <style scoped>
+.receipt-progress {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 16px;
+  margin-bottom: 10px;
+  background: var(--el-color-primary-light-9);
+  color: var(--el-text-color-regular);
+  border-radius: 8px;
+}
 /* ===== 按钮图标黑白化风格 ===== */
 :deep(.el-button) {
   color: #333; /* 图标和文字黑色 */

@@ -1,6 +1,7 @@
 import { useHttp } from '@/plugins/http'
 import { extractErrorMessage } from '@/apis/utils/jsonResponse'
 
+export interface PurchasePaymentSource { id: string; number: string; remaining: number; supplier: string; supplierName: string; purchaseDate: string; pending?: string }
 export interface PaymentDocument { header: Record<string, any>; items: Record<string, any>[]; allocations: Record<string, any>[]; expenses?: Record<string, any>[]; invoices?: Record<string, any>[]; version: string }
 export interface PaymentAllocation { id: string; type: 'buy' | 'bre'; number: string; version: string; remaining: number; money: number }
 export interface PaymentPlan { payment: string; version: string; cash: number; invoiceTotal: number; creditTotal: number; payableNet: number; allocations: PaymentAllocation[]; documents: PaymentAllocation[] }
@@ -23,9 +24,14 @@ export const paymentWorkflow = {
     if (result?.header?.id !== id || !Array.isArray(result.items) || !Array.isArray(result.allocations)) throw new Error('付款详情不完整，请重新读取')
     version(result.version); return result
   },
-  async save(id: string | undefined, body: Record<string, unknown>) {
+  async purchaseSource(id: string) {
+    const source = await data<PurchasePaymentSource>(useHttp().get('/payment-order/purchase-source', { id }))
+    if (source?.id !== id || !source.supplier || !(Number(source.remaining) > 0)) throw new Error('无法核对采购单及待付金额')
+    return source
+  },
+  async save(id: string | undefined, body: Record<string, unknown>, purchase?: string) {
     if (id) version(String(body.version || ''))
-    const result = await data<string>(id ? useHttp().put('/payment-order/document/' + encodeURIComponent(id), body) : useHttp().post('/payment-order/add', body))
+    const result = await data<string>(id ? useHttp().put('/payment-order/document/' + encodeURIComponent(id), body) : useHttp().post(purchase ? '/payment-order/for-purchase/' + encodeURIComponent(purchase) : '/payment-order/add', body))
     if (typeof result !== 'string' || !result || (id && result !== id)) throw new Error('未收到有效付款单ID，请先查询保存结果，不要重复新增')
     return result
   },

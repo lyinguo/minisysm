@@ -4,6 +4,8 @@ import com.zeroone.star.project.components.user.UserDTO;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.*;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.*;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -12,6 +14,16 @@ import java.util.*;
 /** Read a reviewable original-document allocation; this service never pays or settles anything. */
 @Service
 public class PaymentSettlementPreviewService {
+    private static final ObjectMapper JSON=new ObjectMapper();
+    JsonNode purchaseTarget(Map<String,Object> payment){
+        String raw=s(payment.get("more"));
+        if(!raw.contains("purchaseTarget"))return null;
+        try{
+            JsonNode data=JSON.readTree(raw);
+            if(data.path("purchaseTarget").isTextual() && !data.path("purchaseTarget").asText().trim().isEmpty())return data;
+        }catch(java.io.IOException ignored){ /* Refuse to reallocate a damaged reference. */ }
+        throw new IllegalArgumentException("付款来源信息异常，请核查原采购单");
+    }
     private final JdbcTemplate db;private final PaymentDocumentAccess access;
     public PaymentSettlementPreviewService(JdbcTemplate db,PaymentDocumentAccess access){this.db=db;this.access=access;}
     private String s(Object v){return Objects.toString(v,"");}
@@ -69,7 +81,19 @@ public class PaymentSettlementPreviewService {
         for(Map<String,Object> row:credits)returns=returns.add(d(row.get("remaining")));
         BigDecimal net=invoices.subtract(returns);
         if(net.compareTo(cash)<0)throw new IllegalArgumentException("付款金额超过当前采购减退货的待结算净额，请核对金额及已审核来源单据");
-        BigDecimal credit=returns.min(invoices.subtract(cash)),invoiceTarget=cash.add(credit),creditTarget=credit;
+        JsonNode target=purchaseTarget(payment);
+        BigDecimal credit=returns.min(invoices.subtract(cash));
+        if(target!=null){
+            // The posting service also uses this exact set to reject unrelated allocations.
+            purchases.removeIf(row -> !target.path("purchaseTarget").asText().equals(row.get("id")));
+            if(purchases.size()!=1 || cash.compareTo(d(purchases.get(0).get("remaining")))>0)
+                throw new IllegalArgumentException("原采购单已变化或待付不足，请重新核对，本次未付款");
+            if(net.compareTo(cash)==0 && returns.signum()>0)
+                throw new IllegalArgumentException("结清供应商欠款时还需抵扣退货，请使用供应商统一付款并核对全部原单");
+            credits.clear();
+            credit=BigDecimal.ZERO;
+        }
+        BigDecimal invoiceTarget=cash.add(credit),creditTarget=credit;
         List<Map<String,Object>> allocations=new ArrayList<>();
         for(List<Map<String,Object>> group:Arrays.asList(purchases,credits))for(Map<String,Object> source:group){
             boolean purchase="buy".equals(source.get("type"));BigDecimal left=purchase?invoiceTarget:creditTarget,amount=d(source.get("remaining")).min(left);
@@ -80,6 +104,6 @@ public class PaymentSettlementPreviewService {
         }
         if(invoiceTarget.signum()!=0 || creditTarget.signum()!=0)throw new IllegalStateException("来源结算方案不完整");
         List<Map<String,Object>> documents=new ArrayList<>(purchases);documents.addAll(credits);
-        Map<String,Object> result=new LinkedHashMap<>();result.put("payment",id);result.put("version",paymentVersion(id));result.put("cash",cash);result.put("invoiceTotal",invoices);result.put("creditTotal",returns);result.put("payableNet",net);result.put("allocations",allocations);result.put("documents",documents);result.put("source","oldest-unsettled-first");return result;
+        Map<String,Object> result=new LinkedHashMap<>();result.put("payment",id);result.put("version",paymentVersion(id));result.put("cash",cash);result.put("invoiceTotal",invoices);result.put("creditTotal",returns);result.put("payableNet",net);result.put("allocations",allocations);result.put("documents",documents);result.put("source",target==null?"oldest-unsettled-first":"purchase");return result;
     }
 }
