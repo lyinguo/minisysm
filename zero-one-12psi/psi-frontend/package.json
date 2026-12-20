@@ -74,7 +74,6 @@
     "unplugin-vue-components": "^28.4.1",
     "vite": "^6.2.1",
     "vite-plugin-mkcert": "^1.17.8",
-    "vite-plugin-vue-devtools": "^7.7.2",
     "vite-svg-loader": "^5.1.0",
     "vitest": "^3.0.8",
     "vue-tsc": "^2.2.8"

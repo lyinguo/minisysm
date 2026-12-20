@@ -35,14 +35,6 @@ for (const path in mainRouter) {
   routes.push(...mainRouter[path].default)
 }
 
-const enableSample = import.meta.env.DEV || import.meta.env.VITE_ENABLE_SAMPLE === 'true'
-if (enableSample) {
-  const sampleRouter = import.meta.glob<RouteRecordRawArray>('./sample/index.ts', { eager: true })
-  for (const path in sampleRouter) {
-    routes.push(...sampleRouter[path].default)
-  }
-}
-
 routes.push({
   path: '/:pathMatch(.*)*',
   name: 'NotFound',
@@ -74,11 +66,6 @@ router.beforeEach(async (to, from, next) => {
     return
   }
 
-  if (enableSample && to.path.includes('sample')) {
-    next()
-    return
-  }
-
   const store = useUserStore()
   if (store.getToken) {
     if (!store.isLoaded) {
@@ -102,7 +89,6 @@ router.beforeEach(async (to, from, next) => {
 
 router.afterEach((to) => {
   if (isWhiteRoute(to.name)) return
-  if (enableSample && to.path.includes('sample')) return
 
   const tabstore = useTabStore()
   const label = typeof to.meta?.label === 'string' ? to.meta.label : undefined

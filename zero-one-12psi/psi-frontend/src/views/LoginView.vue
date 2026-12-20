@@ -95,12 +95,7 @@
           </el-form-item>
 
           <el-form-item>
-            <div class="form-options">
-              <el-checkbox v-model="rememberMe" label="记住密码" />
-              <el-link type="primary" :underline="false" v-if="showTestLink">
-                <router-link to="/sample" class="test-link">示例演示</router-link>
-              </el-link>
-            </div>
+            <el-checkbox v-model="rememberMe" label="记住密码" />
           </el-form-item>
 
           <el-form-item>
@@ -150,9 +145,6 @@ import {
   DataAnalysis
 } from '@element-plus/icons-vue'
 import { onBeforeUnmount } from 'vue'
-
-// 是否显示示例演示界面连接
-const showTestLink = ref(import.meta.env.DEV)
 
 // 是否启用验证码
 const enableVerify = ref(!import.meta.env.DEV)
@@ -683,18 +675,6 @@ onBeforeUnmount(() => {
 
 .login-form {
   margin-top: 30px;
-}
-
-.form-options {
-  width: 100%;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.test-link {
-  color: inherit;
-  text-decoration: none;
 }
 
 .login-button {
