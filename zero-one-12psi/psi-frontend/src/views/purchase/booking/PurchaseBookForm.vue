@@ -6,7 +6,8 @@
       <div class="toolbar-left">
         <!-- 左上角搜索组件 -->
         <PurchaseSearchForm
-          :page-index="currentPage"
+          v-model:page-index="currentPage"
+          :default-days="0"
           :page-size="pageSize"
           class="mr-8"
           @search="handlePurchaseSearch"

@@ -73,10 +73,10 @@
 							<el-input placeholder="请输入备注信息" v-model="searchFrom.data" clearable></el-input>
 						</el-form-item>
 						<el-divider></el-divider>
-						<el-button class="searchBtn" icon="el-icon-search" @click="record(1)" ></el-button>
+						<el-button class="searchBtn" type="primary" @click="record(1)" >搜索</el-button>
 					</el-form>
 					<template #reference>
-						<el-button icon="el-icon-more" ></el-button>
+						<el-button>筛选条件</el-button>
 					</template>
 				</el-popover>
 				<el-button @click="dialog = false">取消</el-button>

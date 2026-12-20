@@ -3,7 +3,11 @@
     <!-- 操作按钮 -->
     <div class="operation-bar">
       <div class="operation-left">
-        <!-- 搜索按钮和弹�?-->
+        <QuickLookup
+          v-model="searchForm.goods" label="商品名称"
+          @search="handleSearch" @reset="handleResetSearch"
+        />
+
         <el-popover
           placement="bottom-start"
           :width="600"
@@ -15,7 +19,7 @@
         >
           <template #reference>
             <el-button class="search-btn">
-              <el-icon><MoreFilled /></el-icon><span>筛选查询</span>
+              <el-icon><Filter /></el-icon><span>更多筛选</span>
             </el-button>
           </template>
           <div class="search-popover">
@@ -417,9 +421,10 @@
 </template>
 
 <script setup lang="ts">
+import QuickLookup from '@/components/goodSearchConpoent/QuickLookup.vue'
 import { reactive, ref, computed, onMounted, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Download, Refresh, Search, MoreFilled } from '@element-plus/icons-vue'
+import { Download, Refresh, Search, Filter } from '@element-plus/icons-vue'
 import { useClosePopoverOnLeave } from '@/composables/useClosePopoverOnLeave'
 // 引入仓库、供应商、人员、用户组件
 import Warehouse from '@/components/goodSearchConpoent/Warehouse.vue'
@@ -717,30 +722,16 @@ const fetchTableData = async () => {
 // ===================== 5. 搜索 / 重置 / 刷新 =====================
 
 const handleSearch = () => {
-  // 只是为了提示，保留你原来的“搜索条件”拼接逻辑
-  const searchConditions: string[] = []
-  if (searchForm.warehouse) searchConditions.push(`仓库�?{searchForm.warehouse}`)
-  if (searchForm.goods) searchConditions.push(`商品�?{searchForm.goods}`)
-  if (searchForm.supplier) searchConditions.push(`供应商：${searchForm.supplier}`)
-  if (searchForm.user) searchConditions.push(`用户�?{searchForm.user}`)
-  if (searchForm.people) searchConditions.push(`人员�?{searchForm.people}`)
-  if (searchForm.startTime && searchForm.endTime) {
-    searchConditions.push(`日期�?{searchForm.startTime} �?${searchForm.endTime}`)
-  }
-
-  const searchInfo =
-    searchConditions.length > 0 ? `搜索条件：${searchConditions.join('，')}` : '显示全部数据'
-
-  currentPage.value = 1
   searchPopoverVisible.value = false
+  currentPage.value = 1
   fetchTableData()
-  ElMessage.success(`搜索完成，${searchInfo}`)
 }
 
 const handleRefresh = () => fetchTableData()
 
 // 重置搜索
 const handleResetSearch = () => {
+  searchPopoverVisible.value = false
   Object.assign(searchForm, {
     filterType: 'product' as FilterType,
     warehouse: '',
@@ -751,8 +742,8 @@ const handleResetSearch = () => {
     startTime: '',
     endTime: ''
   })
-  ElMessage.info('已重置搜索条件')
-  ElMessage.success('数据已刷新')
+  currentPage.value = 1
+  fetchTableData()
 }
 
 const handleExport = async () => {

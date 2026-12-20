@@ -21,6 +21,7 @@
     <el-table
       ref="tableRef"
       :data="tableData"
+      :empty-text="searchForm.customer ? '没有匹配的对账记录' : '请输入客户名称，或在更多筛选中选择客户'"
       :tree-props="{ children: 'node' }"
       row-key="key"
       height="calc(100% - 60px)"
@@ -401,9 +402,12 @@ onMounted(() => {
   // 所以初始化时不自动加载数据
 })
 
+let queryVersion = 0
 async function loadData() {
+  const version = ++queryVersion
   if (!searchForm.value.customer) {
-    ElMessage.warning('请选择客户后搜索')
+    tableData.value = []
+    loading.value = false
     return
   }
 
@@ -416,6 +420,7 @@ async function loadData() {
       ...buildSearchParams()
     }
     const res = await customerStatementUsingGet({ params })
+    if (version !== queryVersion) return
     const { rows } = unwrapPage(
       res as { code?: number; data?: { rows?: unknown[]; total?: number }; message?: string }
     )
@@ -425,11 +430,12 @@ async function loadData() {
     await nextTick()
     tableRef.value?.doLayout()
   } catch (error: unknown) {
+    if (version !== queryVersion) return
     console.error('加载数据失败:', error)
     tableData.value = []
     ElMessage.error(error instanceof Error ? error.message : '加载客户对账单失败')
   } finally {
-    loading.value = false
+    if (version === queryVersion) loading.value = false
   }
 }
 

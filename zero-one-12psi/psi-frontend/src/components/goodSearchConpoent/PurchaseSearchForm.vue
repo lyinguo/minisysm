@@ -4,7 +4,7 @@
     :config="searchConfig"
     :default-days="defaultDays"
     @update:model-value="handleModelValueUpdate"
-    @search="handleSearch"
+    @search="submitFilters"
     ref="goodSearchRef"
   />
 </template>
@@ -33,6 +33,7 @@ interface Props {
  * 组件事件
  */
 interface Emits {
+  (e: 'update:pageIndex', page: number): void
   /** 搜索事件：返回查询参数和结果 */
   (e: 'search', query: PurchaseOrderListQuery, result: PageDTO<PurchaseOrderListItem>): void
   /** 查询参数变化事件 */
@@ -185,7 +186,14 @@ const handleModelValueUpdate = (val: SearchFormData) => {
 /**
  * 处理搜索事件
  */
-const handleSearch = async (formData?: SearchFormData) => {
+function submitFilters(formData: SearchFormData) {
+  if (props.pageIndex !== 1) emit('update:pageIndex', 1)
+  return handleSearch(formData, 1)
+}
+
+let requestVersion = 0
+const handleSearch = async (formData?: SearchFormData, pageIndex = props.pageIndex) => {
+  const version = ++requestVersion
   try {
     loading.value = true
     emit('loading-change', true)
@@ -199,12 +207,13 @@ const handleSearch = async (formData?: SearchFormData) => {
     }
 
     // 转换搜索条件
-    const query = convertSearchToQuery(searchData)
+    const query = { ...convertSearchToQuery(searchData), pageIndex }
     
     console.log('采购订单搜索，查询参数:', query)
     
     // 调用接口
     const response = await PurchaseOrderAPI.getPurchaseOrderList(query)
+    if (version !== requestVersion) return
     
     if (response.code === 10000 && response.data) {
       console.log('获取采购订单列表成功，共', response.data.total || 0, '条')
@@ -219,7 +228,7 @@ const handleSearch = async (formData?: SearchFormData) => {
       ElMessage.error(response.message || '获取采购订单列表失败')
       // 即使失败也触发事件，传递空结果
       emit('search', query, { 
-        pageIndex: props.pageIndex, 
+        pageIndex,
         pageSize: props.pageSize, 
         rows: [], 
         total: 0 
@@ -227,22 +236,25 @@ const handleSearch = async (formData?: SearchFormData) => {
       emit('query-change', query)
     }
   } catch (error: any) {
+    if (version !== requestVersion) return
     console.error('加载采购订单列表失败:', error)
     const errorMessage = error?.response?.data?.message || error?.message || '获取采购订单列表失败，请稍后重试'
     ElMessage.error(errorMessage)
     
     // 即使失败也触发事件，传递空结果
-    const query = convertSearchToQuery(formData || searchModel)
+    const query = { ...convertSearchToQuery(formData || searchModel), pageIndex }
     emit('search', query, { 
-      pageIndex: props.pageIndex, 
+      pageIndex,
       pageSize: props.pageSize, 
       rows: [], 
       total: 0 
     })
     emit('query-change', query)
   } finally {
-    loading.value = false
-    emit('loading-change', false)
+    if (version === requestVersion) {
+      loading.value = false
+      emit('loading-change', false)
+    }
   }
 }
 

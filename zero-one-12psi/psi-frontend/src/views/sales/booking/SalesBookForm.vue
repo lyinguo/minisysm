@@ -5,6 +5,8 @@
       <div class="toolbar-left">
         <!-- 左上角搜索组件 -->
         <GoodSearchForm
+          :config="salesSearchConfig"
+          :default-days="0"
           :model-value="searchModel"
           @update:model-value="(val) => Object.assign(searchModel, val)"
           class="mr-8"
@@ -171,6 +173,7 @@ import { ArrowUp, ArrowDown } from '@element-plus/icons-vue'
 import SalesBookDetailDialog from './SalesBookDetailDialog.vue'
 
 /** 外部组件 */
+import type { GoodSearchConfig } from '@/components/goodSearchConpoent/type'
 import GoodSearchForm from '@/components/goodSearchConpoent/GoodSearchForm.vue'
 import OperationButtons from '@/components/operationbuttons/OperationButtons.vue'
 
@@ -237,6 +240,18 @@ const stateMap: Record<number, string> = {
   3: '关闭'
 }
 
+const salesSearchConfig: GoodSearchConfig = {
+  showGoods: false, showSupplier: false, showCustomer: true, showPeople: false,
+  showArrivalDate: false, showExamine: false, showState: false,
+  customFields: [
+    { key: 'examine', type: 'select', label: '请选择审核状态', options: statusOptions(examineMap) },
+    { key: 'state', type: 'select', label: '请选择出库状态', options: statusOptions(stateMap) }
+  ]
+}
+function statusOptions(labels: Record<number, string>) {
+  return Object.entries(labels).map(([value, label]) => ({ label, value: Number(value) }))
+}
+
 /* 选择 / 排序 */
 const selected = ref<SaleOrderData[]>([])
 const handleSelectionChange = (rows: SaleOrderData[]) => {
@@ -287,13 +302,14 @@ const searchModel = reactive<SearchFormData>({})
 const goodSearchRef = ref<InstanceType<typeof GoodSearchForm> | null>(null)
 
 // 加载表格数据
-const loadTableData = async (queryParams?: SaleOrderQuery) => {
+let activeFilters: Partial<SaleOrderQuery> = {}
+const loadTableData = async () => {
   try {
     loading.value = true
     const params: SaleOrderQuery = {
       pageIndex: currentPage.value,
       pageSize: pageSize.value,
-      ...queryParams
+      ...activeFilters
     }
 
     const response = await salesBookApi.getSaleOrdersList(params)
@@ -323,22 +339,20 @@ const loadTableData = async (queryParams?: SaleOrderQuery) => {
 
 const onGoodSearch = (payload: SearchFormData) => {
   // 构建查询参数
-  const queryParams: SaleOrderQuery = {
-    pageIndex: 1,
-    pageSize: pageSize.value
-  }
+  const queryParams: Partial<SaleOrderQuery> = {}
 
   if (payload.number) queryParams.number = payload.number
   if (payload.customer) queryParams.customer = payload.customer
   if (payload.startTime) queryParams.startTime = payload.startTime
   if (payload.endTime) queryParams.endTime = payload.endTime
-  if (payload.examine) queryParams.examine = Number(payload.examine)
-  if (payload.state) queryParams.state = Number(payload.state)
+  if (payload.examine != null && payload.examine !== '') queryParams.examine = Number(payload.examine)
+  if (payload.state != null && payload.state !== '') queryParams.state = Number(payload.state)
   if (payload.user) queryParams.user = payload.user
   if (payload.data) queryParams.data = payload.data // 修复：现在 SaleOrderQuery 有 data 属性了
 
   currentPage.value = 1
-  loadTableData(queryParams)
+  activeFilters = queryParams
+  loadTableData()
 }
 
 /** ---------------- 批量/导入/刷新 ---------------- */

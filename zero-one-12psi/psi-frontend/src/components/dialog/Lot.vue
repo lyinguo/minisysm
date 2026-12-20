@@ -30,10 +30,10 @@
 							<el-date-picker v-model="searchFrom.endTime" placeholder="请输入结束日期" value-format="yyyy-MM-dd" type="date"></el-date-picker>
 						</el-form-item>
 						<el-divider></el-divider>
-						<el-button class="searchBtn" icon="el-icon-search" @click="record(1)" size="mini"></el-button>
+						<el-button class="searchBtn" type="primary" @click="record(1)" size="mini">搜索</el-button>
 					</el-form>
 					<template #reference>
-						<el-button class="popoverBtn" icon="el-icon-more" size="mini"></el-button>
+						<el-button class="popoverBtn" size="mini">筛选条件</el-button>
 					</template>
 				</el-popover>
 			</el-pagination>

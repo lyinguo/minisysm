@@ -4,8 +4,9 @@
       <div class="layout">
         <!-- 左侧：筛选按钮 -->
         <div class="left-actions">
-          <el-button type="primary" icon="Search" @click="toggleFilterPanel">
-            筛选
+          <QuickLookup v-model="searchForm.number" label="单据编号" @search="handleSearch" @reset="resetSearch" />
+          <el-button :aria-expanded="showFilterPanel" @click="toggleFilterPanel">
+            {{ showFilterPanel ? '收起筛选' : '更多筛选' }}
           </el-button>
         </div>
         
@@ -340,6 +341,7 @@
   </template>
   
   <script setup lang="ts">
+  import QuickLookup from '@/components/goodSearchConpoent/QuickLookup.vue'
   import { ref, reactive, computed, onMounted } from 'vue'
   import { ElMessage, ElMessageBox } from 'element-plus'
   import { ArrowDown, Download, Search } from '@element-plus/icons-vue'
@@ -663,7 +665,7 @@
     searchForm.userName = ''
     searchForm.userId = ''
     searchForm.data = ''
-    fetchData()
+    handleSearch()
   }
   
   // ==================== 弹窗选择相关函数 ====================

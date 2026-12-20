@@ -21,6 +21,7 @@
     <el-table
       ref="tableRef"
       :data="tableData"
+      :empty-text="searchForm.supplier ? '没有匹配的对账记录' : '请输入供应商名称，或在更多筛选中选择供应商'"
       :tree-props="{ children: 'node' }"
       row-key="key"
       height="calc(100% - 60px)"
@@ -400,9 +401,12 @@ onMounted(() => {
   // 供应商对账单需要先选择供应商才能查�?  // 所以初始化时不自动加载数据
 })
 
+let queryVersion = 0
 async function loadData() {
+  const version = ++queryVersion
   if (!searchForm.value.supplier) {
-    ElMessage.warning('请选择供应商后搜索!')
+    tableData.value = []
+    loading.value = false
     return
   }
 
@@ -415,6 +419,7 @@ async function loadData() {
       ...buildSearchParams()
     }
     const res = await supplierStatementUsingGet({ params })
+    if (version !== queryVersion) return
     const { rows } = unwrapPage(
       res as { code?: number; data?: { rows?: unknown[]; total?: number }; message?: string }
     )
@@ -424,11 +429,12 @@ async function loadData() {
     await nextTick()
     tableRef.value?.doLayout()
   } catch (error: unknown) {
+    if (version !== queryVersion) return
     console.error('加载数据失败:', error)
     tableData.value = []
     ElMessage.error(error instanceof Error ? error.message : '加载供应商对账单失败')
   } finally {
-    loading.value = false
+    if (version === queryVersion) loading.value = false
   }
 }
 

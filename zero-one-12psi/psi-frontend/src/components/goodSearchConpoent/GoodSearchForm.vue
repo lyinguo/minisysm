@@ -3,7 +3,7 @@
   <div v-bind="$attrs">
     <!-- 内联模式：直接显示表单 -->
     <div v-if="config.inline" class="inline-search-form">
-    <el-form class="searchFrom" ref="searchFormRef" inline>
+    <el-form class="searchFrom" ref="searchFormRef" inline @submit.prevent @keydown.enter="onEnter">
       <!-- 商品名称 -->
       <el-form-item v-if="config.showGoods !== false">
         <el-input placeholder="请输入商品名称" v-model="formData.goods" clearable></el-input>
@@ -294,22 +294,30 @@
     </el-form>
   </div>
 
-  <!-- Popover模式：带触发按钮 -->
+  <div v-else class="search-trigger-group" role="search" aria-label="列表查询">
+    <el-input
+      v-for="field in quickFields" :key="field.key" class="quick-field"
+      v-model="formData[field.key]" :aria-label="field.label" :placeholder="field.label"
+      clearable @keydown.enter="onEnter"
+    />
+    <template v-if="datesOnly">
+      <el-date-picker v-model="formData.startTime" type="date" value-format="YYYY-MM-DD" placeholder="开始日期" />
+      <el-date-picker v-model="formData.endTime" type="date" value-format="YYYY-MM-DD" placeholder="结束日期" />
+    </template>
+    <el-button type="primary" :icon="Search" @click="handleSearch">搜索</el-button>
   <el-popover
-    v-else
-    ref="searchPopover"
+    v-if="!datesOnly"
     v-model:visible="popoverVisible"
     popper-class="searchPopover"
-    :teleported="false"
+    teleported
     :persistent="false"
     placement="bottom-start"
     trigger="click"
     :hide-after="0"
-    :popper-options="{ modifiers: [{ name: 'eventListeners', options: { scroll: false } }] }"
     @before-hide="handlePopoverBeforeHide"
   >
     <div class="search-popover-body" @mousedown.stop @click.stop>
-    <el-form class="searchFrom" ref="searchFormRef" inline>
+    <el-form class="searchFrom" ref="searchFormRef" inline @submit.prevent @keydown.enter="onEnter">
       <!-- 商品名称 -->
       <el-form-item v-if="config.showGoods !== false">
         <el-input placeholder="请输入商品名称" v-model="formData.goods" clearable></el-input>
@@ -422,7 +430,7 @@
           placeholder="单据开始日期"
           value-format="YYYY-MM-DD"
           type="date"
-          :teleported="false"
+          teleported
           @visible-change="handleDatePickerVisibleChange"
         ></el-date-picker>
       </el-form-item>
@@ -434,7 +442,7 @@
           placeholder="单据结束日期"
           value-format="YYYY-MM-DD"
           type="date"
-          :teleported="false"
+          teleported
           @visible-change="handleDatePickerVisibleChange"
         ></el-date-picker>
       </el-form-item>
@@ -446,7 +454,7 @@
           placeholder="到货开始日期"
           value-format="YYYY-MM-DD"
           type="date"
-          :teleported="false"
+          teleported
           @visible-change="handleDatePickerVisibleChange"
         ></el-date-picker>
       </el-form-item>
@@ -458,7 +466,7 @@
           placeholder="到货结束日期"
           value-format="YYYY-MM-DD"
           type="date"
-          :teleported="false"
+          teleported
           @visible-change="handleDatePickerVisibleChange"
         ></el-date-picker>
       </el-form-item>
@@ -489,7 +497,7 @@
           placeholder="请选择审核状态"
           clearable
           class="full-width-select"
-          :teleported="false"
+          teleported
           @visible-change="handleSelectVisibleChange"
           @change="handleSelectChange"
           @click.stop
@@ -506,7 +514,7 @@
           placeholder="请选择入库状态"
           clearable
           class="full-width-select"
-          :teleported="false"
+          teleported
           @visible-change="handleSelectVisibleChange"
           @change="handleSelectChange"
           @click.stop
@@ -543,7 +551,7 @@
             :collapse-tags="field.collapseTags !== false"
             clearable
             class="full-width-select"
-            :teleported="false"
+            teleported
             @visible-change="handleSelectVisibleChange"
             @change="handleSelectChange"
             @click.stop
@@ -564,7 +572,7 @@
             :placeholder="field.label"
             value-format="YYYY-MM-DD"
             type="date"
-            :teleported="false"
+            teleported
             @visible-change="handleDatePickerVisibleChange"
           ></el-date-picker>
 
@@ -588,7 +596,7 @@
             :multiple="field.multiple || false"
             :clearable="field.clearable !== false"
             class="full-width-select"
-            :teleported="false"
+            teleported
             @click.stop
             @visible-change="handleSelectVisibleChange"
             @change="handleSelectChange"
@@ -610,17 +618,15 @@
 
     <!-- 触发按钮 -->
     <template #reference>
-      <div class="search-trigger-group">
-        <el-button aria-label="展开筛选条件" :aria-expanded="popoverVisible" @click.stop="popoverVisible = !popoverVisible">
-          <el-icon><MoreFilled /></el-icon>
+      <span class="filter-trigger">
+        <el-button :icon="Filter" :aria-expanded="popoverVisible" @click.stop="popoverVisible = !popoverVisible">
+          {{ popoverVisible ? '收起筛选' : '更多筛选' }}
         </el-button>
-        <el-button type="primary" @click.stop="handleSearch">
-          <el-icon><Search /></el-icon>
-          搜索
-        </el-button>
-      </div>
+      </span>
     </template>
   </el-popover>
+    <el-button link type="primary" @click="resetAndSearch">重置</el-button>
+  </div>
 
   <!-- 供应商高级搜索弹窗 -->
   <el-dialog
@@ -775,11 +781,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, watch, onMounted, onBeforeUnmount, onUnmounted, onDeactivated, onActivated, nextTick } from 'vue'
+import { computed, ref, reactive, watch, onMounted, onBeforeUnmount, onUnmounted, onDeactivated, onActivated, nextTick } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import type { SearchFormData, GoodSearchConfig } from './type'
 import NodList from '@/components/lib/NodList.vue'
-import { Search, MoreFilled } from '@element-plus/icons-vue'
+import { Search, Filter } from '@element-plus/icons-vue'
 import Supplier from '@/components/goodSearchConpoent/Supplier.vue'
 import Customer from '@/components/goodSearchConpoent/Customer.vue'
 import Warehouse from '@/components/goodSearchConpoent/Warehouse.vue'
@@ -823,8 +829,31 @@ const props = withDefaults(defineProps<Props>(), {
 const emit = defineEmits<Emits>()
 
 // 表单引用
-const searchPopover = ref()
 const searchFormRef = ref()
+
+// 快捷输入框和完整筛选共用一份表单，沿用各业务页面原有的参数名。
+const quickFields = computed(() => {
+  const config = props.config
+  const fields: { key: string; label: string }[] = []
+  if (config.showNumber !== false) fields.push({ key: 'number', label: '请输入单据编号' })
+  if (config.showGoods !== false) fields.push({ key: 'goods', label: '请输入商品名称' })
+  const custom = config.customFields?.filter(field => field.type === 'input') ?? []
+  const batch = custom.find(field => field.key === 'batchNumber')
+  if (batch) fields.unshift(batch)
+  fields.push(...custom.filter(field => field !== batch))
+  if (!fields.length) {
+    if (config.showSupplier !== false) fields.push({ key: 'supplier', label: '请输入供应商名称' })
+    if (config.showCustomer) fields.push({ key: 'customer', label: '请输入客户名称' })
+  }
+  if (!fields.length && config.showRemark !== false) fields.push({ key: 'data', label: '请输入备注信息' })
+  return fields.slice(0, 2)
+})
+const datesOnly = computed(() => {
+  const c = props.config
+  return !quickFields.value.length && c.showBillDate !== false && c.showArrivalDate === false &&
+    c.showPeople === false && c.showUser === false && c.showExamine === false && c.showState === false &&
+    !c.showWarehouse && !c.showAccount && !c.customFields?.length
+})
 
 // 表单数据
 const formData = reactive<SearchFormData>({
@@ -934,11 +963,15 @@ const formatDate = (date: Date): string => {
  */
 const handleSearch = () => {
   emit('update:modelValue', formData)
-  emit('search', formData)
+  emit('search', { ...formData })
+  if (popoverVisible.value) handleClosePopover()
+}
 
-  // 关闭弹窗
-  if (searchPopover.value) {
-    searchPopover.value.showPopper = false
+function onEnter(event: Event) {
+  if (event instanceof KeyboardEvent && !event.isComposing && event.target instanceof HTMLInputElement &&
+    !event.target.closest('.el-select, .el-date-editor, .el-cascader')) {
+    event.preventDefault()
+    handleSearch()
   }
 }
 
@@ -1095,12 +1128,18 @@ const handleSelectChange = () => {
 /**
  * 重置表单
  */
+let initial: SearchFormData = {}
 const resetForm = () => {
-  if (searchFormRef.value) {
-    searchFormRef.value.resetFields()
+  for (const key of Object.keys(formData)) {
+    const value = initial[key]
+    formData[key] = Array.isArray(value) ? [...value] : value
   }
-  initFormData()
   emit('reset')
+}
+
+function resetAndSearch() {
+  resetForm()
+  handleSearch()
 }
 
 // 监听外部数据变化
@@ -1347,6 +1386,8 @@ onActivated(resumeSearch)
 // 初始化
 onMounted(() => {
   initFormData()
+  initial = Object.fromEntries(Object.entries(formData).map(([key, value]) =>
+    [key, Array.isArray(value) ? [...value] : value]))
 })
 
 onBeforeUnmount(() => {
@@ -1774,11 +1815,17 @@ function handleAccountDialogClosed() {
   margin: 0;
 }
 .search-trigger-group {
-  display: inline-flex;
+  display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
+.search-trigger-group .quick-field { width: clamp(138px, 13vw, 206px); }
+.search-trigger-group .el-button { margin: 0; }
+.filter-trigger { display: inline-flex; }
+.search-trigger-group :deep(.el-date-editor.el-input) { width: 160px; }
 .search-popover-body {
-  max-width: 820px;
+  max-height: min(65vh, 560px);
+  overflow: auto;
 }
 </style>

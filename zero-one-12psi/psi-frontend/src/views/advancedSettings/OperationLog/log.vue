@@ -1,6 +1,10 @@
 <template>
   <div class="frame area log-manage">
     <div class="layout">
+      <QuickLookup
+        v-model="searchForm.info" label="操作内容"
+        @search="fetchLogs(1)" @reset="handleResetSearch"
+      />
       <!-- 搜索筛选弹窗 -->
       <el-popover 
         ref="searchPopover" 
@@ -42,7 +46,7 @@
                     <div class="user-search-box">
                       <el-input
                         v-model="userSearchKeyword"
-                        placeholder="F1 输入内容"
+                        placeholder="输入用户名"
                         clearable
                         @keyup.enter="searchUsers"
                         @clear="resetUserSearch"
@@ -131,7 +135,7 @@
         </div>
         <template #reference>
           <!-- 筛选按钮 -->
-          <el-button :icon="MoreFilled" @click="togglePopover">筛选查询</el-button>
+          <el-button :icon="Filter" @click="togglePopover">更多筛选</el-button>
         </template>
       </el-popover>
 
@@ -167,9 +171,10 @@
 </template>
 
 <script setup lang="ts">
+import QuickLookup from '@/components/goodSearchConpoent/QuickLookup.vue'
 import { ref, reactive, onMounted, nextTick, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { MoreFilled, Search, Loading } from '@element-plus/icons-vue'
+import { Filter, Search, Loading } from '@element-plus/icons-vue'
 import { queryLog, clearLogs } from '@/apis/advancedSettings/OperationLog'
 import { getUserList } from '@/apis/advancedSettings/user'
 
@@ -323,6 +328,13 @@ const handleClickOutside = (event: Event) => {
  * - 与 API 的 pageIndex/pageSize 对齐；支持两种返回结构（分页对象或扁平数组）
  * @param goFirst 是否跳转到第一页
  */
+function handleResetSearch() {
+  Object.assign(searchForm, { info: '', user: '', startTime: '', endTime: '' })
+  userSearchKeyword.value = ''
+  userPage.current = 1
+  fetchLogs(1)
+}
+
 const fetchLogs = (goFirst?: number) => {
 if (goFirst === 1) page.current = 1
 

@@ -260,10 +260,10 @@ const searchFormData = ref<SearchFormData>({
 
 // 搜索处理
 const handleSearch = (formData: SearchFormData) => {
-  Object.assign(searchFormData, formData)
+  searchFormData.value = formData
   // 重置到第一页
   currentPage.value = 1
-  ElMessage.success('搜索完成')
+
 }
 
 // 刷新功能实现
@@ -298,7 +298,7 @@ const handleExport = () => {
 const prepareExportData = () => {
   const flatData: any[] = []
 
-  originalTableData.value.forEach((item) => {
+  filteredTableData.value.forEach((item) => {
     flatData.push({
       单据类型: item.orderType,
       所属组织: item.orgName,

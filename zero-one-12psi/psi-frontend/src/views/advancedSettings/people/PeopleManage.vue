@@ -1,7 +1,12 @@
 <template>
   <div class="frame area people-manage">
     <div class="layout">
-      <el-popover ref="searchPopover" popper-class="search-popover" placement="bottom-start" trigger="click" width="520">
+      <QuickLookup
+        v-model="searchForm.name" label="人员名称"
+        v-model:secondary="searchForm.number" second-label="人员编号"
+        @search="handleSearch" @reset="handleResetSearch"
+      />
+      <el-popover v-model:visible="searchOpen" popper-class="search-popover" placement="bottom-start" trigger="click" width="520">
         <div class="search-form-container">
           <el-form class="search-form" ref="searchFromRef" :model="searchForm">
             <div class="form-grid">
@@ -24,7 +29,7 @@
           </el-form>
         </div>
         <template #reference>
-          <el-button :icon="MoreFilled">筛选查询</el-button>
+          <el-button :icon="Filter">更多筛选</el-button>
         </template>
       </el-popover>
 
@@ -191,9 +196,10 @@
 </template>
 
 <script setup lang="ts">
+import QuickLookup from '@/components/goodSearchConpoent/QuickLookup.vue'
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { MoreFilled, Download, Document, Files } from '@element-plus/icons-vue'
+import { Filter, Download, Document, Files } from '@element-plus/icons-vue'
 import type { FormInstance, FormRules } from 'element-plus'
 import { 
   getPersonnelList, 
@@ -328,12 +334,17 @@ const fetchPeople = (goFirst?: number) => {
 /**
  * 搜索人员
  */
-const handleSearch = () => fetchPeople(1)
+const searchOpen = ref(false)
+const handleSearch = () => {
+  searchOpen.value = false
+  fetchPeople(1)
+}
 
 /**
  * 重置搜索条件
  */
-const handleResetSearch = () => { 
+const handleResetSearch = () => {
+  searchOpen.value = false
   Object.assign(searchForm, { 
     name: '', 
     number: '', 

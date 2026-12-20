@@ -97,7 +97,7 @@
     <template #footer>
       <div class="dialog-footer">
         <el-button v-if="showSearchButton" @click="toggleSearchPopup">
-          <el-icon><MoreFilled /></el-icon><span>更多筛选</span>
+          <el-icon><Filter /></el-icon><span>更多筛选</span>
         </el-button>
 
         <div class="right-buttons">
@@ -123,7 +123,7 @@
 <script setup lang="ts">
 import { ref, onMounted, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { MoreFilled } from '@element-plus/icons-vue'
+import { Filter } from '@element-plus/icons-vue'
 import { useHttp } from '@/plugins/http'
 import { extractErrorMessage } from '@/apis/utils/jsonResponse'
 import SearchPopup from './SearchPopup.vue'

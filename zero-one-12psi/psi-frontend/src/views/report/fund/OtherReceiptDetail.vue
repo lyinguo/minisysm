@@ -253,7 +253,7 @@ const searchConfig: GoodSearchConfig = {
     {
       key: 'iet',
       type: 'input',
-      label: '请选择收支类别'
+      label: '请输入收支类别'
     }
   ]
 }

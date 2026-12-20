@@ -3,6 +3,10 @@
     <!-- 操作按钮区域 -->
     <div class="operation-bar">
       <div class="operation-left">
+        <QuickLookup
+          v-model="searchForm.name" label="收支名称"
+          @search="handleSearch" @reset="handleResetSearch"
+        />
         <el-popover
           placement="bottom-start"
           :width="300"
@@ -11,7 +15,7 @@
         >
           <template #reference>
             <el-button class="search-btn">
-              <el-icon><MoreFilled /></el-icon><span>筛选查询</span>
+              <el-icon><Filter /></el-icon><span>更多筛选</span>
             </el-button>
           </template>
           <div class="search-popover">
@@ -154,9 +158,10 @@
 </template>
 
 <script setup lang="ts">
+import QuickLookup from '@/components/goodSearchConpoent/QuickLookup.vue'
 import { reactive, ref, onMounted, nextTick } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
-import { MoreFilled, Plus, Refresh, Search } from '@element-plus/icons-vue'
+import { Filter, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import ReportButtonTable from '@/components/report/reportButtonTable.vue'
 
 // 导入API
@@ -320,6 +325,7 @@ const handleSearch = () => {
 
 // 重置搜索
 const handleResetSearch = () => {
+  searchPopoverVisible.value = false
   console.log('🔄 重置搜索条件')
   searchForm.name = ''
   searchForm.type = undefined

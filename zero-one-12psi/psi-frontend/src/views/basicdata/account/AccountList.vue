@@ -3,10 +3,15 @@
     <!-- 操作按钮区域 -->
     <div class="operation-bar">
       <div class="operation-left">
-        <!-- 三点下拉菜单 -->
+        <QuickLookup
+          v-model="searchForm.name" label="账户名称"
+          v-model:secondary="searchForm.number" second-label="账户编号"
+          @search="handleSearch" @reset="handleResetSearch"
+        />
+
         <div class="dropdown-menu">
           <button class="dropdown-button visible-filter-trigger" :aria-expanded="dropdownVisible" @click="dropdownVisible = !dropdownVisible">
-            <span class="dots-menu">筛选查询</span>
+            <span class="filter-label">更多筛选</span>
           </button>
           <div v-if="dropdownVisible" class="dropdown-content" @click.stop>
             <!-- 搜索表单 -->
@@ -37,8 +42,8 @@
                 />
               </div>
               <div class="form-row search-button-row">
-                <el-button circle @click="handleSearch">
-                  <el-icon><Search /></el-icon>
+                <el-button type="primary" @click="handleSearch">
+                  <el-icon><Search /></el-icon>搜索
                 </el-button>
                 <el-button @click="handleResetSearch">重置</el-button>
               </div>
@@ -248,6 +253,7 @@
 </template>
 
 <script setup lang="ts">
+import QuickLookup from '@/components/goodSearchConpoent/QuickLookup.vue'
 import { usePageRevisit } from '@/composables/usePageRevisit'
 import '../styles/common-styles.css'
 import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
@@ -605,6 +611,7 @@ function handleSearch() {
 }
 
 function handleResetSearch() {
+  dropdownVisible.value = false
   searchForm.name = ''
   searchForm.number = ''
   searchForm.data = ''

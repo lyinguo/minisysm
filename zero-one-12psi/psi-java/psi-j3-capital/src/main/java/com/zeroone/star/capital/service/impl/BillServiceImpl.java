@@ -812,8 +812,9 @@ public class BillServiceImpl extends ServiceImpl<BillMapper, BillDO> implements 
             Page<VerificationSheetBillWrittenDTO> page = new Page<>(query.getPageIndex(), query.getPageSize());
             //执行查询
             Page<VerificationSheetBillWrittenDTO> resultPage = billMapper.listWrittenOff(page, query);
-            if(resultPage.getRecords()==null||resultPage.getRecords().size()==0){
-                return JsonVO.fail(null);
+            // 无匹配记录是正常查询结果，保留当前页和总条数供前端展示。
+            if (resultPage.getRecords() == null) {
+                resultPage.setRecords(Collections.emptyList());
             }
             PageDTO<VerificationSheetBillWrittenDTO> pageDTO = PageDTO.create(resultPage);
             log.info("查询结果；{}", pageDTO);

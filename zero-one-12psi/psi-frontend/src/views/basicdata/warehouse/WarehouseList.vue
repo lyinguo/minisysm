@@ -3,13 +3,18 @@
     <!-- 操作按钮区域 -->
     <div class="operation-bar">
       <div class="operation-left">
-        <!-- 三点下拉菜单 -->
+        <QuickLookup
+          v-model="searchForm.name" label="仓库名称"
+          v-model:secondary="searchForm.number" second-label="仓库编号"
+          @search="handleSearch" @reset="handleResetSearch"
+        />
+
         <div class="dropdown-menu">
           <button class="dropdown-button visible-filter-trigger" :aria-expanded="dropdownVisible" @click="dropdownVisible = !dropdownVisible">
-            <span class="dots-menu">筛选查询</span>
+            <span class="filter-label">更多筛选</span>
           </button>
           <div v-if="dropdownVisible" class="dropdown-content" @click.stop>
-            <!-- 搜索表单（移除联系人员、电话、地址） -->
+            <!-- 更多筛选条件 -->
             <div class="search-form">
               <div class="form-row">
                 <el-input
@@ -27,7 +32,7 @@
                   class="form-input"
                 />
                 <el-input
-                  v-model="searchForm.contactPerson"
+                  v-model="searchForm.contacts"
                   placeholder="请输入联系人员"
                   clearable
                   size="large"
@@ -36,32 +41,30 @@
               </div>
               <div class="form-row">
                 <el-input
-                  v-model="searchForm.contactPhone"
+                  v-model="searchForm.tel"
                   placeholder="请输入联系电话"
                   clearable
                   size="large"
                   class="form-input"
                 />
                 <el-input
-                  v-model="searchForm.address"
+                  v-model="searchForm.add"
                   placeholder="请输入仓库地址"
                   clearable
                   size="large"
                   class="form-input"
                 />
-                <el-cascader
-                  v-model="searchForm.deptName"
-                  :options="organizationOptions"
-                  placeholder="请选择所属组织"
+                <el-input
+                  v-model="searchForm.data"
+                  placeholder="请输入备注信息"
                   clearable
                   size="large"
                   class="form-input"
-                  :props="{ expandTrigger: 'hover', multiple: false }"
                 />
               </div>
               <div class="form-row search-button-row">
-                <el-button circle @click="handleSearch">
-                  <el-icon><Search /></el-icon>
+                <el-button type="primary" @click="handleSearch">
+                  <el-icon><Search /></el-icon>搜索
                 </el-button>
                 <el-button @click="handleResetSearch">重置</el-button>
               </div>
@@ -224,6 +227,7 @@
 </template>
 
 <script setup lang="ts">
+import QuickLookup from '@/components/goodSearchConpoent/QuickLookup.vue'
 import { usePageRevisit } from '@/composables/usePageRevisit'
 import '../styles/common-styles.css'
 import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
@@ -370,11 +374,7 @@ const searchForm = reactive<WarehouseQuery>({
   add: '',
   tel: '',
   contacts: '',
-  data: '',
-  contactPerson: '',
-  contactPhone: '',
-  address: '',
-  deptName: ''
+  data: ''
 })
 
 // 仓库表单
@@ -498,6 +498,7 @@ function handleSearch() {
 }
 
 function handleResetSearch() {
+  dropdownVisible.value = false
   Object.assign(searchForm, {
     pageIndex: 1,
     pageSize: 10,

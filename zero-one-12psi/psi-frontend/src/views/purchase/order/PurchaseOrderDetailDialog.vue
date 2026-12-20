@@ -23,7 +23,7 @@
         >
           <template #reference>
             <el-button plain class="square-btn party-selector" :disabled="readOnly">
-              <el-icon><MoreFilled /></el-icon><span>{{ supplierName || '选择供应商' }}</span>
+              <el-icon><Search /></el-icon><span>{{ supplierName || '选择供应商' }}</span>
             </el-button>
           </template>
           <!-- 供应商搜索组件 -->
@@ -346,7 +346,7 @@
 import { ref, computed, reactive, watch, onMounted, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { MoreFilled, ArrowDown, Setting, Edit, Delete, Refresh } from '@element-plus/icons-vue'
+import { Search, ArrowDown, Setting, Edit, Delete, Refresh } from '@element-plus/icons-vue'
 import Supplier from '@/components/goodSearchConpoent/Supplier.vue'
 import PurchaseReturnSourceDialog from '../return/PurchaseReturnSourceDialog.vue'
 import { purchaseReturnSourceApi } from '@/apis/purchase/returnSource'

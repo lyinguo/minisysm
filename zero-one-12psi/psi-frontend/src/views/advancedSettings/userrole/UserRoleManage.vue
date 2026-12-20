@@ -8,8 +8,12 @@
   <div class="frame area user-role-manage">
     <!-- 顶部操作栏 -->
     <div class="layout">
+      <QuickLookup
+        v-model="searchParams.name" label="角色名称"
+        @search="handleSearch" @reset="handleResetSearch"
+      />
       <!-- 筛选弹出框 -->
-      <el-popover ref="searchPopover" popper-class="search-popover" placement="bottom-start" trigger="click" width="400">
+      <el-popover v-model:visible="searchOpen" popper-class="search-popover" placement="bottom-start" trigger="click" width="400">
         <div class="search-form-container">
           <el-form class="search-form" ref="searchFromRef" :model="searchParams">
             <div class="form-grid">
@@ -27,7 +31,7 @@
           </el-form>
         </div>
         <template #reference>
-          <el-button :icon="MoreFilled">筛选查询</el-button>
+          <el-button :icon="Filter">更多筛选</el-button>
         </template>
       </el-popover>
 
@@ -217,11 +221,12 @@
 </template>
 
 <script setup lang="ts">
+import QuickLookup from '@/components/goodSearchConpoent/QuickLookup.vue'
 import { ref, reactive, onMounted, nextTick, computed, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { extractErrorMessage } from '@/apis/utils/jsonResponse'
 import { permissionCatalog, readPermissionSelection, writePermissionSelection } from './permissionTree'
-import { Plus, Refresh, MoreFilled, Search } from '@element-plus/icons-vue'
+import { Plus, Refresh, Filter, Search } from '@element-plus/icons-vue'
 import { 
   getRolePermission, 
   getRoleList, 
@@ -520,7 +525,9 @@ const handleCheckChange = () => {
 /**
  * 处理搜索
  */
+const searchOpen = ref(false)
 const handleSearch = () => {
+  searchOpen.value = false
   page.current = 1
   fetchRoleList()
 }
@@ -529,6 +536,7 @@ const handleSearch = () => {
  * 重置搜索条件
  */
 const handleResetSearch = () => {
+  searchOpen.value = false
   searchParams.name = ''
   searchParams.data = ''
   page.current = 1

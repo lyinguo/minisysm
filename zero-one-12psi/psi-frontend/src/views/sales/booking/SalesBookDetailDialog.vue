@@ -18,7 +18,7 @@
         >
           <template #reference>
             <el-button plain class="square-btn party-selector">
-              <el-icon><MoreFilled /></el-icon><span>选择客户</span>
+              <el-icon><Search /></el-icon><span>选择客户</span>
             </el-button>
           </template>
           <!-- 客户搜索组件 -->
@@ -336,7 +336,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, watch, onMounted, getCurrentInstance } from 'vue'
-import { MoreFilled, ArrowDown } from '@element-plus/icons-vue'
+import { Search, ArrowDown } from '@element-plus/icons-vue'
 import Customer from '@/components/goodSearchConpoent/Customer.vue'
 import OperationPopTable from '@/components/operationpoptable/OperationPopTable.vue'
 import { Setting, Edit, Delete, Refresh } from '@element-plus/icons-vue'

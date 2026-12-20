@@ -65,7 +65,7 @@ def workspace_recovery(page):
     print('PASS workspace import recovery with a single login', flush=True)
 
 
-def exercise(page):
+def exercise(page, on_first_visit=None):
     page.set_default_timeout(15000)
     errors, reloads = [], []
     page.on('pageerror', lambda error: errors.append((urlsplit(page.url).path, error.name)))
@@ -112,6 +112,8 @@ def exercise(page):
         assert not page.locator('.routerPage .el-result--error').count(), path
         assert not reloads, ('unexpected full reload', reloads)
         assert not errors, errors
+        if on_first_visit and path not in visited:
+            on_first_visit(page, content, path)
         visited.add(path)
 
     def open_group(parent, name):

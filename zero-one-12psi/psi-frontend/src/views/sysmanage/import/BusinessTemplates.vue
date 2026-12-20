@@ -1,8 +1,15 @@
 <template>
   <section class="catalog" aria-label="业务模板">
     <p class="intro">每份 Excel 有两张表。先看第二张“填写示例”，再回到第一张，从第 2 行开始填。系统只读取第一张表。</p>
-    <div class="cards">
-      <article v-for="item in templates" :key="item.path" :aria-label="item.name + '导入模板'">
+    <div class="catalog-search" role="search" aria-label="业务模板查询">
+      <el-input v-model="keyword" clearable aria-label="搜索业务模板" :prefix-icon="Search"
+        placeholder="按名称或用途搜索，如供应商、销售" />
+      <el-button link type="primary" @click="keyword = ''">重置</el-button>
+      <span role="status">共 {{ matches.length }} 份模板</span>
+    </div>
+    <el-empty v-if="!matches.length" description="没有匹配的业务模板，请更换关键词或重置" />
+    <div v-else class="cards">
+      <article v-for="item in matches" :key="item.path" :aria-label="item.name + '导入模板'">
         <header>
           <h3><el-icon><Document /></el-icon>{{ item.name }}导入模板</h3>
           <el-button link type="primary" @click="preview = item">查看填写示例</el-button>
@@ -41,13 +48,18 @@
 </template>
 
 <script setup lang="ts">
-import { computed, shallowRef } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
-import { Download, Document } from '@element-plus/icons-vue'
+import { Download, Document, Search } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
 import { navigationEntries } from '@/utils/workspaceNavigation'
 import { templates, downloadWorkbook, type BusinessTemplate } from './businessTemplates'
 
+const keyword = ref('')
+const matches = computed(() => {
+  const term = keyword.value.trim().toLowerCase()
+  return templates.filter(item => `${item.name}导入模板 ${item.effect}`.toLowerCase().includes(term))
+})
 const preview = shallowRef<BusinessTemplate>()
 const router = useRouter()
 const user = useUserStore()
@@ -57,6 +69,8 @@ const destinations = computed(() => new Set(navigationEntries(user.menus, path =
 
 <style scoped>
 .catalog { container-type: inline-size; }
+.catalog-search { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.catalog-search .el-input { width: min(100%, 320px); }
 .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 article {
   border: 1px solid #dfe6f1; border-radius: 10px; padding: 18px 20px;

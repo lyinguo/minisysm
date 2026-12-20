@@ -2,6 +2,11 @@
   <div class="sys area">
     <div class="operation-bar">
       <div class="operation-left">
+        <QuickLookup
+          v-model="searchForm.productName" label="商品名称"
+          v-model:secondary="searchForm.productCode" second-label="商品编号"
+          @search="handleSearch" @reset="handleResetSearch"
+        />
         <el-popover
           placement="bottom-start"
           :width="400"
@@ -12,7 +17,7 @@
         >
           <template #reference>
             <el-button class="search-btn">
-              <el-icon><MoreFilled /></el-icon><span>筛选查询</span>
+              <el-icon><Filter /></el-icon><span>更多筛选</span>
             </el-button>
           </template>
           <div class="search-popover">
@@ -65,7 +70,7 @@
           <el-icon><Download /></el-icon>
           导出
         </el-button>
-        <el-button type="info" @click="handleResetSearch" class="action-btn">
+        <el-button type="info" @click="fetchTableData()" class="action-btn">
           <el-icon><Refresh /></el-icon>
           刷新
         </el-button>
@@ -131,9 +136,10 @@
 </template>
 
 <script setup lang="ts">
+import QuickLookup from '@/components/goodSearchConpoent/QuickLookup.vue'
 import { reactive, ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Download, Refresh, MoreFilled } from '@element-plus/icons-vue'
+import { Download, Refresh, Filter } from '@element-plus/icons-vue'
 import { useClosePopoverOnLeave } from '@/composables/useClosePopoverOnLeave'
 
 import {
@@ -293,10 +299,10 @@ const handleSearch = () => {
   searchPopoverVisible.value = false
   currentPage.value = 1
   fetchTableData()
-  ElMessage.success('数据已刷新')
 }
 
 const handleResetSearch = () => {
+  searchPopoverVisible.value = false
   Object.assign(searchForm, {
     productName: '',
     productCode: '',
@@ -306,7 +312,6 @@ const handleResetSearch = () => {
   ElMessage.info('已重置搜索条件')
   currentPage.value = 1
   fetchTableData()
-  ElMessage.success('数据已刷新')
 }
 
 const handleExport = async () => {
@@ -338,8 +343,7 @@ const handleExport = async () => {
     document.body.removeChild(link)
     URL.revokeObjectURL(url)
 
-    ElMessage.success('数据已刷新')
-  } catch (error: any) {
+    } catch (error: any) {
     console.error('导出采购排行表失败', error)
     ElMessage.error(error?.message || '导出采购排行表失败')
   }

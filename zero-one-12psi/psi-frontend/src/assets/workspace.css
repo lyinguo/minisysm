@@ -37,3 +37,26 @@ button:focus-visible,a:focus-visible{outline:2px solid #3565dc;outline-offset:3p
 .routerPage .dropdown-button.visible-filter-trigger{font-size:13px;color:#4e6079;border:1px solid #dfe6f0;border-radius:7px;height:34px;background:#fff;display:inline-flex;align-items:center;justify-content:center;padding:7px 13px;white-space:nowrap}
 @media(max-width:720px){.area,.bill{padding:14px;border-radius:9px}.bill{min-width:760px}.el-dialog:not(.is-fullscreen){width:calc(100vw - 24px)!important;max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px)!important;margin:12px auto!important}.el-dialog .el-dialog__body{padding:18px 16px}.el-dialog .el-dialog__header{padding:16px}.el-pagination{justify-content:flex-start}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
+.routerPage :is(.operation-bar,.operation-left,.left-actions,.layout,.toolbar,.toolbar-left):has(.quick-lookup,.search-trigger-group) {
+  flex-wrap: wrap;
+  gap: 10px;
+  height: auto;
+  min-width: 0;
+}
+.routerPage .operation-left:has(> .quick-lookup) { position: relative; }
+.routerPage .operation-left:has(> .quick-lookup) .dropdown-menu { position: static; }
+.routerPage .operation-left:has(> .quick-lookup) .dropdown-content {
+  width: min(800px, calc(100vw - 320px));
+  min-width: min(300px, 100%);
+  max-height: 60vh;
+  overflow: auto;
+}
+@media (max-width: 1000px) {
+  .routerPage .operation-left:has(> .quick-lookup) .dropdown-content { width: 100%; }
+  .routerPage .operation-left:has(> .quick-lookup) .dropdown-content .form-row { flex-wrap: wrap; }
+  .routerPage .operation-left .dropdown-content :is(.form-input,.form-select) { flex-basis: 165px; }
+}
+.routerPage .layout:has(> .quick-lookup) { justify-content: flex-start; }
+.routerPage .layout:has(> .quick-lookup) > :last-child { margin-left: auto; }
+.routerPage .quick-lookup .el-button--primary:not(.is-link) { color: #fff; }
+.routerPage .quick-lookup .el-button--primary.is-link { color: var(--el-color-primary); }
