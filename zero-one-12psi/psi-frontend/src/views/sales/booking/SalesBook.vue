@@ -69,7 +69,13 @@
         <span v-if="approved" class="hint"
           >{{ lines.length }} 行商品 · 含税合计 {{ actual.toFixed(4) }} 元</span
         >
-        <el-button v-if="!locked" type="primary" @click="showProducts = true">添加商品</el-button>
+        <el-button
+          v-if="!locked && lines.length"
+          type="primary"
+          :icon="Plus"
+          @click="showProducts = true"
+          >添加商品</el-button
+        >
         <template v-if="lines.length && !approved">
           <label class="bulk"
             >统一出库仓库
@@ -98,13 +104,12 @@
           </el-checkbox-group>
         </el-popover>
       </div>
-      <div v-if="!lines.length" class="empty">
-        {{
-          loading
-            ? '正在读取销售订单…'
-            : '点击“添加商品”，可按商品名称、编号或条码搜索并一次勾选多种商品。'
-        }}
-      </div>
+      <OrderItemsEmpty
+        v-if="!lines.length"
+        :loading="loading"
+        :disabled="locked"
+        @add="showProducts = true"
+      />
       <div v-else class="line-grid">
         <article v-for="(line, i) in lines" :key="line.key" class="sale-line">
           <div class="product">
@@ -203,6 +208,25 @@
         </article>
       </div>
     </div>
+    <section class="panel order-details">
+      <h3>金额与交付信息</h3>
+      <DocumentForm
+        ref="documentFormRef"
+        :key="footerKey"
+        :fields="fields"
+        :amount="net"
+        :amount-precision="4"
+        :computed-amounts="true"
+        :disabled="locked"
+        :optional-fields="[
+          'arrivalDate',
+          'relatedPerson',
+          'logistics',
+          'documentAttachment',
+          'remarks'
+        ]"
+      />
+    </section>
     <footer class="panel next" v-if="!approved || error">
       <div role="status" aria-live="polite">
         <strong>{{ lines.length }} 行商品 · 含税合计 {{ actual.toFixed(4) }} 元</strong>
@@ -226,22 +250,6 @@
         >审核订单</el-button
       >
     </footer>
-    <DocumentForm
-      ref="documentFormRef"
-      :key="footerKey"
-      :fields="fields"
-      :amount="net"
-      :amount-precision="4"
-      :computed-amounts="true"
-      :disabled="locked"
-      :optional-fields="[
-        'arrivalDate',
-        'relatedPerson',
-        'logistics',
-        'documentAttachment',
-        'remarks'
-      ]"
-    />
     <el-dialog
       v-model="showCustomers"
       title="选择客户"
@@ -273,7 +281,8 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch, onMounted } from 'vue'
 import { useRouter, useRoute, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
-import { ArrowDown } from '@element-plus/icons-vue'
+import { ArrowDown, Plus } from '@element-plus/icons-vue'
+import OrderItemsEmpty from '@/components/workspace/OrderItemsEmpty.vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import DocumentForm from '@/components/documentform/DocumentForm.vue'
 import OperationPopTable from '@/components/operationpoptable/OperationPopTable.vue'
@@ -654,7 +663,7 @@ usePageRevisit(enter)
 
 <style scoped>
 .sales-entry {
-  padding: 20px;
+  padding: 0;
   container-type: inline-size;
   display: flex;
   flex-direction: column;
@@ -663,9 +672,10 @@ usePageRevisit(enter)
 }
 .panel {
   background: var(--el-bg-color);
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 10px;
-  padding: 20px;
+  border: 1px solid var(--psi-border);
+  border-radius: 14px;
+  box-shadow: var(--psi-shadow);
+  padding: 22px 24px;
 }
 .section-title,
 .tools,
@@ -678,6 +688,7 @@ usePageRevisit(enter)
   gap: 12px;
 }
 h3 {
+  font-weight: 600;
   margin: 0;
   font-size: 16px;
 }
@@ -716,15 +727,25 @@ small,
   border-top: 1px solid var(--el-border-color-lighter);
   padding: 18px 0 12px;
 }
-.empty {
-  border: 1px dashed var(--el-border-color);
-  border-radius: 8px;
-  text-align: center;
-  padding: 30px 14px;
-  background: var(--el-fill-color-lighter);
-  line-height: 1.8;
-  font-size: 14px;
-  color: var(--el-text-color-regular);
+.header-form :deep(.el-input__wrapper),
+.order-details :deep(.el-input__wrapper),
+.order-details :deep(.el-select__wrapper) {
+  min-height: 38px;
+}
+.order-details :deep(.form-section) {
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}
+.order-details h3 {
+  margin-bottom: 18px;
+}
+.next strong {
+  font-size: 16px;
+  font-weight: 600;
+}
+.next .el-button {
+  height: 38px;
 }
 .line-grid {
   display: grid;
@@ -776,13 +797,22 @@ small,
   min-width: 160px;
 }
 .next {
-  position: sticky;
-  bottom: 0;
-  z-index: 4;
+  box-shadow: var(--psi-shadow);
   justify-content: space-between;
   border-color: var(--el-color-primary-light-8);
   padding: 16px 20px;
   background: var(--el-color-primary-light-9);
+}
+@container (min-width: 820px) {
+  .panel:has(.sale-line) ~ .next {
+    position: sticky;
+    bottom: 0;
+    z-index: 4;
+    box-shadow: 0 -4px 16px #24434b08;
+  }
+  .order-details :deep(input) {
+    scroll-margin-bottom: 120px;
+  }
 }
 .next > div {
   flex: 1 1 280px;

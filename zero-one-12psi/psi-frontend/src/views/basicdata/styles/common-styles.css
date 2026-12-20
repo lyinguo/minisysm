@@ -12,7 +12,7 @@
   background: white;
   padding: 16px 24px;
   border-radius: 12px;
-  box-shadow: 0 2px 12px 0 rgba(0, 0, 0, 0.04);
+  box-shadow: var(--psi-shadow);
   margin-bottom: 16px;
 }
 
@@ -104,23 +104,23 @@
 }
 
 .search-button-row .el-button:hover {
-  background-color: #ecf5ff;
-  border-color: #c6e2ff;
-  color: #409eff;
+  background-color: var(--el-color-primary-light-9);
+  border-color: var(--el-color-primary-light-7);
+  color: var(--el-color-primary);
 }
 
 /* 统一新增按钮样式 - 使用与CustomerList相同的样式 */
 .operation-right .el-button--primary,
 .operation-right .action-btn.el-button--primary {
-  background-color: #409eff !important;
-  border-color: #409eff !important;
+  background-color: var(--el-color-primary) !important;
+  border-color: var(--el-color-primary) !important;
   color: white !important;
 }
 
 .operation-right .el-button--primary:hover,
 .operation-right .action-btn.el-button--primary:hover {
-  background-color: #66b1ff !important;
-  border-color: #66b1ff !important;
+  background-color: var(--el-color-primary-dark-2) !important;
+  border-color: var(--el-color-primary-dark-2) !important;
 }
 
 /* 分隔线样式 */
@@ -132,7 +132,7 @@
 .main-content {
   background: white;
   border-radius: 12px;
-  box-shadow: 0 2px 12px 0 rgba(0, 0, 0, 0.04);
+  box-shadow: var(--psi-shadow);
   overflow: hidden;
 }
 
@@ -150,7 +150,7 @@
 .el-table {
   border-radius: 8px;
   overflow: hidden;
-  border: 1px solid #ebeef5;
+  border: 1px solid var(--psi-border);
 }
 
 .el-table__header th {
@@ -165,7 +165,7 @@
 }
 
 .el-table__body tr.current-row > td {
-  background-color: #ecf5ff;
+  background-color: var(--el-color-primary-light-9);
 }
 
 /* 分页样式 */
@@ -261,11 +261,11 @@
 }
 
 .el-tabs__item.is-active {
-  color: #409eff;
+  color: var(--el-color-primary);
 }
 
 .el-tabs__active-bar {
-  background-color: #409eff;
+  background-color: var(--el-color-primary);
   height: 3px;
 }
 

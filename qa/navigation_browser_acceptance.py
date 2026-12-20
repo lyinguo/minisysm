@@ -102,6 +102,13 @@ def verify_workspace_layout(page):
         page.get_by_role('button', name=label, exact=True).click()
         page.wait_for_url(ROOT + target)
         page.locator('.page-guide h1').wait_for()
+        add = page.locator('.order-items-empty').get_by_role('button', name='添加商品')
+        add.wait_for()
+        add.scroll_into_view_if_needed()
+        assert add.evaluate("""button => {
+          const rect = button.getBoundingClientRect()
+          return button.contains(document.elementFromPoint(rect.x + rect.width/2, rect.y + rect.height/2))
+        }"""), target
         page.locator('[id="tab-/dashboard"]').click()
         page.locator('.welcome').wait_for()
     page.get_by_role('button', name='展开导航').click()
@@ -111,6 +118,16 @@ def verify_workspace_layout(page):
     menu.get_by_text('销售退货单', exact=True).click()
     page.locator('.return-workspace').wait_for()
     page.locator('.sidebar-menu').wait_for(state='hidden')
+    for name in ['按销售单退货', '退货单列表']:
+        page.get_by_role('tab', name=name, exact=True).click()
+        table = page.locator('.return-register:visible')
+        table.locator('.el-loading-mask').wait_for(state='hidden')
+        assert table.evaluate("""el => {
+          const row = el.querySelector('.el-table__row')
+          return el.getBoundingClientRect().right <= innerWidth &&
+            (!row || (getComputedStyle(row).display === 'grid' &&
+              row.scrollWidth <= row.clientWidth + 1 && row.lastElementChild.getBoundingClientRect().right <= innerWidth))
+        }"""), name
     assert not errors, errors
     print('PASS dashboard links, trends, chart resizing at 1280/768/390, mobile navigation', flush=True)
 

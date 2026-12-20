@@ -20,36 +20,48 @@
               @clear="findSources"
           /></label>
           <el-checkbox v-model="onlyAvailable" @change="findSources">仅看可退</el-checkbox>
-          <el-button type="primary" native-type="submit" :loading="sourceLoading"
+          <el-button :icon="Search" type="primary" native-type="submit" :loading="sourceLoading"
             >查询销售单</el-button
           >
-          <el-button @click="resetSources">重置</el-button>
+          <el-button :icon="RefreshLeft" @click="resetSources">重置</el-button>
           <el-button @click="router.push('/sales-order-report')">查看销售单</el-button>
         </form>
         <el-alert v-if="sourceError" :title="sourceError" type="error" :closable="false"
           ><el-button @click="loadSources">重新查询销售单</el-button></el-alert
         >
         <div
-          v-if="!sourceError && !sourceLoading && !sources.some((row) => row.returnState === 'available')"
+          v-if="
+            !sourceError &&
+            !sourceLoading &&
+            !sources.some((row) => row.returnState === 'available')
+          "
           class="source-help"
         >
           <div>
-            <strong>{{ sources.length ? '本页没有可直接退货的销售单' : '未找到符合条件的销售单' }}</strong>
+            <strong
+              ><el-icon><InfoFilled /></el-icon
+              >{{
+                sources.length ? '本页没有可直接退货的销售单' : '未找到符合条件的销售单'
+              }}</strong
+            >
             <small v-if="sources.some((row) => row.returnState === 'missing')">
-              缺少出库凭据的历史单据须先核实原出库记录，请勿重复开单。
+              历史单据缺少出库凭据，请核实原始记录，勿重复开单。
             </small>
             <small v-else>可以调整筛选条件，或在退货单列表中查找已占用数量的草稿。</small>
-            <small>新销售业务请先开销售单，核对并审核出库，再回到这里办理退货。</small>
+            <small v-if="!sources.length">新销售单需核对并审核出库后才能办理退货。</small>
           </div>
-          <el-button type="primary" plain @click="router.push('/sales-order')">去开销售单</el-button>
+          <el-button type="primary" plain @click="router.push('/sales-order')"
+            >去开销售单</el-button
+          >
         </div>
-        <p class="guide">
-          同一笔销售可以分次退货。可退数量 = 原销售数量 − 已退数量 − 其他草稿和已核对单占用的数量。
-        </p>
+        <details class="guide">
+          <summary>分次退货时，可退数量怎么算？</summary>
+          从原销售数量中扣除已退数量，以及其他退货草稿和已核对单占用的数量。
+        </details>
         <el-table
+          class="return-register source-register"
           :data="sources"
           v-loading="sourceLoading"
-          border
           empty-text="未找到可用的已审核销售单，请调整筛选或先完成销售出库"
         >
           <el-table-column label="销售单号 / 销售时间" min-width="222"
@@ -145,20 +157,13 @@
               <option value="posted">已入账</option>
             </select></label
           >
-          <el-button type="primary" native-type="submit" :loading="savedLoading"
+          <el-button :icon="Search" type="primary" native-type="submit" :loading="savedLoading"
             >查询退货单</el-button
           >
-          <el-button @click="resetSaved">重置</el-button>
-          <el-button
-            @click="chooseSource"
-            >新建退货单</el-button
-          >
+          <el-button :icon="RefreshLeft" @click="resetSaved">重置</el-button>
+          <el-button @click="chooseSource">新建退货单</el-button>
         </form>
-        <el-tag
-          v-if="related"
-          closable
-          class="related"
-          @close="clearRelated"
+        <el-tag v-if="related" closable class="related" @close="clearRelated"
           >原销售单 {{ related.number }}</el-tag
         >
         <div v-if="selectedSaved.length" class="batch">
@@ -191,10 +196,10 @@
           ><el-button @click="loadSaved">重新查询退货单</el-button></el-alert
         >
         <el-table
+          class="return-register saved-register"
           :data="savedRows"
           row-key="id"
           v-loading="savedLoading"
-          border
           empty-text="没有符合条件的退货单，可切换到“按销售单退货”"
           @selection-change="selectedSaved = $event"
         >
@@ -433,7 +438,13 @@
           </el-form-item>
           <el-form-item
             class="account"
-            :label="readOnly ? '退款账户' : form.money > 0 ? '退款账户（必选）' : '退款账户（无退款无需选择）'"
+            :label="
+              readOnly
+                ? '退款账户'
+                : form.money > 0
+                  ? '退款账户（必选）'
+                  : '退款账户（无退款无需选择）'
+            "
           >
             <el-select
               v-model="form.account"
@@ -462,11 +473,7 @@
           /></el-form-item>
         </el-form>
         <div v-if="!readOnly" class="money-actions">
-          <el-button
-            :disabled="busy || editorLoading"
-            @click="creditOnly"
-            >只冲减应收</el-button
-          >
+          <el-button :disabled="busy || editorLoading" @click="creditOnly">只冲减应收</el-button>
           <el-button
             :disabled="busy || editorLoading || Number(estimatedTotal) <= 0"
             @click="form.money = Number(estimatedTotal)"
@@ -557,6 +564,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useTabMemory } from '@/composables/useTabMemory'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { InfoFilled, Search, RefreshLeft } from '@element-plus/icons-vue'
 import { saleOrderApi } from '@/apis/sales/order'
 import { returnDraftApi } from '@/apis/sales/returnDraft'
 import type { ReturnDraftInput } from '@/apis/sales/returnDraft'
@@ -619,8 +627,16 @@ const sourceTime = ref(''),
 const related = ref<{ id: string; number: string }>()
 const ownerPath = route.path
 const filters = reactive({
-  tab, sourceNumber, sourceCustomer, onlyAvailable, sourcePage,
-  returnNumber, returnCustomer, stage, savedPage, related
+  tab,
+  sourceNumber,
+  sourceCustomer,
+  onlyAvailable,
+  sourcePage,
+  returnNumber,
+  returnCustomer,
+  stage,
+  savedPage,
+  related
 })
 const memory = useTabMemory<{
   filters?: typeof filters
@@ -633,11 +649,15 @@ else if (route.query.source) tab.value = 'source'
 
 function captureInput() {
   return {
-    source: sourceId.value, sourceVersion: sourceVersion.value,
-    draft: savedId.value, version: version.value,
+    source: sourceId.value,
+    sourceVersion: sourceVersion.value,
+    draft: savedId.value,
+    version: version.value,
     form: { ...form },
-    lines: rows.value.map(row => ({
-      source: row.source, quantity: row.quantity, selected: row.selected,
+    lines: rows.value.map((row) => ({
+      source: row.source,
+      quantity: row.quantity,
+      selected: row.selected,
       serialSelection: [...row.serialSelection] as string[]
     }))
   }
@@ -648,17 +668,25 @@ function restoreInput() {
   const input = memory.input
   if (!input) return
   delete memory.input
-  if (readOnly.value || input.source !== sourceId.value || input.draft !== savedId.value ||
-    input.sourceVersion !== sourceVersion.value || input.version !== version.value) {
+  if (
+    readOnly.value ||
+    input.source !== sourceId.value ||
+    input.draft !== savedId.value ||
+    input.sourceVersion !== sourceVersion.value ||
+    input.version !== version.value
+  ) {
     ElMessage.warning('单据状态或版本已变化，已显示最新内容，请重新核对。')
     return
   }
-  const live = new Map(rows.value.map(row => [row.source, row]))
+  const live = new Map(rows.value.map((row) => [row.source, row]))
   for (const line of input.lines) {
     if (!line.selected) continue
     const row = live.get(line.source)
-    if (!row || Number(line.quantity) > Number(row.available) ||
-      line.serialSelection.some(serial => !row.availableSerials?.includes(serial))) {
+    if (
+      !row ||
+      Number(line.quantity) > Number(row.available) ||
+      line.serialSelection.some((serial) => !row.availableSerials?.includes(serial))
+    ) {
       ElMessage.warning('可退数量或序列号已变化，请按最新明细重新填写。')
       return
     }
@@ -669,9 +697,11 @@ function restoreInput() {
   }
   const sameAccount = input.form.account === form.account
   Object.assign(form, input.form, { account: sameAccount ? form.account : '' })
-  ElMessage.info(!sameAccount && form.money > 0
-    ? '已恢复未保存的填写内容，请重新选择退款账户。'
-    : '已恢复未保存的填写内容，请核对后保存。')
+  ElMessage.info(
+    !sameAccount && form.money > 0
+      ? '已恢复未保存的填写内容，请重新选择退款账户。'
+      : '已恢复未保存的填写内容，请核对后保存。'
+  )
 }
 
 const isDraft = (r: Record<string, any>) => Number(r.examine) === 0 && Number(r.check) === 0
@@ -888,7 +918,10 @@ async function viewSource(sale: string, number: string) {
   await router.push({
     path: '/sales-order-report',
     query: { sale, number },
-    state: { fromReturn: route.fullPath, resumeReturn: editorVisible.value && (!!savedId.value || dirty.value) }
+    state: {
+      fromReturn: route.fullPath,
+      resumeReturn: editorVisible.value && (!!savedId.value || dirty.value)
+    }
   })
 }
 function serialSelection(raw: any): string[] {
@@ -989,7 +1022,8 @@ async function startSource(id: string, expectedVersion?: string) {
   entryError.value = ''
   try {
     const [document, result] = await Promise.all([
-      saleOrderApi.getDocument(id), saleOrderApi.getGenerateReturnData(id)
+      saleOrderApi.getDocument(id),
+      saleOrderApi.getGenerateReturnData(id)
     ])
     if (sequence !== editorSequence) return
     if (document.code !== 10000 || result.code !== 10000 || !result.data || !document.data)
@@ -1478,16 +1512,19 @@ const removeGuard = router.beforeEach((to, from) => {
 })
 onBeforeUnmount(removeGuard)
 
-watch(() => route.fullPath, () => {
-  if (route.path !== ownerPath) return
-  if (route.query.draft && route.query.draft === savedId.value && editorVisible.value) return
-  editorSequence++
-  accountSequence++
-  editorLoading.value = false
-  editorVisible.value = false
-  entryError.value = ''
-  followTarget()
-})
+watch(
+  () => route.fullPath,
+  () => {
+    if (route.path !== ownerPath) return
+    if (route.query.draft && route.query.draft === savedId.value && editorVisible.value) return
+    editorSequence++
+    accountSequence++
+    editorLoading.value = false
+    editorVisible.value = false
+    entryError.value = ''
+    followTarget()
+  }
+)
 onMounted(() => {
   void loadVisible()
   followTarget()
@@ -1507,9 +1544,12 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .return-workspace {
-  padding: 16px 20px;
+  container: return-page / inline-size;
+  padding: 10px 22px 20px;
   background: var(--el-bg-color);
-  border-radius: 10px;
+  border-radius: 14px;
+  border: 1px solid var(--psi-border);
+  box-shadow: var(--psi-shadow);
   color: var(--el-text-color-primary);
 }
 .return-search,
@@ -1532,7 +1572,9 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  background: var(--el-fill-color-light);
+  background: #f1f8f7;
+  border: 1px solid #deecea;
+  margin-bottom: 12px;
   padding: 12px 16px;
   border-radius: 8px;
   font-size: 14px;
@@ -1553,8 +1595,8 @@ onBeforeUnmount(() => {
   background: var(--el-bg-color);
   border: 1px solid var(--el-border-color);
   color: var(--el-text-color-regular);
-  height: 32px;
-  border-radius: 4px;
+  height: 36px;
+  border-radius: 8px;
   padding: 0 8px;
   font: inherit;
 }
@@ -1574,6 +1616,7 @@ small {
   color: var(--el-text-color-regular);
 }
 .guide {
+  color: var(--psi-muted);
   margin: 0 0 14px;
 }
 small {
@@ -1643,7 +1686,7 @@ h3 {
   margin-top: -5px;
 }
 .el-pagination {
-  margin-top: 16px;
+  margin-top: 0;
   overflow: auto;
 }
 @media (max-width: 820px) {
@@ -1654,11 +1697,249 @@ h3 {
   .metadata {
     grid-template-columns: 1fr;
   }
-  .return-search > label:not(.el-checkbox) {
-    width: 100%;
-  }
   .editor-scroll {
     max-height: 45vh;
+  }
+}
+
+.guide summary {
+  cursor: pointer;
+  color: var(--psi-muted);
+}
+.guide summary:hover {
+  color: var(--psi-accent);
+}
+.source-help strong {
+  font-weight: 600;
+  color: #3b5760;
+}
+.source-help small {
+  color: #506a73;
+}
+.source-help .el-icon {
+  color: var(--psi-accent);
+  margin-right: 7px;
+  vertical-align: middle;
+}
+.return-workspace :deep(.el-tabs__nav-wrap:after) {
+  height: 1px;
+}
+.return-workspace :deep(.el-tabs__item) {
+  font-size: 15px;
+  height: 46px;
+}
+.return-workspace :deep(.el-tabs__item.is-active) {
+  font-weight: 600;
+}
+.return-search > .el-button,
+.return-search > .el-checkbox {
+  min-height: 36px;
+}
+.return-search > label {
+  font-weight: 500;
+}
+.return-search .el-checkbox {
+  margin-right: 4px;
+}
+.return-register {
+  border-radius: 10px;
+  border: 1px solid var(--psi-border);
+  font-variant-numeric: tabular-nums;
+}
+.return-register strong {
+  font-weight: 600;
+  color: var(--psi-ink);
+}
+.return-register small {
+  color: var(--psi-muted);
+  font-size: 12px;
+  margin-top: 3px;
+}
+.return-register :deep(.el-table__cell .cell) {
+  padding-inline: 16px;
+}
+.return-register :deep(.el-table__cell.is-right) {
+  font-weight: 550;
+}
+.return-register :deep(.el-table__cell .el-button--small) {
+  min-height: 28px;
+  padding-inline: 10px;
+}
+.return-register :deep(.el-table__inner-wrapper:before) {
+  height: 0;
+}
+.return-register :deep(tbody tr:last-child td) {
+  border-bottom: 0;
+}
+.return-register .el-tag {
+  border: 0;
+  font-weight: 500;
+}
+.return-register .el-tag--warning {
+  color: #935512;
+  background: #fff1d9;
+}
+
+@container return-page (max-width:750px) {
+  .return-search {
+    gap: 10px;
+  }
+  .return-search > label:not(.el-checkbox) {
+    width: calc(50% - 5px);
+  }
+  .return-search .el-checkbox {
+    margin: 0;
+    flex-basis: 100%;
+    min-height: 26px;
+    height: 26px;
+  }
+  .return-search > .el-button {
+    flex: 1;
+    margin: 0;
+    min-width: 0;
+    font-size: 12px;
+    padding: 0 5px;
+  }
+  .return-search > .el-button .el-icon {
+    display: none;
+  }
+  .source-register :deep(td:nth-child(4) small) {
+    display: none;
+  }
+  .return-search > label:has(select) {
+    width: 100%;
+  }
+  .source-help {
+    gap: 6px;
+    padding: 12px;
+  }
+  .source-help small {
+    font-size: 12px;
+  }
+  .source-help .el-button {
+    min-height: 32px;
+  }
+  .guide {
+    font-size: 12px;
+  }
+  .return-register {
+    border: 0;
+  }
+  .return-register :deep(.el-scrollbar__view),
+  .return-register :deep(.el-table__body),
+  .return-register :deep(.el-table__header) {
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+  .return-register :deep(colgroup),
+  .return-register :deep(.el-scrollbar__bar.is-horizontal),
+  .return-register :deep(.el-table__fixed-right-patch),
+  .return-register :deep(.el-table-fixed-column--right:before) {
+    display: none;
+  }
+  .source-register :deep(.el-table__header-wrapper),
+  .saved-register :deep(th:not(.el-table-column--selection)) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .saved-register :deep(.el-table__header th.el-table-column--selection) {
+    background: white;
+    border-bottom: 0;
+    text-align: left;
+  }
+  .saved-register :deep(th.el-table-column--selection .cell:after) {
+    content: '全选本页';
+    margin-left: 8px;
+  }
+  .return-register :deep(.el-table__row) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px 6px;
+    border: 1px solid var(--psi-border);
+    border-radius: 12px;
+    padding: 14px;
+    margin-bottom: 12px;
+    background: white;
+  }
+  .return-register :deep(.el-table__row td.el-table__cell) {
+    display: block;
+    position: static !important;
+    width: auto !important;
+    min-width: 0;
+    border: 0;
+    padding: 0;
+    background: transparent !important;
+    text-align: left;
+  }
+  .return-register :deep(td.el-table__cell .cell) {
+    padding: 0;
+    line-height: 20px;
+    overflow-wrap: anywhere;
+  }
+  .return-register :deep(td .cell:before) {
+    display: block;
+    color: var(--psi-muted);
+    font-size: 12px;
+  }
+  .return-register :deep(td:last-child) {
+    grid-column: 1/-1;
+  }
+  .return-register :deep(td:last-child .cell) {
+    border-top: 1px solid var(--psi-border);
+    padding-top: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .return-register :deep(td .el-button) {
+    min-height: 32px;
+  }
+  .source-register :deep(td:nth-child(4)) {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .source-register :deep(td:nth-child(2) .cell:before) {
+    content: '客户';
+  }
+  .source-register :deep(td:nth-child(3) .cell:before) {
+    content: '销售含税金额（元）';
+  }
+  .source-register :deep(td:nth-child(3) .cell) {
+    text-align: right;
+  }
+  .source-register :deep(td:nth-child(4) .cell) {
+    text-align: right;
+    max-width: 118px;
+  }
+  .saved-register :deep(td:first-child) {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+  .saved-register :deep(td:nth-child(6)) {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: end;
+  }
+  .saved-register :deep(td:nth-child(3)) {
+    grid-column: 1;
+  }
+  .saved-register :deep(td:nth-child(3) .cell:before) {
+    content: '客户 / 原销售单';
+  }
+  .saved-register :deep(td:nth-child(4) .cell:before) {
+    content: '退货金额（元）';
+  }
+  .saved-register :deep(td:nth-child(5) .cell) {
+    text-align: right;
+  }
+  .saved-register :deep(td:nth-child(5) .cell:before) {
+    content: '退款 / 冲减（元）';
   }
 }
 </style>

@@ -41,7 +41,13 @@
     </section>
 
     <section class="panel">
-      <el-form class="entry-header" :disabled="saving">
+      <div class="bar order-heading">
+        <h3>订单信息</h3>
+        <el-button :disabled="saving" @click="router.push('/purchase-booking-report')"
+          >查询采购订单</el-button
+        >
+      </div>
+      <el-form class="entry-header" label-position="top" :disabled="saving">
         <el-form-item label="本次采购编号">
           <el-input v-model="header.documentNumber" maxlength="28" placeholder="本次采购编号" />
         </el-form-item>
@@ -67,11 +73,13 @@
           采购明细
           <small v-if="rows.length">{{ distinctGoods.length }} 种商品 · {{ rows.length }} 行</small>
         </h3>
-        <el-button type="primary" :disabled="saving" @click="productsOpen = true"
+        <el-button
+          v-if="rows.length"
+          type="primary"
+          :icon="Plus"
+          :disabled="saving"
+          @click="productsOpen = true"
           >添加商品</el-button
-        >
-        <el-button :disabled="saving" @click="router.push('/purchase-booking-report')"
-          >查询采购订单</el-button
         >
       </div>
       <div v-if="rows.length" class="bulk-settings">
@@ -126,9 +134,7 @@
         ><span>数量</span><span>税率 %</span><span>未税金额</span><span>价税合计</span
         ><span>操作</span>
       </div>
-      <div v-if="!rows.length" class="empty">
-        点击「添加商品」，一次勾选多种商品。相同供货商的商品会合并成一张订单。
-      </div>
+      <OrderItemsEmpty v-if="!rows.length" purchase :disabled="saving" @add="productsOpen = true" />
       <div v-for="(row, index) in rows" :key="index" class="line-grid line">
         <div class="product">
           <strong>{{ index + 1 }}. {{ row.productName }}</strong>
@@ -295,6 +301,8 @@
   </section>
 </template>
 <script setup lang="ts">
+import OrderItemsEmpty from '@/components/workspace/OrderItemsEmpty.vue'
+import { Plus } from '@element-plus/icons-vue'
 import { usePageRevisit } from '@/composables/usePageRevisit'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { receivingAmounts } from '@/utils/receivingAmounts'
@@ -751,24 +759,36 @@ usePageRevisit(() => {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding: 18px;
+  padding: 0;
   min-width: 0;
   container-type: inline-size;
   color: var(--el-text-color-regular);
   font-size: 14px;
 }
 .panel {
-  padding: 18px 20px;
+  padding: 22px 24px;
+  box-shadow: var(--psi-shadow);
   background: var(--el-bg-color);
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 10px;
+  border: 1px solid var(--psi-border);
+  border-radius: 14px;
   min-width: 0;
   scroll-margin-top: 14px;
+}
+.order-heading {
+  margin-bottom: 18px;
+}
+.entry-header :deep(.el-form-item__label) {
+  line-height: 20px;
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+.entry-header :deep(.el-input__wrapper),
+.notes :deep(.el-input__wrapper) {
+  min-height: 38px;
 }
 .entry-header {
   display: grid;
   grid-template-columns: 1.25fr 1fr 1fr;
-  max-width: 950px;
   gap: 20px;
 }
 .entry-header :deep(.el-form-item) {
@@ -834,8 +854,7 @@ h3 small {
   text-align: left;
 }
 .line,
-.saved-row,
-.empty {
+.saved-row {
   border-bottom: 1px solid var(--el-border-color-lighter);
 }
 .line small,
@@ -865,11 +884,6 @@ h3 small {
 }
 .field-label {
   display: none;
-}
-.empty {
-  text-align: center;
-  padding: 36px 10px;
-  color: var(--el-text-color-secondary);
 }
 .notes {
   margin-top: 16px;
@@ -979,7 +993,7 @@ h3 small {
   .line > .amount {
     grid-column: 1/-1;
   }
-  .bar h3 {
+  .bar:not(.order-heading) h3 {
     flex-basis: 100%;
   }
 }
