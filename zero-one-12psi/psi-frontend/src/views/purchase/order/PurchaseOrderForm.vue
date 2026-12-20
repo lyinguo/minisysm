@@ -443,7 +443,7 @@
                   <el-button size="small" class="op-btn op-gray" @click="openDetail(scope.row)">
                     详情
                   </el-button>
-                  <el-button size="small" class="op-btn op-gray" @click="onDelete(scope.row)">
+                  <el-button size="small" v-if="scope.row.auditStatus === '未审核' && scope.row.checkStatus === '未核对'" class="op-btn op-gray" @click="onDelete(scope.row)">
                     删除
                   </el-button>
                   <el-dropdown trigger="click">
@@ -505,6 +505,7 @@
   
   <script setup lang="ts">
   import { ref, reactive, computed, onMounted, onBeforeUnmount, watch, nextTick, inject, type Ref } from 'vue'
+  import { usePageRevisit } from '@/composables/usePageRevisit'
   import { routeLocationKey } from 'vue-router'
   import { ElMessage, ElMessageBox } from 'element-plus'
   import { ArrowUp, ArrowDown } from '@element-plus/icons-vue'
@@ -734,11 +735,18 @@
 
   /* 详情 */
   const detailVisible = ref(false)
-  const currentRow = ref<RowData | null>(null)
+  const currentRow = ref<Partial<RowData> | null>(null)
   const openDetail = (row: RowData) => {
     currentRow.value = row
     detailVisible.value = true
   }
+  watch(() => route?.path === '/purchase-order-report' ? route.query.receipt : undefined, (id) => {
+    if (typeof id === 'string' && id) {
+      currentRow.value = { id }
+      detailVisible.value = true
+    }
+  }, { immediate: true })
+  usePageRevisit(() => loadPurchaseList())
   const handleDetailSave = () => {
     detailVisible.value = false
     void loadPurchaseList()

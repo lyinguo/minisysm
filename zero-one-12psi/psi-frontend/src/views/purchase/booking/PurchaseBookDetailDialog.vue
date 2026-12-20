@@ -90,19 +90,10 @@
       </div>
 
       <div class="right">
-        <!-- 审核通过时：显示 生成 + 反审核 -->
         <template v-if="isApproved">
-          <el-dropdown>
-            <el-button type="primary">
-              生成
-              <el-icon class="el-icon--right"><ArrowDown /></el-icon>
-            </el-button>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item @click="generateTo('purchaseOrder')">采购单</el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
+          <el-button type="primary" :disabled="auditBusy" @click="handleGeneratePurchaseOrder">
+            收货及入库进度
+          </el-button>
 
           <el-button class="ml8" :loading="auditBusy" @click="toggleApprove">反审核</el-button>
         </template>
@@ -341,19 +332,6 @@
           </template>
         </el-dialog>
 
-        <!-- 生成单据弹窗 -->
-        <el-dialog
-          v-model="showGeneratePopup"
-          title="生成单据"
-          width="300px"
-          :close-on-click-modal="false"
-        >
-          <div class="generate-options">
-            <el-button class="generate-option-btn" @click="handleGeneratePurchaseOrder">
-              采购单
-            </el-button>
-          </div>
-        </el-dialog>
 
         <!-- 你的商品选择弹窗（文件名：operationpoptable.vue） -->
         <OperationPopTable
@@ -560,8 +538,6 @@ const batchWarehouseVisible = ref(false)
 const showProductPopup = ref(false)
 const currentRowIndex = ref<number | null>(null)
 
-// 生成弹窗控制
-const showGeneratePopup = ref(false)
 
 /** 切换某行的弹层显示状态 */
 function toggleRowPopover(index: number) {
@@ -626,7 +602,7 @@ const toggleApprove = async () => {
     documentVersion.value = actual.data.version || ''
     if (!/^[0-9a-f]{64}$/.test(documentVersion.value)) throw new Error('已提交操作，但当前版本读取失败，请关闭详情重新核对')
     emit('audit')
-    ElMessage.success(isApproved.value ? '采购订单已审核，尚未收货入库' : '采购订单已反审核')
+    ElMessage.success(isApproved.value ? '订单已审核。收到货后点击“收货及入库进度”生成采购单' : '采购订单已反审核')
   } catch (error) { auditError.value = error instanceof Error ? error.message : '审核操作失败' }
   finally { auditBusy.value = false }
 }
@@ -832,10 +808,6 @@ function resetForm() {
   rowPopoverVisible.value = [false]
 }
 
-/* 生成下拉：携带数据并跳转（已审核状态下使用） */
-function generateTo(type: 'purchaseOrder') {
-  handleGeneratePurchaseOrder()
-}
 
 /**
  * 生成采购单处理函数（调用接口获取数据）
@@ -843,18 +815,17 @@ function generateTo(type: 'purchaseOrder') {
 async function handleGeneratePurchaseOrder() {
   if (!orderId.value) { ElMessage.warning('请先保存并重新打开实际订单'); return }
   if (!isApproved.value) { ElMessage.warning('请先审核采购订单，再生成收货草稿'); return }
-  showGeneratePopup.value = false
   receiveVisible.value = true
 }
 const receiveVisible = ref(false)
-async function openReceivingDraft(number: string) {
+async function openReceivingDraft(number: string, receipt?: string) {
   receiveVisible.value = false
   innerVisible.value = false
-  await router.push({ path: '/purchase-order-report', query: { number } })
+  await router.push({ path: '/purchase-order-report', query: { number, receipt } })
 }
 async function handleReceived(document: {id:string;number:string}) {
   ElMessage.success('采购草稿已生成，尚未入库或付款')
-  await openReceivingDraft(document.number)
+  await openReceivingDraft(document.number, document.id)
 }
 
 /** 计算 el 内（纯文本）的光标位置 */

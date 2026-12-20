@@ -356,7 +356,7 @@ export class PurchaseOrderAPI {
   }
 
   static receivePreview(id:string) {
-    return this.http.get<{header:Record<string,any>;items:Record<string,any>[];drafts:Array<{id:string;number:string}>}>(`${currBaseUrl}/receive-preview?id=${encodeURIComponent(id)}`)
+    return this.http.get<{header:Record<string,any>;items:Record<string,any>[];drafts:Array<{id:string;number:string}>;receipts?:Array<{id:string;number:string}>}>(`${currBaseUrl}/receive-preview?id=${encodeURIComponent(id)}`)
   }
   static receiveOrder(data:{id:string;number:string;time:string;items:Array<{id:string;nums:number}>}) {
     return this.http.post<{id:string;number:string;source:string;lineCount:number;total:number;actual:number}>(`${currBaseUrl}/receive`,data,{upType:DataUpType.json})

@@ -51,9 +51,19 @@ public class PurchaseOrderSources {
         }
         head.put("time",text(head.get("time")));head.put("arrival",text(head.get("arrival")));
         Map<String,Object> result=new LinkedHashMap<>();result.put("header",head);result.put("items",lines);
-        Map<String,Map<String,Object>> drafts=new LinkedHashMap<>();
-        for(Map<String,Object> draft:db.queryForList("SELECT b.id,b.number FROM buy b JOIN buy_info i ON i.pid=b.id JOIN bor_info o ON o.id=i.source WHERE o.pid=? AND b.examine=0 ORDER BY b.number FOR UPDATE",id))drafts.put(text(draft.get("id")),draft);
-        result.put("drafts",new ArrayList<>(drafts.values()));return result;
+        Map<String,Map<String,Object>> drafts=new LinkedHashMap<>(),receipts=new LinkedHashMap<>();
+        // Link by the original order lines. A receipt can contain several lines from this order.
+        for(Map<String,Object> note:db.queryForList(
+            "SELECT b.id,b.number,CAST(b.examine AS SIGNED) AS approved FROM buy b "
+            +"JOIN buy_info i ON i.pid=b.id JOIN bor_info o ON o.id=i.source "
+            +"WHERE o.pid=? AND b.frame=? AND b.supplier=? AND b.examine IN (0,1) ORDER BY b.number,b.id FOR UPDATE",
+            id,head.get("frame"),head.get("supplier"))){
+            boolean posted=integer(note.remove("approved"))==1;
+            (posted?receipts:drafts).put(text(note.get("id")),note);
+        }
+        result.put("drafts",new ArrayList<>(drafts.values()));
+        result.put("receipts",new ArrayList<>(receipts.values()));
+        return result;
     }
     public void validate(PurchaseNoteAddDTO request,String exclude,String frame){
         PurchaseNoteBuyDTO head=request.getPurchaseNoteBuyDTO();String source=head.getSource();

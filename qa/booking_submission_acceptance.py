@@ -363,6 +363,47 @@ def browser_flow(page, suite):
     expect(rows).to_contain_text('提交审批')
     print('PASS unified supplier and warehouse, cancellation, two product lines to one submitted order, withdrawal')
     suite.unchanged()
+    confirm(rows, '提交审批')
+    expect(rows).to_contain_text('待审核')
+    rows.get_by_text('查看本单',exact=True).click()
+    booking=page.locator('.pb-detail-dialog:visible')
+    expect(booking).to_contain_text('待审核')
+    booking.get_by_role('button',name='审核',exact=True).click()
+    booking.get_by_text('收货及入库进度',exact=True).click()
+    progress=page.locator('.el-dialog:visible').filter(has_text='本次数量').last
+    with page.expect_response('**/purchase-order/receive') as generated:
+        progress.get_by_role('button',name='生成采购草稿',exact=True).click()
+    result=generated.value.json()
+    assert result['code']==10000,result.get('message')
+    receipt=result['data']
+    assert receipt['source']==merged['id'] and receipt['lineCount']==2
+    note=page.locator('.po-detail-dialog:visible')
+    def approve_note(action):
+        note.get_by_role('button', name=action, exact=True).click()
+        page.locator('.el-message-box:visible .el-button--primary').click()
+    expect(note.locator('.el-alert--error')).to_have_count(0)
+    approve_note('核对')
+    expect(note.get_by_role('button',name='反核对',exact=True)).to_be_enabled()
+    suite.unchanged()
+    approve_note('审核')
+    expect(note.get_by_role('button',name='反审核',exact=True)).to_be_enabled()
+    from decimal import Decimal
+    amount=Decimal(str(receipt['actual']))
+    assert amount==175 and suite.inventory()==1 and suite.balance('supplier',suite.supplier)==amount
+    assert sql(suite.state,'SELECT SUM(handle)=2 FROM bor_info WHERE pid='+literal(merged['id']))=='1'
+    assert suite.balance('account',suite.account)==100
+    print('PASS specific order opens, both lines received, check precedes posting, stock and payable recorded')
+    page.go_back()
+    booking.get_by_text('收货及入库进度',exact=True).click()
+    expect(progress).to_contain_text('全部商品已收货入库')
+    expect(progress.get_by_role('button',name='生成采购草稿',exact=True)).to_be_disabled()
+    progress.get_by_text(receipt['number']+' · 查看入库与付款',exact=True).click()
+    expect(note.get_by_role('button',name='反审核',exact=True)).to_be_enabled()
+    print('PASS order history opens the same posted receipt, prevents duplicate receiving')
+    approve_note('反审核')
+    expect(note.get_by_role('button',name='审核',exact=True)).to_be_enabled()
+    suite.unchanged()
+    assert sql(suite.state,'SELECT SUM(handle)=0 FROM bor_info WHERE pid='+literal(merged['id']))=='1'
     assert not errors, errors
     print('PASS browser: link and choose, align, split, submit one, withdraw, resubmit, filter, review')
 
@@ -375,6 +416,7 @@ def run_browser(suite):
         try:
             browser_flow(page, suite)
         except Exception:
+            print('UI errors:',page.locator('.el-alert--error:visible,.el-message--error:visible').all_inner_texts()[-3:])
             print('Last page:', urlsplit(page.url).path, 'buttons:', page.locator('button:visible').all_inner_texts()[-10:])
             raise
         finally:

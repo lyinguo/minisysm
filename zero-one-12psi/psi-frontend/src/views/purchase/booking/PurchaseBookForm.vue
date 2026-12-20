@@ -106,7 +106,7 @@
             <template #default="{row}">
               <div class="op-row">
                 <el-button link type="primary" :loading="loadingDetail && currentRow?.id === row.id"
-                  @click="openDetail(row)">{{ row.auditStatus === '待审核' ? '查看并审核' : '详情' }}</el-button>
+                  @click="openDetail(row)">{{ row.auditStatus === '待审核' ? '查看并审核' : row.auditStatus === '已审核' ? '详情与收货' : '详情' }}</el-button>
                 <OrderSubmission v-if="['未审核','待审核'].includes(row.auditStatus) && row.stockStatus === '未入库'"
                   :key="row.id" size="small" :id="String(row.id)" :number="row.orderNo" :version="row.version"
                   :supplier="row.supplier" :submitted="row.auditStatus === '待审核'"
@@ -157,6 +157,8 @@
 import {
   ref,
   reactive,
+  inject,
+  watch,
   computed,
   onMounted,
   onBeforeUnmount,
@@ -165,6 +167,7 @@ import {
 } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowUp, ArrowDown } from '@element-plus/icons-vue'
+import { routeLocationKey } from 'vue-router'
 import { usePageRevisit } from '@/composables/usePageRevisit'
 import OrderSubmission from './OrderSubmission.vue'
 import PurchaseBookDetailDialog from './PurchaseBookDetailDialog.vue'
@@ -177,19 +180,23 @@ import { PurchaseSearchForm } from '@/components/goodSearchConpoent'
 import OperationButtons from '@/components/operationbuttons/OperationButtons.vue'
 
 const detailVisible = ref(false)
-const currentRow = ref<RowData | null>(null)
+const currentRow = ref<Partial<RowData> | null>(null)
+const route = inject(routeLocationKey, undefined)
+let detailRequest = 0
 const loadingDetail = ref(false)
 
-const openDetail = async (row: RowData) => {
+const openDetail = async (row: Partial<RowData>) => {
   if (!row.id) {
     ElMessage.warning('订单ID不存在，无法获取详情')
     return
   }
 
+  const request = ++detailRequest
   loadingDetail.value = true
   try {
     // 调用接口获取订单详情
     const response = await PurchaseOrderAPI.getPurchaseOrderDetail(row.id)
+    if (request !== detailRequest) return
     
     if (response.code === 10000 && response.data) {
       // 将详情数据传递给对话框
@@ -202,13 +209,20 @@ const openDetail = async (row: RowData) => {
       ElMessage.error(response.message || '获取订单详情失败')
     }
   } catch (error: any) {
+    if (request !== detailRequest) return
     console.error('获取订单详情失败:', error)
     const errorMessage = error?.response?.data?.message || error?.message || '获取订单详情失败，请稍后重试'
     ElMessage.error(errorMessage)
   } finally {
-    loadingDetail.value = false
+    if (request === detailRequest) loadingDetail.value = false
   }
 }
+
+// An approval link must open its own order, even if the cached list has other filters.
+watch(() => route?.path === '/purchase-booking-report' ? route.query.order : undefined, (id) => {
+  if (typeof id === 'string' && id) void openDetail({ id })
+  else { detailRequest++; loadingDetail.value = false }
+}, { immediate: true })
 
 const handleDetailSave = (payload: any) => {
   // 保存操作已在 PurchaseBookDetailDialog 组件内部完成

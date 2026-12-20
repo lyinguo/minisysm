@@ -10,8 +10,8 @@
       <p class="saved-help" role="status">
         {{
           allSubmitted
-            ? '下一步由审核人到采购订单列表查看并审核。审核通过后，收货时再生成采购单。'
-            : '草稿还未送审，点击订单右侧的“提交审批”即可送审。'
+            ? '点击“查看本单”核对明细。审核人通过后，收货时点击“收货及入库进度”。'
+            : '未审核的订单请点击“提交审批”。已送审的订单可以查看进度或撤回。'
         }}
       </p>
       <div v-for="order in saved" :key="order.id" class="saved-row">
@@ -23,6 +23,12 @@
         <el-tag :type="order.submitted ? 'warning' : 'info'">{{
           order.submitted ? '待审核' : '未审核'
         }}</el-tag>
+        <el-button
+          link
+          type="primary"
+          @click="router.push({ path: '/purchase-booking-report', query: { order: order.id } })"
+          >查看本单</el-button
+        >
         <OrderSubmission
           :id="order.id"
           :number="order.number"
