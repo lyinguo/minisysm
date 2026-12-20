@@ -2,6 +2,8 @@ package com.zeroone.star.sale.service;
 
 import com.zeroone.star.project.components.user.UserDTO;
 import com.zeroone.star.project.dto.j4.sale.SaleOrderInfoDTO;
+import com.zeroone.star.project.dto.j4.sale.SaleDTO;
+import com.zeroone.star.project.dto.j4.sale.SaleInfoDTO;
 import com.zeroone.star.project.dto.j4.sale.SaleOrderListDTO;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -43,18 +45,75 @@ public class SaleOrderRelations {
         return result;
     }
 
+    private static String text(Object value) { return value==null ? "" : value.toString(); }
+    private static BigDecimal decimal(Object value) { return value==null ? BigDecimal.ZERO : new BigDecimal(value.toString()); }
+    static boolean linked(String id) { return !blank(id) && !"0".equals(id); }
+
+    // handle counts posted shipments only. Unposted drafts reserve their own quantities until deleted.
+    private List<Map<String,Object>> remaining(String order, String exclude, boolean lock) {
+        String suffix=lock ? " FOR UPDATE" : "";
+        List<Map<String,Object>> rows=db.queryForList("SELECT i.id,i.goods,g.name,g.number,g.buy,i.unit,i.attr,i.warehouse,"
+            +"i.nums,i.price,i.tax,i.discount,i.data,i.nums-COALESCE(i.handle,0) AS available "
+            +"FROM sor_info i LEFT JOIN goods g ON g.id=i.goods WHERE i.pid=? ORDER BY i.id"+suffix,order);
+        Map<String,BigDecimal> reserved=new HashMap<>();
+        for(Map<String,Object> line:db.queryForList("SELECT i.source,i.nums FROM sell s JOIN sell_info i ON i.pid=s.id "
+                +"WHERE s.source=? AND s.examine=0 AND s.id<>?"+suffix,order,text(exclude)))
+            reserved.merge(text(line.get("source")),decimal(line.get("nums")),BigDecimal::add);
+        for(Map<String,Object> row:rows)
+            row.put("available",decimal(row.get("available")).subtract(reserved.getOrDefault(text(row.get("id")),BigDecimal.ZERO)));
+        return rows;
+    }
+
+    // Called inside the sale draft transaction, after locking sales writes and before changing any row.
+    void validateSource(SaleDTO sale,Map<String,Object> original,List<Map<String,Object>> previous) {
+        String order=sale.getSource();
+        if(original!=null && (linked(order) || linked(text(original.get("source")))) && !text(original.get("source")).equals(order))
+            throw new IllegalArgumentException("已保存的销售单不能更换或清空来源订单");
+        if(!linked(order)) {
+            if(sale.getItems().stream().anyMatch(line->linked(line.getSource())))
+                throw new IllegalArgumentException("销售明细缺少对应的来源订单");
+            return;
+        }
+        if(db.queryForList("SELECT id FROM sor WHERE id=? AND customer=? AND frame=? AND examine=1 AND state IN (0,1) FOR UPDATE",
+                order,sale.getCustomer(),sale.getFrame()).size()!=1)
+            throw new IllegalArgumentException("来源订单未审核、已完成或客户组织不匹配，请重新打开订单");
+        Map<String,String> existing=new HashMap<>();
+        for(Map<String,Object> row:previous) existing.put(text(row.get("id")),text(row.get("source")));
+        Map<String,Map<String,Object>> byId=new HashMap<>();
+        for(Map<String,Object> row:remaining(order,sale.getId(),true)) byId.put(text(row.get("id")),row);
+        for(SaleInfoDTO line:sale.getItems()) {
+            Map<String,Object> row=byId.get(line.getSource());
+            if(row==null || (!blank(line.getId()) && !line.getSource().equals(existing.get(line.getId()))))
+                throw new IllegalArgumentException("销售明细与来源订单不匹配，请从订单重新生成");
+            if(!line.getGoods().equals(row.get("goods")) || !line.getUnit().equals(row.get("unit"))
+                    || !text(line.getAttr()).equals(text(row.get("attr"))) || !line.getWarehouse().equals(row.get("warehouse")))
+                throw new IllegalArgumentException("商品、属性、单位和仓库必须与来源订单一致");
+            if(line.getPrice().compareTo(decimal(row.get("price")))!=0 || line.getTax().movePointRight(2).compareTo(decimal(row.get("tax")))!=0
+                    || BigDecimal.ONE.subtract(line.getDiscount()).movePointRight(2).compareTo(decimal(row.get("discount")))!=0)
+                throw new IllegalArgumentException("单价、折扣和税率必须与已审核订单一致");
+            BigDecimal left=decimal(row.get("available")).subtract(line.getNums());
+            if(left.signum()<0) throw new IllegalArgumentException("开单数量超出订单剩余数量，请检查已保存的销售单或草稿");
+            row.put("available",left);
+        }
+    }
+
+    public void requireReversible(String id) {
+        if(!db.queryForList("SELECT id FROM sell WHERE source=? LIMIT 1 FOR UPDATE",id).isEmpty()
+            || !db.queryForList("SELECT id FROM sor_info WHERE pid=? AND COALESCE(handle,0)<>0 LIMIT 1 FOR UPDATE",id).isEmpty())
+            throw new IllegalArgumentException("订单已生成销售单，请先处理关联销售单再反审核");
+    }
+
     /** Copy the reviewed values only. A supplier must be chosen from the purchase catalog. */
     @Transactional(readOnly=true)
     public Map<String,Object> approved(String id) {
         UserDTO actor=access.authorize("/sale/order/saleOrdersList");
         List<Map<String,Object>> orders=db.queryForList("SELECT o.id,o.frame,o.customer,c.name AS customerName,o.number "
             +"FROM sor o JOIN customer c ON c.id=o.customer AND (c.frame=o.frame OR c.frame='0') "
-            +"WHERE o.id=? AND o.examine=1 AND o.state=0",id);
-        if(orders.size()!=1)throw new IllegalArgumentException("请使用已审核、未出库且客户所属组织有效的销售订单");
+            +"WHERE o.id=? AND o.examine=1 AND o.state IN (0,1)",id);
+        if(orders.size()!=1)throw new IllegalArgumentException("请使用已审核、未全部出库且客户所属组织有效的销售订单");
         Map<String,Object> source=orders.get(0);
         access.requireFrame(actor,String.valueOf(source.get("frame")));
-        List<Map<String,Object>> lines=db.queryForList("SELECT i.goods,g.name,g.number,g.buy,i.unit,i.attr,i.warehouse,"
-            +"i.nums,i.price,i.tax,i.discount,i.data FROM sor_info i LEFT JOIN goods g ON g.id=i.goods WHERE i.pid=? ORDER BY i.id",id);
+        List<Map<String,Object>> lines=remaining(id,null,false);
         if(lines.isEmpty() || lines.stream().anyMatch(row->row.get("name")==null))
             throw new IllegalArgumentException("订单缺少有效商品明细，请先核实商品资料");
         source.put("items",lines);
@@ -121,9 +180,7 @@ public class SaleOrderRelations {
             if(heads.size()!=1)throw new IllegalArgumentException("只能修改未审核且未执行的销售订单");
             frame=String.valueOf(heads.get(0).get("frame"));
             access.requireFrame(actor,frame);
-            if(!db.queryForList("SELECT id FROM sell WHERE source=? FOR UPDATE",id).isEmpty()
-                || !db.queryForList("SELECT id FROM sor_info WHERE pid=? AND COALESCE(handle,0)<>0 FOR UPDATE",id).isEmpty())
-                throw new IllegalArgumentException("已生成销售单或已出库，不能替换明细");
+            requireReversible(id);
         }
         requireFrame(frame);
         if(!blank(order.getFrame()) && !frame.equals(order.getFrame()))throw new IllegalArgumentException("制单组织不一致");

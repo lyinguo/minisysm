@@ -1,6 +1,8 @@
 <template>
   <div class="page-container">
     <el-alert v-if="orgTreeError" :title="orgTreeError" type="error" :closable="false" show-icon><el-button link @click="loadOrgOptions">重新加载组织</el-button></el-alert>
+    <el-alert v-if="sourceOrder" type="info" :closable="false" show-icon
+      :title="'来源订单 ' + sourceOrder.number + ' · 可分批开单。草稿占用可开数量，审核后扣库存。'" />
     <!-- 商品表格区域 -->
     <div class="table-section">
       <!-- 表单和按钮行 -->
@@ -17,7 +19,7 @@
           <!-- 所属组织 -->
           <el-form-item label="所属组织" prop="frame" class="form-item">
             <el-tree-select
-              v-model="headerForm.frame"
+              v-model="headerForm.frame" :disabled="!!sourceOrder"
               :data="orgTreeOptions"
               :props="orgTreeProps"
               placeholder="请选择所属组织"
@@ -30,18 +32,18 @@
           <!-- 客户 -->
           <el-form-item label="客户" prop="customer" class="form-item">
             <el-input
-              v-model="headerForm.customer"
+              v-model="headerForm.customer" :disabled="!!sourceOrder"
               placeholder="请选择客户"
               readonly
               clearable
               class="customer-select"
               style="cursor: pointer"
-              @click="showCustomerDialog = true"
-              @keydown.enter="showCustomerDialog = true"
+              @click="!sourceOrder && (showCustomerDialog = true)"
+              @keydown.enter="!sourceOrder && (showCustomerDialog = true)"
               @clear="handleClearCustomer"
             >
               <template #suffix>
-                <el-icon @click.stop="showCustomerDialog = true" style="cursor: pointer">
+                <el-icon @click.stop="!sourceOrder && (showCustomerDialog = true)" style="cursor: pointer">
                   <ArrowDown />
                 </el-icon>
               </template>
@@ -96,7 +98,7 @@
           <!-- 未审核状态：显示保存和刷新 -->
           <ButtonGroup v-if="!isAudited" align="right" gap="0px">
             <BusinessButton action-type="save" custom-text="保存草稿" :loading="saving" :disabled="saving" @action="handleSave" />
-            <BusinessButton action-type="refresh" @action="handleRefresh" />
+            <el-button :disabled="saving" @click="startNewSale">新开一单</el-button>
           </ButtonGroup>
 
           <!-- 已审核状态：显示生成、核对/反核对、反审核和刷新 -->
@@ -105,7 +107,7 @@
             <BusinessButton v-if="!isChecked" action-type="check" @action="handleCheck" />
             <BusinessButton v-else action-type="uncheck" @action="handleUncheck" />
             <BusinessButton action-type="unaudit" @action="handleUnaudit" />
-            <BusinessButton action-type="refresh" @action="handleRefresh" />
+            <el-button :disabled="saving" @click="startNewSale">新开一单</el-button>
           </ButtonGroup>
         </div>
       </div>
@@ -136,7 +138,7 @@
               >
                 添加商品
               </el-button>
-              <el-button v-else type="text" size="small" @click="deleteRow(scope.$index)">
+              <el-button v-else type="text" size="small" :disabled="!!sourceOrder && tableData.length===1" @click="deleteRow(scope.$index)">
                 <el-icon><Delete /></el-icon>
               </el-button>
             </template>
@@ -173,11 +175,13 @@
           <!-- 仓库（表头带🔁批量按钮） -->
           <el-table-column v-if="visibleColumns.warehouse" label="仓库" align="center" min-width="176">
             <template #header>
-              <el-select-v2 :model-value="undefined" filterable :options="warehouseOptions" placeholder="批量选择仓库"
+              <span v-if="sourceOrder">订单仓库</span>
+              <el-select-v2 v-else :model-value="undefined" filterable :options="warehouseOptions" placeholder="批量选择仓库"
                 aria-label="批量选择仓库" :loading="choiceLoading" @change="id=>tableData.forEach(row=>{if(row.productName)row.warehouse=id})" />
             </template>
             <template #default="{row}">
-              <el-select-v2 v-if="row.productName" v-model="row.warehouse" filterable :options="warehouseOptions"
+              <span v-if="sourceOrder">{{ warehouseOptions.find(w=>w.value===row.warehouse)?.label || '仓库不可用' }}</span>
+              <el-select-v2 v-else-if="row.productName" v-model="row.warehouse" filterable :options="warehouseOptions"
                 aria-label="销售仓库" placeholder="选择仓库" :loading="choiceLoading" />
             </template>
           </el-table-column>
@@ -186,20 +190,28 @@
           <el-table-column label="单价" align="center">
             <template #default="{ row }">
               <div
-                contenteditable="true"
+                :contenteditable="!sourceOrder"
                 class="editable-cell"
                 @input="onEditableInput(row, 'price', $event)"
                 @blur="onEditableBlur(row, 'price', $event)"
               >
-                {{ row.price || '' }}
+                {{ row.price ?? '' }}
               </div>
             </template>
           </el-table-column>
 
+          <el-table-column v-if="sourceOrder" label="折扣率" align="center" width="84">
+            <template #default="{row}">{{ row.discountPercent }}%</template>
+          </el-table-column>
           <!-- 数量 -->
-          <el-table-column label="数量" align="center">
+          <el-table-column label="数量" align="center" :min-width="sourceOrder ? 155 : 95">
             <template #default="{ row }">
-              <div
+              <template v-if="sourceOrder">
+                <el-input-number v-model="row.quantity" :min="0.0001" :max="row.available" :precision="4"
+                  :controls="false" style="width: 100%" aria-label="本次开单数量" @change="recalculate(row)" />
+                <small>可开 {{ row.available }} {{ row.unit }}</small>
+              </template>
+              <div v-else
                 contenteditable="true"
                 class="editable-cell"
                 @input="onEditableInput(row, 'quantity', $event)"
@@ -224,19 +236,19 @@
             <template #header>
               <div class="flex-center">
                 <span>税率(%)</span>
-                <el-button type="text" size="small" @click="showTaxBatch = true">
+                <el-button v-if="!sourceOrder" type="text" size="small" @click="showTaxBatch = true">
                   <el-icon><Refresh /></el-icon>
                 </el-button>
               </div>
             </template>
             <template #default="{ row }">
               <div
-                contenteditable="true"
+                :contenteditable="!sourceOrder"
                 class="editable-cell"
                 @input="onEditableInput(row, 'taxRate', $event)"
                 @blur="onEditableBlur(row, 'taxRate', $event)"
               >
-                {{ row.taxRate || '' }}
+                {{ row.taxRate ?? '' }}
               </div>
             </template>
           </el-table-column>
@@ -310,7 +322,7 @@
 
     <!-- 底部表单 -->
     <div ref="documentFormSectionRef" class="document-form-section">
-      <DocumentForm ref="documentFormRef" :fields="purchaseOrderFields" :amount="documentNetAmount" :amount-precision="4" :computed-amounts="true" :optional-fields="['relatedPerson', 'logistics', ...((Number(documentFormRef?.formdata.receivedAmount) || 0) > 0 ? [] : ['settlementAccount'])]" />
+      <DocumentForm :key="formRevision" ref="documentFormRef" :fields="purchaseOrderFields" :amount="documentNetAmount" :amount-precision="4" :computed-amounts="true" :optional-fields="['relatedPerson', 'logistics', ...((Number(documentFormRef?.formdata.receivedAmount) || 0) > 0 ? [] : ['settlementAccount'])]" />
     </div>
 
     <!-- 生成单据弹窗 -->
@@ -344,7 +356,7 @@ import 'ag-grid-community/styles/ag-grid.css'
 import 'ag-grid-community/styles/ag-theme-alpine.css'
 import type { GridReadyEvent, GridApi, ColDef, GridOptions } from 'ag-grid-community'
 import { Check, Refresh, Search, Setting, Edit, Delete } from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import { useSalesStore } from '@/stores/purchase'
 import { useCommonStore } from '@/stores/common'
@@ -370,6 +382,7 @@ import Price from '@/components/ag-Grid/Price.vue'
 
 import { nextTick } from 'vue'
 
+import { receivingAmounts } from '@/utils/receivingAmounts'
 import { takeOrder } from '../orderCopy'
 import SalesCustomerPicker from '../SalesCustomerPicker.vue'
 import { useSalesChoices } from '../salesChoices'
@@ -417,6 +430,8 @@ function handleBatchWarehouseSelect(selected: any) {
 
 // 客户选择对话框
 const showCustomerDialog = ref(false)
+const sourceOrder = ref<{id:string; number:string}>()
+const formRevision = ref(0)
 const customerId = ref('')
 
 // 表头表单校验
@@ -533,8 +548,8 @@ const totalCount = computed(
 const totalSum = computed(() => {
   return tableData.value
     .filter((r) => r.productName)
-    .reduce((sum, r) => sum + (Number(r.price) || 0) * (Number(r.quantity) || 0), 0)
-    .toFixed(2)
+    .reduce((sum, r) => sum + Number(r.total || 0), 0)
+    .toFixed(4)
 })
 
 // 仓库选择变化时触发
@@ -551,6 +566,7 @@ function handleWarehouseChange(row: any) {
 
 // 页面加载时获取数据
 type SalesLine = {
+  source?: string; available?: number; discountPercent?: number;
   id?: string; goodsId?: string; productName: string; productCode: string; spec: string; attr: string;
   unit: string; warehouse: string; warehouseName?: string; price: number | string; quantity: number | string;
   amount: number | string; taxRate: number | string; taxAmount: number | string;
@@ -623,9 +639,10 @@ function recalculate(row: any) {
   const rate = parseFloat(row.taxRate) || 0
 
   // 计算金额、税额、总计
-  row.amount = +(price * qty).toFixed(2)
-  row.taxAmount = +((row.amount * rate) / 100).toFixed(2)
-  row.total = +(row.amount + row.taxAmount).toFixed(2)
+  const {net,actual}=receivingAmounts(price,qty,row.discountPercent || 0,Math.min(100,rate))
+  row.amount=net
+  row.taxAmount=+(actual-net).toFixed(4)
+  row.total=actual
 
   // 计算完后立即刷新状态栏
   updateStatusBar()
@@ -1492,6 +1509,13 @@ async function handleSave() {
     return
   }
 
+  const invalid = validTableData.findIndex(row => !(Number(row.quantity)>0) ||
+    (row.available!=null && Number(row.quantity)>row.available) || Number(row.taxRate)>100)
+  if(invalid>=0){
+    ElMessage.warning('请检查第 ' + (invalid+1) + ' 行数量和税率，数量须大于零且不超过可开数量')
+    return
+  }
+
   const missingGoodsRow = validTableData.findIndex((row) => !row.goodsId || !warehouseOptions.value.some(w=>w.value===row.warehouse))
   if (missingGoodsRow >= 0) {
     ElMessage.warning(`第 ${missingGoodsRow + 1} 行请重新选择商品及本组织的仓库`)
@@ -1504,6 +1528,7 @@ async function handleSave() {
     const saleData: SaleDTO = {
       id: savedId.value || undefined, version: savedVersion.value || undefined,
       frame: headerForm.frame,
+      source: sourceOrder.value?.id,
       customer: customerId.value,
       time: formatOrderDateTime(headerForm.documentDate),
       number: headerForm.documentNumber,
@@ -1527,6 +1552,8 @@ async function handleSave() {
       invoice: 0,
       items: validTableData.map((item) => ({
         id: item.id, pid: savedId.value || '',
+        source: item.source,
+        discount: (10000-Math.round((item.discountPercent || 0)*100))/10000,
         goods: item.goodsId!,
         goodsName: item.productName,
         goodsCode: item.productCode,
@@ -1537,7 +1564,7 @@ async function handleSave() {
         price: Number(item.price) || 0,
         nums: Number(item.quantity) || 0,
         total: Number(item.amount) || 0,
-        tax: (Number(item.taxRate) || 0) / 100,
+        tax: Math.round((Number(item.taxRate) || 0)*100) / 10000,
         tat: Number(item.taxAmount) || 0,
         tpt: Number(item.total) || 0,
         data: item.remark
@@ -1552,17 +1579,6 @@ async function handleSave() {
       isAudited.value = Boolean(response.data?.examine)
       validTableData.forEach((row, index) => { row.id = response.data?.items?.[index]?.id })
 
-      purchaseStore.savePurchaseOrderData({
-        headerForm: {
-          supplier: form.supplier || headerForm.customer,
-          documentDate: headerForm.documentDate,
-          documentNumber: headerForm.documentNumber
-        },
-        tableData: validTableData,
-        isAudited: isAudited.value,
-        isChecked: isChecked.value
-      })
-
       ElMessage.success(`销售草稿已保存。核对或审核请进入“查询已保存单据”。`)
     } else {
       ElMessage.error(response.message || '保存失败')
@@ -1575,76 +1591,23 @@ async function handleSave() {
   } finally { saving.value = false }
 }
 
-/**
- * 刷新按钮处理函数
- */
-function handleRefresh() {
-  console.log('刷新数据')
-
-  // 从 store 恢复数据
-  const savedData = purchaseStore.getPurchaseOrderData
-
-  if (savedData && grid.options.api) {
-    // 恢复表头数据
-    if (savedData.headerForm.supplier) {
-      headerForm.customer = savedData.headerForm.supplier
-      form.supplier = savedData.headerForm.supplier
-    }
-    if (savedData.headerForm.documentDate) {
-      headerForm.documentDate = savedData.headerForm.documentDate
-    }
-    if (savedData.headerForm.documentNumber) {
-      headerForm.documentNumber = savedData.headerForm.documentNumber
-    }
-
-    // 清空现有表格数据
-    const rowsToRemove: any[] = []
-    grid.options.api.forEachNode((node: any) => {
-      if (node.data) {
-        rowsToRemove.push(node.data)
-      }
-    })
-    if (rowsToRemove.length > 0) {
-      grid.options.api.applyTransaction({ remove: rowsToRemove })
-    }
-
-    // 恢复表格数据
-    if (savedData.tableData && savedData.tableData.length > 0) {
-      const restoredRows = savedData.tableData.map((item: any) => ({
-        ...item,
-        uniqid: item.uniqid || getUniqid()
-      }))
-      grid.options.api.applyTransaction({ add: restoredRows })
-
-      // 重新计算网格数据
-      handleGrid()
-
-      ElMessage.success(`已恢复 ${restoredRows.length} 条数据`)
-    } else {
-      // 如果没有保存的数据，添加一行空白
-      addGridRow(grid.options.api)
-      ElMessage.success('已刷新为空白数据')
-    }
-
-    // 恢复审核和核对状态
-    isAudited.value = savedData.isAudited || false
-    isChecked.value = savedData.isChecked || false
-  } else {
-    // 如果没有保存的数据，清空表格并添加一行空白
-    if (grid.options.api) {
-      const rowsToRemove: any[] = []
-      grid.options.api.forEachNode((node: any) => {
-        if (node.data) {
-          rowsToRemove.push(node.data)
-        }
-      })
-      if (rowsToRemove.length > 0) {
-        grid.options.api.applyTransaction({ remove: rowsToRemove })
-      }
-      addGridRow(grid.options.api)
-    }
-    ElMessage.success('数据已刷新')
-  }
+async function startNewSale() {
+  if(saving.value)return
+  try {
+    await ElMessageBox.confirm('已保存的草稿仍可在销售单列表查看，未保存的输入将清空。', '新开一单',
+      {confirmButtonText:'新开一单',cancelButtonText:'继续编辑'})
+  } catch { return }
+  sourceOrder.value=undefined
+  savedId.value=savedVersion.value=''
+  isAudited.value=isChecked.value=false
+  handleClearCustomer()
+  Object.assign(headerForm,tradeDocumentDefaults('sale'))
+  tableData.value=[{goodsId:'',productName:'',productCode:'',spec:'',attr:'',unit:'',warehouse:'',price:'',
+    quantity:'',amount:'',taxRate:'',taxAmount:'',total:'',remark:''}]
+  rowPopoverVisible.value=[false]
+  formRevision.value++
+  await nextTick()
+  headerFormRef.value?.clearValidate()
 }
 
 /**
@@ -1734,20 +1697,17 @@ async function refreshSalesChoices(){
   if(source){
     const customer=customers.value.find(c=>c.id===source.customer)
     if(!customer){ ElMessage.warning('客户不可用于当前销售组织，请核实后再操作'); return }
-    if(source.items.some(item=>Number(item.discount)!==0)){
-      ElMessage.warning('原订单含折扣，请核对折后价格后手工开单')
-      return
-    }
+    sourceOrder.value={id:source.id,number:source.number}
     handleCustomerSearch(customer)
-    const blank=tableData.value[tableData.value.length-1]
     const lines=source.items.map(item=>{
-      const row:SalesLine={goodsId:item.goods,productCode:item.number,productName:item.name,unit:item.unit,
-        attr:item.attr || '',spec:'',price:item.price,quantity:item.nums,taxRate:item.tax,warehouse:item.warehouse,
+      const row:SalesLine={source:item.id,available:Number(item.available),discountPercent:Number(item.discount || 0),
+        goodsId:item.goods,productCode:item.number,productName:item.name,unit:item.unit,
+        attr:item.attr || '',spec:'',price:item.price,quantity:Number(item.available),taxRate:item.tax,warehouse:item.warehouse,
         remark:item.data || '',amount:0,taxAmount:0,total:0}
       recalculate(row)
       return row
     })
-    tableData.value=blank?[...lines,blank]:lines
+    tableData.value=lines
     rowPopoverVisible.value=tableData.value.map(()=>false)
     updateStatusBar()
   }

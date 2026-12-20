@@ -5,7 +5,7 @@ export function saleEditorRows(document: SaleDocumentDetail): Record<string, any
     id: line.id, original: { ...line }, goodsId: line.goods, productName: line.goodsName || line.goods,
     productCode: line.goodsNumber || '', spec: line.spec || '', attr: line.attr || '', unit: line.unit || '',
     warehouse: line.warehouse || '', warehouseName: line.warehouseName || '', price: Number(line.price), quantity: Number(line.nums),
-    discount: Number(line.discount) > 1 ? Number(line.discount) / 100 : Number(line.discount) || 1, amount: Number(line.total),
+    discount: Number(line.discount) > 1 ? Number(line.discount) / 100 : line.source && line.source !== '0' ? Number(line.discount ?? 1) : Number(line.discount) || 1, amount: Number(line.total),
     taxRate: Number(line.tax) > 1 ? Number(line.tax) : Number(line.tax) * 100,
     taxAmount: Number(line.tat), total: Number(line.tpt), remark: line.data || ''
   }))
@@ -31,8 +31,8 @@ export function saleEditorPayload(document: SaleDocumentDetail, header: Record<s
     items: rows.filter(row => row.productName).map(row => ({
       ...row.original, id: row.id || undefined, pid: String(document.header.id), goods: String(row.goodsId || ''),
       attr: row.attr || '', unit: row.unit, warehouse: row.warehouse,
-      price: Number(row.price), nums: Number(row.quantity), discount: Number(row.discount) || 1,
-      tax: Number(row.taxRate || 0) / 100, data: row.remark || ''
+      price: Number(row.price), nums: Number(row.quantity), discount: Number(row.discount ?? 1),
+      tax: Math.round(Number(row.taxRate || 0) * 100) / 10000, data: row.remark || ''
     }))
   }
 }

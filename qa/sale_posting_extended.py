@@ -10,9 +10,12 @@ class ExtendedPostingSuite(SalePostingSuite):
     def source_state_cases(self):
         def linked(state=0,approved=1):
             self.fixture();order,line=uuid.uuid4().hex,uuid.uuid4().hex
-            sql(self.state,'INSERT INTO sor(id,frame,customer,time,number,total,actual,arrival,examine,state,`user`) VALUES('+','.join(literal(v) for v in [order,self.state['frame_id'],self.customer,'2026-11-14','QA-SOR-'+order[:16],500,565,'2026-11-15',approved,state,self.actor])+');'+'INSERT INTO sor_info(id,pid,goods,attr,unit,price,nums,total,tpt,handle) VALUES('+','.join(literal(v) for v in [line,order,self.goods,'','unit',100,5,500,565,0])+');')
+            sql(self.state,'INSERT INTO sor(id,frame,customer,time,number,total,actual,arrival,examine,state,`user`) VALUES('+','.join(literal(v) for v in [order,self.state['frame_id'],self.customer,'2026-11-14','QA-SOR-'+order[:16],500,565,'2026-11-15',1,0,self.actor])+');'+'INSERT INTO sor_info(id,pid,goods,attr,unit,price,nums,total,tpt,handle,warehouse,tax) VALUES('+','.join(literal(v) for v in [line,order,self.goods,'','unit',100,5,500,565,0,self.warehouse,13])+');')
             body=self.body();body.update(source=order,money=50,account=self.account);body['items'][0].update(source=line,discount=1)
-            return order,line,self.save_checked(body)
+            identifier=self.save_checked(body)
+            # Simulate a change AFTER the draft was saved, so posting must recheck the source.
+            sql(self.state,'UPDATE sor SET state='+str(state)+',examine='+str(approved)+' WHERE id='+literal(order))
+            return order,line,identifier
         def closed():
             order,line,id=linked(3)
             assert self.post([id]).get('code')!=10000,'Closed source order incorrectly allowed sales posting'
@@ -61,7 +64,12 @@ class ExtendedPostingSuite(SalePostingSuite):
             assert self.scalar('SELECT CAST(state AS SIGNED) FROM sor WHERE id='+literal(order)+';')=='2'
             assert Decimal(self.scalar('SELECT handle FROM sor_info WHERE id='+literal(line)+';'))==5
             body=self.body();body.update(source=order);body['items'][0].update(source=line,nums=1,discount=1)
-            excess=self.save_checked(body);assert self.post([excess]).get('code')!=10000
+            assert self.request('POST','/sale/form/addSale',body,service='sale').get('code')!=10000
+            assert self.scalar('SELECT COUNT(*) FROM sell WHERE number='+literal(body['number']))=='0'
+            # Also verify posting itself rejects a legacy draft that predates the quantity check.
+            excess=self.draft(qty=1)
+            sql(self.state,'UPDATE sell SET source='+literal(order)+' WHERE id='+literal(excess)+';UPDATE sell_info SET source='+literal(line)+' WHERE pid='+literal(excess))
+            assert self.post([excess]).get('code')!=10000
             assert self.inventory()==5 and self.balance('customer',self.customer)==515 and self.ledger_count('room_info',excess)==0
             assert self.post([second],False).get('code')==10000
             assert self.scalar('SELECT CAST(state AS SIGNED) FROM sor WHERE id='+literal(order)+';')=='1'
@@ -175,7 +183,7 @@ class ExtendedPostingSuite(SalePostingSuite):
             self.fixture()
             order,line=uuid.uuid4().hex,uuid.uuid4().hex
             sql(self.state,'INSERT INTO sor(id,frame,customer,time,number,total,actual,arrival,examine,state,`user`) VALUES('+','.join(literal(v) for v in [order,self.state['frame_id'],self.customer,'2026-11-14','QA-SOR-'+order[:16],500,565,'2026-11-15',1,0,self.actor])+');'+
-                'INSERT INTO sor_info(id,pid,goods,attr,unit,price,nums,total,tpt,handle) VALUES('+','.join(literal(v) for v in [line,order,self.goods,'','unit',100,5,500,565,0])+');')
+                'INSERT INTO sor_info(id,pid,goods,attr,unit,price,nums,total,tpt,handle,warehouse,tax) VALUES('+','.join(literal(v) for v in [line,order,self.goods,'','unit',100,5,500,565,0,self.warehouse,13])+');')
             body=self.body(); body.update(source=order); body['items'][0].update(source=line,discount=1)
             identifier=self.save_checked(body)
             assert self.post([identifier]).get('code') == 10000

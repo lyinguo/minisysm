@@ -127,6 +127,7 @@ public class SaleOrderServiceImpl extends ServiceImpl<SaleOrderMapper, SaleOrder
             SaleOrder original=getOne(new QueryWrapper<SaleOrder>().eq("id",id).eq("state",0).last("FOR UPDATE"));
             if(original==null)throw new IllegalArgumentException("订单不存在或已执行");
             access.requireFrame(actor,original.getFrame());
+            if(request.getNum()==0) relations.requireReversible(id);
         }
         UpdateWrapper<SaleOrder> wrapper = new UpdateWrapper<>();
         wrapper.in("id", request.getIds());

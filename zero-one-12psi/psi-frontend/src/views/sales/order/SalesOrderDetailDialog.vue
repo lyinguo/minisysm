@@ -11,6 +11,7 @@
     <el-alert v-if="orgTreeError" :title="orgTreeError" type="error" :closable="false" show-icon><el-button link @click="loadOrgOptions">重新加载组织</el-button></el-alert>
     <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" show-icon><el-button link @click="loadDocument">重新加载单据</el-button></el-alert>
     <el-alert v-if="isApproved || isChecked" :title="isApproved ? '已审核单据不能直接修改，请先按业务规则反审核。' : '已核对单据不能直接修改，请先反核对。'" type="info" :closable="false" />
+    <el-alert v-if="linkedOrder" type="info" :closable="false" :title="'来源订单 ' + (currentDocument?.header.sourceNumber || '待核实') + ' · 按订单约定开单，数量可分批调整。'" />
     <!-- 顶部工具栏 -->
     <div ref="headerFormSectionRef" class="toolbar">
       <div class="left">
@@ -27,7 +28,7 @@
           <!-- 所属组织 -->
           <el-form-item label="所属组织" prop="frame">
             <el-tree-select
-              v-model="header.frame"
+              v-model="header.frame" :disabled="linkedOrder"
               :data="orgTreeOptions"
               :props="orgTreeProps"
               placeholder="请选择所属组织"
@@ -40,17 +41,17 @@
           <!-- 客户选择 -->
           <el-form-item label="客户" prop="customerName">
             <el-input
-              v-model="customerModel.name"
+              v-model="customerModel.name" :disabled="linkedOrder"
               placeholder="请选择客户"
               readonly
               clearable
               class="customer-input"
               style="cursor: pointer"
-              @focus="showCustomerDialog = true"
+              @focus="!linkedOrder && (showCustomerDialog = true)"
               @clear="handleClearCustomer"
             >
               <template #suffix>
-                <el-icon @click.stop="showCustomerDialog = true" style="cursor: pointer">
+                <el-icon @click.stop="!linkedOrder && (showCustomerDialog = true)" style="cursor: pointer">
                   <ArrowDown />
                 </el-icon>
               </template>
@@ -140,7 +141,7 @@
           </el-table-column>
 
           <!-- 第二列：操作 -->
-          <el-table-column label="操作" width="100" align="center">
+          <el-table-column v-if="!isChecked && !isApproved" label="操作" width="100" align="center">
             <template #default="scope">
               <el-button
                 v-if="!scope.row.productName"
@@ -150,7 +151,7 @@
               >
                 <el-icon><Edit /></el-icon>
               </el-button>
-              <el-button v-else type="text" size="small" @click="deleteRow(scope.$index)">
+              <el-button v-else type="text" size="small" :disabled="linkedOrder && tableData.length===1" @click="deleteRow(scope.$index)">
                 <el-icon><Delete /></el-icon>
               </el-button>
             </template>
@@ -190,7 +191,7 @@
               <div class="flex-center">
                 <span>仓库</span>
                 <!-- 批量选择按钮：打开批量仓库选择弹层 -->
-                <el-popover
+                <el-popover v-if="!linkedOrder && !isApproved && !isChecked"
                   placement="bottom"
                   trigger="click"
                   :show-arrow="false"
@@ -210,7 +211,8 @@
 
             <template #default="scope">
               <!-- 每行单独选择仓库 -->
-              <el-popover
+              <span v-if="linkedOrder || isApproved || isChecked">{{ scope.row.warehouseName || scope.row.warehouse }}</span>
+              <el-popover v-else
                 placement="bottom"
                 trigger="click"
                 width="400"
@@ -231,7 +233,7 @@
           <el-table-column label="单价" align="center">
             <template #default="{ row }">
               <div
-                :contenteditable="!loading && !saving && !isApproved && !isChecked"
+                :contenteditable="!linkedOrder && !loading && !saving && !isApproved && !isChecked"
                 class="editable-cell"
                 @input="onEditableInput(row, 'price', $event)"
                 @blur="onEditableBlur(row, 'price', $event)"
@@ -269,7 +271,7 @@
             <template #header>
               <div class="flex-center">
                 <span>税率(%)</span>
-                <el-button type="text" size="small" @click="showTaxBatch = true">
+                <el-button v-if="!linkedOrder && !isApproved && !isChecked" type="text" size="small" @click="showTaxBatch = true">
                   <el-icon><Refresh /></el-icon>
                 </el-button>
               </div>
@@ -278,7 +280,7 @@
             <!-- 单行编辑 -->
             <template #default="{ row }">
               <div
-                :contenteditable="!loading && !saving && !isApproved && !isChecked"
+                :contenteditable="!linkedOrder && !loading && !saving && !isApproved && !isChecked"
                 class="editable-cell"
                 @input="onEditableInput(row, 'taxRate', $event)"
                 @blur="onEditableBlur(row, 'taxRate', $event)"
@@ -412,11 +414,16 @@ import { requiredText, extractApiErrorMessage, validateFormWithFocus } from '@/u
 import { saleOrderApi } from '@/apis/sales/order'
 import type { SaleDocumentDetail, SaleDTO, SaleDetailItem, SaleReturnGenerateData } from '@/apis/sales/order/type'
 
+import { receivingAmounts } from '@/utils/receivingAmounts'
 import { saleEditorRows, saleEditorPayload } from '@/utils/saleDraft'
 const loading = ref(false)
 const saving = ref(false)
 const loadError = ref('')
 const currentDocument = ref<SaleDocumentDetail | null>(null)
+const linkedOrder = computed(() => {
+  const source = currentDocument.value?.header.source
+  return !!source && source !== '0'
+})
 let documentSequence = 0
 const loadedSnapshot = ref('')
 function editorSnapshot() {
@@ -444,7 +451,7 @@ async function loadDocument() {
     header.customerName = customerModel.value.name
     header.documentDate = String(source.time || '').slice(0, 10)
     header.documentNumber = String(source.number || '')
-    tableData.value = [...saleEditorRows(response.data), { productName: '', productCode: '', goodsId: '', spec: '', attr: '', unit: '', warehouse: '', price: '', quantity: '', discount: 1, amount: '', taxRate: '', taxAmount: '', total: '', remark: '' }]
+    tableData.value = linkedOrder.value ? saleEditorRows(response.data) : [...saleEditorRows(response.data), { productName: '', productCode: '', goodsId: '', spec: '', attr: '', unit: '', warehouse: '', price: '', quantity: '', discount: 1, amount: '', taxRate: '', taxAmount: '', total: '', remark: '' }]
     rowPopoverVisible.value = tableData.value.map(() => false)
     isApproved.value = Number(source.examine) === 1
     isChecked.value = Number(source.check) === 1
@@ -730,11 +737,19 @@ function applyTaxBatch() {
 // ====== 金额/税额/合计 计算 ======
 function recalculate(row: any) {
   const price = parseFloat(row.price) || 0
-  const discount = Number(row.discount) || 1
+  const discount = Number(row.discount ?? 1)
   const qty = parseFloat(row.quantity) || 0
   const rate = parseFloat(row.taxRate) || 0
 
   // 计算金额、税额、总计
+  if (linkedOrder.value) {
+    const {net, actual} = receivingAmounts(price, qty, (10000-Math.round(discount*10000))/100, rate)
+    row.amount=net
+    row.taxAmount=+(actual-net).toFixed(4)
+    row.total=actual
+    updateStatusBar()
+    return
+  }
   row.amount = +(price * qty * discount).toFixed(4)
   row.taxAmount = +((row.amount * rate) / 100).toFixed(4)
   row.total = +(row.amount + row.taxAmount).toFixed(4)

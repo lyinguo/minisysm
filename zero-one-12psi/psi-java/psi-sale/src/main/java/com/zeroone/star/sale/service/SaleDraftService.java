@@ -16,7 +16,10 @@ public class SaleDraftService {
     private final JdbcTemplate db;
     private final SaleDocumentAccess access;
     private final SaleSnapshotService snapshots;
-    public SaleDraftService(JdbcTemplate db,SaleDocumentAccess access,SaleSnapshotService snapshots) { this.db=db;this.access=access;this.snapshots=snapshots; }
+    private final SaleOrderRelations relations;
+    public SaleDraftService(JdbcTemplate db,SaleDocumentAccess access,SaleSnapshotService snapshots,SaleOrderRelations relations) {
+        this.db=db;this.access=access;this.snapshots=snapshots;this.relations=relations;
+    }
     @PostConstruct
     public void initialize() {
         db.execute("CREATE TABLE IF NOT EXISTS psi_document_write_lock (scope VARCHAR(40) NOT NULL PRIMARY KEY)");
@@ -56,7 +59,7 @@ public class SaleDraftService {
         if (head.get("time") instanceof java.util.Date) head.put("timeEpoch",((java.util.Date)head.get("time")).getTime());
         else if (head.get("time") instanceof java.time.LocalDateTime)
             head.put("timeEpoch",((java.time.LocalDateTime)head.get("time")).atZone(java.time.ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli());
-        head.putAll(db.queryForMap("SELECT c.name AS customerName,f.name AS frameName,p.name AS peopleName,a.name AS accountName FROM sell s LEFT JOIN customer c ON c.id=s.customer LEFT JOIN frame f ON f.id=s.frame LEFT JOIN people p ON p.id=s.people LEFT JOIN account a ON a.id=s.account WHERE s.id=?",id));
+        head.putAll(db.queryForMap("SELECT o.number AS sourceNumber,c.name AS customerName,f.name AS frameName,p.name AS peopleName,a.name AS accountName FROM sell s LEFT JOIN sor o ON o.id=s.source AND o.frame=s.frame AND o.customer=s.customer LEFT JOIN customer c ON c.id=s.customer LEFT JOIN frame f ON f.id=s.frame LEFT JOIN people p ON p.id=s.people LEFT JOIN account a ON a.id=s.account WHERE s.id=?",id));
         result.put("header",head);
         result.put("items",db.queryForList("SELECT i.*,g.name AS goodsName,g.number AS goodsNumber,g.spec AS spec,w.name AS warehouseName FROM sell_info i LEFT JOIN goods g ON g.id=i.goods LEFT JOIN warehouse w ON w.id=i.warehouse WHERE i.pid=? ORDER BY i.id",id));
         return result;
@@ -105,14 +108,17 @@ public class SaleDraftService {
             line.setNums(amount(line.getNums(),"数量",12));
             if (line.getNums().signum()==0) throw new IllegalArgumentException("数量必须大于零");
             line.setPrice(amount(line.getPrice(),"单价",12));
-            BigDecimal discount=line.getDiscount()==null || line.getDiscount().signum()==0 ? BigDecimal.ONE : line.getDiscount();
+            boolean linked=SaleOrderRelations.linked(dto.getSource());
+            BigDecimal discount=line.getDiscount()==null || (!linked && line.getDiscount().signum()==0) ? BigDecimal.ONE : line.getDiscount();
             BigDecimal tax=line.getTax()==null ? BigDecimal.ZERO : line.getTax();
             if (discount.signum()<0 || discount.compareTo(BigDecimal.ONE)>0 || tax.signum()<0 || tax.compareTo(BigDecimal.ONE)>0)
                 throw new IllegalArgumentException("折扣率和税率须在0到1之间，税率13%应提交0.13");
             discount=amount(discount,"折扣率",7); tax=amount(tax,"税率",7);
             BigDecimal gross=line.getPrice().multiply(line.getNums()).setScale(4,RoundingMode.HALF_UP);
             line.setDiscount(discount);
-            line.setTotal(amount(gross.multiply(discount).setScale(4,RoundingMode.HALF_UP),"明细金额",12));
+            BigDecimal net=linked ? gross.subtract(gross.multiply(BigDecimal.ONE.subtract(discount)).setScale(4,RoundingMode.HALF_UP))
+                : gross.multiply(discount).setScale(4,RoundingMode.HALF_UP);
+            line.setTotal(amount(net,"明细金额",12));
             line.setDsc(gross.subtract(line.getTotal()));
             line.setTax(tax);
             line.setTat(amount(line.getTotal().multiply(tax).setScale(4,RoundingMode.HALF_UP),"税额",12));
@@ -149,6 +155,7 @@ public class SaleDraftService {
             if (dto.getId()!=null && !dto.getId().isEmpty()) throw new IllegalArgumentException("新增销售单不能指定ID");
         }
         prepare(dto,actor);
+        relations.validateSource(dto,original,previous);
         String id=update ? dto.getId() : uid();
         dto.setId(id);dto.setUser(update ? text(original.get("user")) : actor.getId());
         Object[] values={dto.getSource(),dto.getFrame(),dto.getCustomer(),new java.sql.Timestamp(dto.getTime().getTime()),dto.getNumber(),dto.getTotal(),dto.getActual(),dto.getMoney(),dto.getCost(),dto.getAccount(),dto.getPeople(),dto.getLogistics(),dto.getFile(),dto.getData(),dto.getMore(),dto.getExamine(),dto.getNucleus(),dto.getCse(),dto.getInvoice(),dto.getCheck(),dto.getUser(),id};

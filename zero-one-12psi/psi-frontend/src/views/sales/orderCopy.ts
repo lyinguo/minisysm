@@ -3,11 +3,14 @@ import { ElMessage } from 'element-plus'
 import type { Router } from 'vue-router'
 
 interface ApprovedOrder {
+  id: string
   frame: string
   customer: string
   customerName: string
   number: string
   items: Array<{
+    id: string
+    available: number
     goods: string
     name: string
     number: string
@@ -32,6 +35,14 @@ export async function copyApprovedOrder(router: Router, id: string | undefined, 
     const result = await useHttp().get<ApprovedOrder>('/sale/order/approved', { id })
     if (result.code !== 10000 || !result.data)
       throw new Error(result.message || '读取已审核订单失败')
+    if (target === 'sale') {
+      const lines = result.data.items.filter(item => Number(item.available) > 0)
+      if (!lines.length) {
+        ElMessage.warning('没有可开数量，请到销售单列表查看已生成的草稿或出库记录')
+        return
+      }
+      result.data.items = lines
+    }
     const path = target === 'sale' ? '/sales-order' : '/purchase-booking'
     transfer = { target, order: result.data }
     await router.push(path)

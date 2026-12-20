@@ -64,6 +64,114 @@ def api(s):
     print('PASS scoped customers, names and IDs, rollback on second line, duplicate, edit, approval, direct sale')
 
 
+def linked_shipments(s):
+    from concurrent.futures import ThreadPoolExecutor
+    from decimal import Decimal
+    s.fixture()
+    body=s.body()
+    body.update(time='2026-11-15T00:00:00',examine=0)
+    body['items'][0].update(tax=13,discount=10,nums=5)
+    order=s.sale('POST','/sale/order/draft',body)
+    verify='/sale/order/saleOrdersVerify'
+    s.sale('POST',verify,dict(ids=[order],num=1))
+    def remaining():
+        return s.sale('GET','/sale/order/approved?id='+order)['items'][0]
+    line=remaining()
+    assert line['available']==line['nums']==5
+    def shipment(qty):
+        new=s.body()
+        new.update(source=order)
+        new['items'][0].update(source=line['id'],discount=.9,nums=qty)
+        return new
+    def add(payload):
+        return s.request('POST','/sale/form/addSale',payload,service='sale')
+    for changes in [dict(source=uuid4().hex),dict(price=1),dict(discount=1),dict(tax=0),dict(unit='wrong')]:
+        invalid=shipment(1)
+        invalid['items'][0].update(changes)
+        assert add(invalid)['code']!=10000
+    assert add(dict(shipment(1),source=''))['code']!=10000
+    assert add(dict(shipment(3),items=shipment(3)['items']*2))['code']!=10000
+    first=s.create(shipment(2))
+    assert remaining()['available']==3 and s.inventory()==10
+    assert s.request('POST',verify,dict(ids=[order],num=0),'sale')['code']!=10000
+    detail=s.sale('GET','/sale/form/document/'+first)
+    assert detail['header']['sourceNumber']==body['number'] and detail['header']['actual']==203.4
+    edit=dict(detail['header'],version=detail['version'],items=detail['items'],data='QA keep source')
+    if 'timeEpoch' in edit:edit['time']=edit.pop('timeEpoch')
+    assert s.request('PUT','/sale/form/updateSale',dict(edit,source='',items=shipment(2)['items']),'sale')['code']!=10000
+    s.sale('PUT','/sale/form/updateSale',edit)
+    assert remaining()['available']==3
+    def post(identifier):
+        s.sale('POST','/sale/form/check?check=true',[identifier])
+        assert s.post([identifier])['code']==10000
+    def check(state,handled,balance):
+        rows=s.sale('POST','/sale/order/saleOrdersList',dict(pageIndex=1,pageSize=10,number=body['number']))['rows']
+        assert len(rows)==1 and rows[0]['state']==state, rows[0]['state']
+        assert Decimal(s.scalar('SELECT handle FROM sor_info WHERE id='+literal(line['id'])))==handled
+        assert s.inventory()==10-handled and s.balance('customer',s.customer)==Decimal(balance)
+    post(first)
+    check(1,2,'203.4')
+    assert remaining()['available']==3
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        attempts=list(pool.map(add,[shipment(3),shipment(3)]))
+    second,=[r['data']['id'] for r in attempts if r['code']==10000]
+    assert remaining()['available']==0
+    post(second)
+    check(2,5,'508.5')
+    assert add(shipment(1))['code']!=10000
+    assert s.post([second],False)['code']==10000
+    check(1,2,'203.4')
+    assert remaining()['available']==0
+    for identifier,left in [(second,3),(first,5)]:
+        if identifier==first:
+            assert s.post([first],False)['code']==10000
+            check(0,0,'0')
+        s.sale('POST','/sale/form/check?check=false',[identifier])
+        s.sale('DELETE','/sale/form/deleteSales',[identifier])
+        assert remaining()['available']==left
+    s.sale('POST',verify,dict(ids=[order],num=0))
+    print('PASS 5 units, 10% discount, 13% tax, 2+3 shipments, concurrent drafts, stock/AR, reversal, release')
+
+
+def ui_posting(page,s,order,number,sale,second):
+    from decimal import Decimal
+    original=s.goods
+    for s.goods in [original,second]:
+        entry,_=s.create_inbound(4)
+        s.audit(entry,1)
+    s.goods=original
+    bill=sql(s.state,'SELECT number FROM sell WHERE id='+literal(sale))
+    page.goto(ROOT+'/sales-order-report?number='+bill,wait_until='domcontentloaded')
+    row=page.locator('.el-table__row:visible').filter(has_text=bill).first
+    row.get_by_text('详情',exact=True).click()
+    dialog=page.locator('.el-dialog:visible').last
+    expect(dialog).to_contain_text('来源订单 '+number)
+    def action(label,endpoint):
+        dialog.get_by_role('button',name=label,exact=True).first.click()
+        confirm=page.locator('.el-message-box:visible')
+        expect(confirm).to_contain_text('确认销售单操作')
+        with page.expect_response('**/sale/form/document/'+sale):
+            with page.expect_response('**/sale/form/'+endpoint+'?*') as r:
+                confirm.locator('button.el-button--primary').click()
+            assert r.value.json()['code']==10000,r.value.json().get('message')
+        expect(confirm).to_have_count(0)
+    def check(state,stock,receivable):
+        assert sql(s.state,'SELECT CAST(state AS SIGNED) FROM sor WHERE id='+literal(order))==str(state)
+        assert Decimal(sql(s.state,'SELECT SUM(handle) FROM sor_info WHERE pid='+literal(order)))==state
+        for product in [original,second]:
+            assert Decimal(sql(s.state,'SELECT SUM(nums) FROM room WHERE warehouse='+literal(s.warehouse)+' AND goods='+literal(product)))==stock
+        assert Decimal(sql(s.state,'SELECT COALESCE(balance,0) FROM customer WHERE id='+literal(s.customer)))==receivable
+    action('核对','check')
+    check(0,4,0)
+    expect(dialog.get_by_role('button',name='反核对',exact=True)).to_be_visible()
+    action('审核','examine')
+    check(2,3,55)
+    expect(dialog.get_by_role('button',name='反审核',exact=True)).to_be_visible()
+    action('反审核','examine')
+    check(0,4,0)
+    print('PASS browser check, audit and reverse restore both product stocks, source quantities, order state and receivable')
+
+
 def ui(page,s):
     customer, goods, warehouse, other, second = fixture(s)
     errors=[]
@@ -155,16 +263,21 @@ def ui(page,s):
                 sale = reply['data']['id']
                 assert sql(s.state, 'SELECT customer FROM sell WHERE id='+literal(sale)) == s.customer
                 assert sql(s.state, 'SELECT COUNT(*) FROM sell_info WHERE pid='+literal(sale)) == '2'
-                print('PASS sales copy saved two lines in actual downstream draft')
+                assert sql(s.state, 'SELECT source FROM sell WHERE id='+literal(sale)) == order, 'Sales order link missing'
+                assert sql(s.state, 'SELECT COUNT(*) FROM sell_info si JOIN sor_info oi ON oi.id=si.source AND oi.goods=si.goods '
+                           'WHERE oi.pid='+literal(order)+' AND si.pid='+literal(sale)) == '2', 'Sales line links missing'
+                print('PASS downstream draft preserves both order and line identities')
             else:
                 page.wait_for_url('**/purchase-booking')
                 entry=page.locator('.purchase-entry')
                 expect(entry.locator('.line')).to_have_count(2)
                 expect(entry.get_by_text('＋ 选择或关联供货商')).to_have_count(2)
                 expect(entry).not_to_contain_text(customer)
+        ui_posting(page,s,order,number,sale,second)
         assert not errors,errors
         print('PASS approved sales order carries customer and goods into sales, only goods into purchase')
     except Exception:
+        print(page.locator('.el-message:visible,.el-alert:visible').all_inner_texts()[:5])
         print(urlsplit(page.url).path,errors,page.locator('button:visible').all_inner_texts()[:14])
         raise
 
@@ -172,7 +285,10 @@ def ui(page,s):
 if __name__=='__main__':
     import sys
     suite=SaleDraftSuite(read_state())
-    if '--browser' in sys.argv:
+    if '--shipments' in sys.argv:
+        from sale_posting_acceptance import SalePostingSuite
+        linked_shipments(SalePostingSuite(read_state()))
+    elif '--browser' in sys.argv:
         with sync_playwright() as pw:
             browser=pw.chromium.launch(headless=True)
             try:
