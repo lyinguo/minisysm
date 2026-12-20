@@ -56,7 +56,9 @@
     </resultMap>
 
     <select id="list" resultType="com.zeroone.star.project.dto.j4.sale.SaleOrderListDTO">
-        select id , frame , customer , time , number , total , actual , people , arrival , logistics , file , data , more , examine , state , user
+        select sor.*,
+            (select c.name from customer c where c.id=sor.customer) as customerName,
+            (select c.number from customer c where c.id=sor.customer) as customerNumber
         from sor
         <where>
             <if test="query.id != null">
@@ -66,7 +68,8 @@
                 and frame = #{query.frame}
             </if>
             <if test="query.customer != null">
-                and customer = #{query.customer}
+                and (customer = #{query.customer} or exists (select 1 from customer c where c.id=sor.customer
+                    and (c.name like concat('%',#{query.customer},'%') or c.number=#{query.customer})))
             </if>
             <if test="query.time != null">
                 and time = #{query.time}
@@ -108,11 +111,15 @@
                 and user = #{query.user}
             </if>
         </where>
+        order by time desc, id desc
     </select>
     <select id="getByQuery" resultType="com.zeroone.star.sale.entity.SaleOrder">
         select id
         from sor
         <where>
+            <if test="frame != null">
+                and frame = #{frame}
+            </if>
             <if test="customer != null">
                 and customer = #{customer}
             </if>

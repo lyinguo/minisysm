@@ -219,6 +219,7 @@ import { CommonAPI } from '@/apis/common/api'
 import { PurchaseOrderAPI } from '@/apis/purchase/PurchaseBooking/order'
 import { purchaseSelectionRows } from '@/utils/purchaseEntry'
 import OperationPopTable from '@/components/operationpoptable/OperationPopTable.vue'
+import { takeOrder } from '@/views/sales/orderCopy'
 import OrderSubmission from './OrderSubmission.vue'
 import SupplyLinks from '@/views/basicdata/SupplyLinks.vue'
 type Row = Record<string, any>
@@ -434,15 +435,25 @@ async function save() {
     saving.value = false
   }
 }
+function copySaleProducts() {
+  const source=takeOrder('purchase',rows.value.length>0 || !!header.remarks || saving.value)
+  if(!source)return
+  header.remarks='参考销售订单 '+source.number
+  addProducts(source.items.map(item=>({
+    id:item.goods, code:item.number, name:item.name, unit:item.unit, attr:item.attr,
+    quantity:item.nums, purchasePrice:item.buy ?? 0
+  })))
+}
 function refreshOptions() {
   void loadWarehouses()
   new Map(rows.value.map((row) => [goodsId(row), row])).forEach((row) => void loadSupply(row))
 }
-onMounted(refreshOptions)
+onMounted(()=>{refreshOptions();copySaleProducts()})
 usePageRevisit(() => {
   // A reviewer may already have processed this batch in the order list.
   saved.value = []
   refreshOptions()
+  copySaleProducts()
 })
 </script>
 <style scoped>

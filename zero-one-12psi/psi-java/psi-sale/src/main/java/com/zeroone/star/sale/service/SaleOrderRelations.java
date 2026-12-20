@@ -1,0 +1,157 @@
+package com.zeroone.star.sale.service;
+
+import com.zeroone.star.project.components.user.UserDTO;
+import com.zeroone.star.project.dto.j4.sale.SaleOrderInfoDTO;
+import com.zeroone.star.project.dto.j4.sale.SaleOrderListDTO;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.*;
+
+/** Store real customer, product and warehouse keys together. An order does not ship goods. */
+@Service
+public class SaleOrderRelations {
+    private final JdbcTemplate db;
+    private final SaleDocumentAccess access;
+
+    public SaleOrderRelations(JdbcTemplate db, SaleDocumentAccess access) {
+        this.db = db;
+        this.access = access;
+    }
+
+    private static String uid() { return UUID.randomUUID().toString().replace("-", ""); }
+    private static boolean blank(String value) { return value == null || value.trim().isEmpty(); }
+    private void requireFrame(String frame) {
+        if (blank(frame) || "0".equals(frame) || db.queryForObject("SELECT COUNT(*) FROM frame WHERE id=?",Integer.class,frame)!=1)
+            throw new IllegalArgumentException("请先设置有效的制单组织");
+    }
+
+    public Map<String,Object> choices(String kind, String selected) {
+        boolean direct="sale".equals(kind);
+        if(!direct && !"order".equals(kind)) throw new IllegalArgumentException("请选择销售业务");
+        UserDTO actor=access.authorize(direct?"/sale/form/addSale":"/sale/order/saleOrdersAdd");
+        String frame=direct && !blank(selected)?selected:actor.getFrameId();
+        access.requireFrame(actor,frame);
+        requireFrame(frame);
+        Map<String,Object> result=new LinkedHashMap<>();
+        result.put("frame",frame);
+        result.put("customers",db.queryForList("SELECT id,name,number FROM customer WHERE frame=? OR frame='0' ORDER BY number,id",frame));
+        result.put("warehouses",db.queryForList("SELECT id,name,number FROM warehouse WHERE frame=? OR frame='0' ORDER BY number,id",frame));
+        return result;
+    }
+
+    /** Copy the reviewed values only. A supplier must be chosen from the purchase catalog. */
+    @Transactional(readOnly=true)
+    public Map<String,Object> approved(String id) {
+        UserDTO actor=access.authorize("/sale/order/saleOrdersList");
+        List<Map<String,Object>> orders=db.queryForList("SELECT o.id,o.frame,o.customer,c.name AS customerName,o.number "
+            +"FROM sor o JOIN customer c ON c.id=o.customer AND (c.frame=o.frame OR c.frame='0') "
+            +"WHERE o.id=? AND o.examine=1 AND o.state=0",id);
+        if(orders.size()!=1)throw new IllegalArgumentException("请使用已审核、未出库且客户所属组织有效的销售订单");
+        Map<String,Object> source=orders.get(0);
+        access.requireFrame(actor,String.valueOf(source.get("frame")));
+        List<Map<String,Object>> lines=db.queryForList("SELECT i.goods,g.name,g.number,g.buy,i.unit,i.attr,i.warehouse,"
+            +"i.nums,i.price,i.tax,i.discount,i.data FROM sor_info i LEFT JOIN goods g ON g.id=i.goods WHERE i.pid=? ORDER BY i.id",id);
+        if(lines.isEmpty() || lines.stream().anyMatch(row->row.get("name")==null))
+            throw new IllegalArgumentException("订单缺少有效商品明细，请先核实商品资料");
+        source.put("items",lines);
+        return source;
+    }
+
+    @Transactional(rollbackFor=Exception.class)
+    public boolean delete(List<String> ids) {
+        UserDTO actor=access.authorize("/sale/order/saleOrdersDelete");
+        if(ids==null || ids.isEmpty() || ids.size()>200)throw new IllegalArgumentException("请选择要删除的订单");
+        for(String id:new TreeSet<>(ids)){
+            List<String> owners=db.queryForList("SELECT frame FROM sor WHERE id=? AND examine=0 AND state=0 FOR UPDATE",String.class,id);
+            if(owners.size()!=1)throw new IllegalArgumentException("只能删除未审核、未执行的订单");
+            access.requireFrame(actor,owners.get(0));
+            if(!db.queryForList("SELECT id FROM sell WHERE source=? FOR UPDATE",id).isEmpty()
+                || !db.queryForList("SELECT id FROM bor WHERE source=? FOR UPDATE",id).isEmpty()
+                || !db.queryForList("SELECT id FROM sor_info WHERE pid=? AND COALESCE(handle,0)<>0 FOR UPDATE",id).isEmpty())
+                throw new IllegalArgumentException("已有关联业务，不能删除");
+            db.update("DELETE FROM sor_info WHERE pid=?",id);
+            db.update("DELETE FROM sor WHERE id=?",id);
+        }
+        return true;
+    }
+
+    private static BigDecimal amount(BigDecimal value,int scale,String label) {
+        if(value==null || value.signum()<0 || value.stripTrailingZeros().scale()>scale)
+            throw new IllegalArgumentException(label+"无效，请检查数值和小数位");
+        return value;
+    }
+    private void validateLine(SaleOrderInfoDTO line, String frame) {
+        if(line==null || blank(line.getGoods()) || blank(line.getUnit()) ||
+            db.queryForList("SELECT id FROM goods WHERE id=? FOR UPDATE",line.getGoods()).size()!=1)
+            throw new IllegalArgumentException("商品或单位不存在，请重新选择商品");
+        if(db.queryForList("SELECT id FROM warehouse WHERE id=? AND (frame=? OR frame='0') FOR UPDATE",line.getWarehouse(),frame).size()!=1)
+            throw new IllegalArgumentException("请选择本组织或公共仓库");
+        BigDecimal price=amount(line.getPrice(),4,"销售单价");
+        BigDecimal nums=amount(line.getNums(),4,"销售数量");
+        BigDecimal tax=amount(line.getTax()==null?BigDecimal.ZERO:line.getTax(),2,"税率");
+        BigDecimal discount=amount(line.getDiscount()==null?BigDecimal.ZERO:line.getDiscount(),2,"折扣");
+        if(nums.signum()==0 || tax.compareTo(new BigDecimal("100"))>0 || discount.compareTo(new BigDecimal("100"))>0)
+            throw new IllegalArgumentException("数量应大于零，税率和折扣应在0到100之间");
+        BigDecimal gross=price.multiply(nums).setScale(4,RoundingMode.HALF_UP);
+        BigDecimal dsc=gross.multiply(discount).movePointLeft(2).setScale(4,RoundingMode.HALF_UP);
+        BigDecimal net=gross.subtract(dsc);
+        BigDecimal tat=net.multiply(tax).movePointLeft(2).setScale(4,RoundingMode.HALF_UP);
+        line.setDiscount(discount);line.setDsc(dsc);line.setTotal(net);line.setTax(tax);line.setTat(tat);line.setTpt(net.add(tat));
+    }
+
+    @Transactional(rollbackFor=Exception.class)
+    public String save(SaleOrderListDTO order, boolean update) {
+        UserDTO actor=access.authorize(update?"/sale/order/saleOrdersUpdate":"/sale/order/saleOrdersAdd");
+        if(order==null || blank(order.getNumber()) || order.getNumber().trim().length()>32 || order.getTime()==null)
+            throw new IllegalArgumentException("请填写销售订单编号和单据日期");
+        if(order.getItems()==null || order.getItems().isEmpty() || order.getItems().size()>200)
+            throw new IllegalArgumentException("请填写1到200条销售商品明细");
+        if(order.getArrival()==null)order.setArrival(order.getTime());
+        if(order.getArrival().toLocalDate().isBefore(order.getTime().toLocalDate()))
+            throw new IllegalArgumentException("交货日期不能早于订单日期");
+        db.update("INSERT IGNORE INTO psi_document_write_lock(scope) VALUES('sor')");
+        db.queryForObject("SELECT scope FROM psi_document_write_lock WHERE scope='sor' FOR UPDATE",String.class);
+        String frame=actor.getFrameId(), id=update?order.getId():uid();
+        if(update){
+            List<Map<String,Object>> heads=db.queryForList("SELECT frame FROM sor WHERE id=? AND examine=0 AND state=0 FOR UPDATE",id);
+            if(heads.size()!=1)throw new IllegalArgumentException("只能修改未审核且未执行的销售订单");
+            frame=String.valueOf(heads.get(0).get("frame"));
+            access.requireFrame(actor,frame);
+            if(!db.queryForList("SELECT id FROM sell WHERE source=? FOR UPDATE",id).isEmpty()
+                || !db.queryForList("SELECT id FROM sor_info WHERE pid=? AND COALESCE(handle,0)<>0 FOR UPDATE",id).isEmpty())
+                throw new IllegalArgumentException("已生成销售单或已出库，不能替换明细");
+        }
+        requireFrame(frame);
+        if(!blank(order.getFrame()) && !frame.equals(order.getFrame()))throw new IllegalArgumentException("制单组织不一致");
+        if(db.queryForList("SELECT id FROM customer WHERE id=? AND (frame=? OR frame='0') FOR UPDATE",order.getCustomer(),frame).size()!=1)
+            throw new IllegalArgumentException("请重新选择本组织或公共客户");
+        String number=order.getNumber().trim();
+        if(!db.queryForList("SELECT id FROM sor WHERE number=? AND id<>? FOR UPDATE",number,id).isEmpty())
+            throw new IllegalArgumentException("销售订单编号已存在");
+        BigDecimal total=BigDecimal.ZERO,actual=BigDecimal.ZERO;
+        for(SaleOrderInfoDTO line:order.getItems()){
+            validateLine(line,frame);
+            total=total.add(line.getTotal());
+            actual=actual.add(line.getTpt());
+        }
+        if(update){
+            db.update("UPDATE sor SET customer=?,time=?,number=?,arrival=?,total=?,actual=?,people=?,logistics=?,data=? WHERE id=?",
+                order.getCustomer(),order.getTime(),number,order.getArrival().toLocalDate(),total,actual,order.getPeople(),order.getLogistics(),order.getData(),id);
+            db.update("DELETE FROM sor_info WHERE pid=?",id);
+        }else{
+            db.update("INSERT INTO sor(id,frame,customer,time,number,total,actual,arrival,people,logistics,data,examine,state,`user`) VALUES(?,?,?,?,?,?,?,?,?,?,?,0,0,?)",
+                id,frame,order.getCustomer(),order.getTime(),number,total,actual,order.getArrival().toLocalDate(),order.getPeople(),order.getLogistics(),order.getData(),actor.getId());
+        }
+        for(SaleOrderInfoDTO item:order.getItems()){
+            db.update("INSERT INTO sor_info(id,pid,goods,attr,unit,warehouse,price,nums,discount,dsc,total,tax,tat,tpt,data,handle) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)",
+                uid(),id,item.getGoods(),item.getAttr(),item.getUnit(),item.getWarehouse(),item.getPrice(),item.getNums(),item.getDiscount(),
+                item.getDsc(),item.getTotal(),item.getTax(),item.getTat(),item.getTpt(),item.getData());
+        }
+        order.setId(id);
+        return id;
+    }
+}

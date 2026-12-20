@@ -44,6 +44,10 @@ public class SaleOrderServiceImpl extends ServiceImpl<SaleOrderMapper, SaleOrder
 
     @Resource
     private SaleOrderMapper saleOrderMapper;
+    @Resource
+    private com.zeroone.star.sale.service.SaleOrderRelations relations;
+    @Resource
+    private com.zeroone.star.sale.service.SaleDocumentAccess access;
 
 
     // 日期格式化器
@@ -52,6 +56,8 @@ public class SaleOrderServiceImpl extends ServiceImpl<SaleOrderMapper, SaleOrder
 
     @Override
     public JsonVO<PageDTO<SaleOrderListDTO>> page(SaleOrderQuery query) {
+        String frame=access.frame(access.current());
+        if(frame!=null)query.setFrame(frame);
         // 防止非法分页参数
         long pageIndex = query.getPageIndex() < 1 ? 1 : query.getPageIndex();
         long pageSize = query.getPageSize() < 1 ? 10 : query.getPageSize();
@@ -98,51 +104,30 @@ public class SaleOrderServiceImpl extends ServiceImpl<SaleOrderMapper, SaleOrder
 
     @Override
     public Boolean saleOrderDelete(List<String> ids) {
-        return remove(new QueryWrapper<SaleOrder>().in("id", ids));
+        return relations.delete(ids);
     }
 
     @Override
     public Boolean saleOrderAdd(SaleOrderListDTO dto) {
-        SaleOrder entity = new SaleOrder();
-        BeanUtils.copyProperties(dto, entity);
-        fillSaleOrderDefaults(entity);
-        return save(entity);
+        return relations.save(dto,false)!=null;
     }
 
     @Override
     public Boolean saleOrderChange(SaleOrderListDTO dto) {
-        SaleOrder entity = new SaleOrder();
-        BeanUtils.copyProperties(dto, entity);
-        fillSaleOrderDefaults(entity);
-        return updateById(entity);
-    }
-
-    /**
-     * 补齐销售订单必填字段，避免 arrival 等 NOT NULL 列插入失败
-     */
-    private void fillSaleOrderDefaults(SaleOrder entity) {
-        if (entity.getTime() == null) {
-            entity.setTime(LocalDateTime.now());
-        }
-        if (entity.getArrival() == null) {
-            entity.setArrival(entity.getTime().toLocalDate().atStartOfDay());
-        }
-        if (entity.getExamine() == null) {
-            entity.setExamine(0);
-        }
-        if (entity.getState() == null) {
-            entity.setState(0);
-        }
-        if (entity.getUser() == null || entity.getUser().trim().isEmpty()) {
-            entity.setUser("system");
-        }
-        if (entity.getFrame() == null || entity.getFrame().trim().isEmpty()) {
-            entity.setFrame("0");
-        }
+        return relations.save(dto,true)!=null;
     }
 
     @Override
+    @Transactional(rollbackFor=Exception.class)
     public Boolean verifyOrder(SaleOrderVerifyDTO request) {
+        com.zeroone.star.project.components.user.UserDTO actor=access.authorize("/sale/order/saleOrdersVerify");
+        if(request==null || request.getIds()==null || request.getIds().isEmpty()
+            || !Arrays.asList(0,1).contains(request.getNum()))throw new IllegalArgumentException("请选择有效的订单与审核状态");
+        for(String id:new TreeSet<>(request.getIds())){
+            SaleOrder original=getOne(new QueryWrapper<SaleOrder>().eq("id",id).eq("state",0).last("FOR UPDATE"));
+            if(original==null)throw new IllegalArgumentException("订单不存在或已执行");
+            access.requireFrame(actor,original.getFrame());
+        }
         UpdateWrapper<SaleOrder> wrapper = new UpdateWrapper<>();
         wrapper.in("id", request.getIds());
         wrapper.set("examine", request.getNum());

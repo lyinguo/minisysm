@@ -10,6 +10,9 @@ export interface SaleOrderData {
   number?: string
   time?: string
   customer?: string
+  customerName?: string
+  customerNumber?: string
+  items?: SaleOrderDetailData[]
   total?: number
   actual?: number
   examine?: number
@@ -49,6 +52,9 @@ export interface SaleOrderDetailData {
   id?: string
   pid?: string
   goods?: string
+  goodsNumber?: string
+  goodsName?: string
+  warehouseName?: string
   nums?: number
   handle?: number
   price?: number
@@ -135,6 +141,9 @@ const http = useHttp()
  * 销售订单API
  */
 export const salesBookApi = {
+  saveDraft(data:SaleOrderData): Promise<JsonVO<string>> {
+    return http.post('/sale/order/draft',data)
+  },
   /**
    * 获取销售订单列表（条件+分页）
    */

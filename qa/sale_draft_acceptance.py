@@ -182,6 +182,15 @@ class SaleDraftSuite(WarehouseSuite):
             foreign_frame = uuid.uuid4().hex
             sql(self.state, "INSERT INTO frame(id,pid,name,sort) VALUES(" + literal(foreign_frame) + ",'0','QA Other Sales Org',0);")
             foreign_body = self.body(); foreign_body['frame'] = foreign_frame;foreign_body['number']=prefix+'B'
+            # A foreign document must also reference a customer and warehouse from its own frame.
+            assert self.request('POST','/sale/form/addSale',foreign_body,service='sale')['code']!=10000
+            partner, depot = uuid.uuid4().hex, uuid.uuid4().hex
+            sql(self.state, 'INSERT INTO customer(id,name,py,number,frame,`user`,category,grade) VALUES('+
+                ','.join(literal(v) for v in [partner,'QA Other Customer','qa','QC'+partner[:20],foreign_frame,self.actor,'0','0'])+');'
+                'INSERT INTO warehouse(id,name,number,frame) VALUES('+
+                ','.join(literal(v) for v in [depot,'QA Other Warehouse','QW'+depot[:16],foreign_frame])+');')
+            foreign_body['customer']=partner
+            foreign_body['items'][0]['warehouse']=depot
             foreign_id = self.create(foreign_body)
             foreign_before = self.sale('GET', '/sale/form/document/' + foreign_id)
             entry_id, _ = self.create_inbound(3)

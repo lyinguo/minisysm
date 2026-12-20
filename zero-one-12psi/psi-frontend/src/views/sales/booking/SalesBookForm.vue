@@ -112,7 +112,7 @@
                     <!-- 只展示信息，禁交互 -->
                     <el-dropdown-menu class="info-dropdown">
                       <el-dropdown-item>单据号：{{ scope.row.number }}</el-dropdown-item>
-                      <el-dropdown-item>客户：{{ scope.row.customer }}</el-dropdown-item>
+                      <el-dropdown-item>客户：{{ scope.row.customerName }}</el-dropdown-item>
                       <el-dropdown-item
                         >金额：{{ scope.row.total?.toLocaleString() }}</el-dropdown-item
                       >
@@ -170,6 +170,7 @@ import {
 } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowUp, ArrowDown } from '@element-plus/icons-vue'
+import { usePageRevisit } from '@/composables/usePageRevisit'
 import SalesBookDetailDialog from './SalesBookDetailDialog.vue'
 
 /** 外部组件 */
@@ -213,15 +214,16 @@ const pageSize = ref(10)
 
 const columns = [
   { prop: 'frame', label: '所属组织', width: 120 },
-  { prop: 'customer', label: '客户', width: 120 },
+  { prop: 'customerName', label: '客户', width: 170 },
+  { prop: 'customerNumber', label: '客户编号', width: 155 },
   { prop: 'time', label: '单据时间', width: 130, sortable: true },
   { prop: 'number', label: '单据编号', width: 200, sortable: true },
   { prop: 'total', label: '单据金额', width: 130, sortable: true },
   { prop: 'actual', label: '实际金额', width: 130, sortable: true },
   { prop: 'arrival', label: '到货日期', width: 130 },
   { prop: 'people', label: '关联人员', width: 120 },
-  { prop: 'examine', label: '审核状态', width: 100 },
-  { prop: 'state', label: '出库状态', width: 100 },
+  { prop: 'examineText', label: '审核状态', width: 100 },
+  { prop: 'stateText', label: '出库状态', width: 100 },
   { prop: 'user', label: '制单人', width: 100 },
   { prop: 'data', label: '备注信息', width: 180 }
 ]
@@ -276,10 +278,7 @@ const totalAmount = computed(() => tableData.value.reduce((s, r) => s + (r.total
 const totalRealAmount = computed(() => tableData.value.reduce((s, r) => s + (r.actual || 0), 0))
 
 // 分页数据
-const pagedData = computed(() => {
-  const s = (currentPage.value - 1) * pageSize.value
-  return tableData.value.slice(s, s + pageSize.value)
-})
+const pagedData = computed(() => tableData.value)
 
 /** ---------------- 搜索组件对接（后端筛选） ---------------- */
 type SearchFormData = {
@@ -303,6 +302,7 @@ const goodSearchRef = ref<InstanceType<typeof GoodSearchForm> | null>(null)
 
 // 加载表格数据
 let activeFilters: Partial<SaleOrderQuery> = {}
+usePageRevisit(()=>loadTableData())
 const loadTableData = async () => {
   try {
     loading.value = true
@@ -314,7 +314,7 @@ const loadTableData = async () => {
 
     const response = await salesBookApi.getSaleOrdersList(params)
     if (response.code === 10000 && response.data) {
-      tableData.value = response.data.rows || []
+      tableData.value = (response.data.rows || []).map(row=>({...row, customerName: row.customerName || row.customer}))
       totalCount.value = response.data.total || 0
 
       // 处理状态显示

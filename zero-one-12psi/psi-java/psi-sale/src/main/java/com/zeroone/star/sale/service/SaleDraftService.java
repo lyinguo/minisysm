@@ -79,11 +79,8 @@ public class SaleDraftService {
         access.requireFrame(actor,dto.getFrame());
         reference("frame",dto.getFrame(),"组织",false);
         reference("customer",dto.getCustomer(),"客户",false);
-        String allowed=access.frame(actor);
-        if (allowed!=null) {
-            String customerFrame=db.queryForObject("SELECT frame FROM customer WHERE id=?",String.class,dto.getCustomer());
-            if (!"0".equals(customerFrame)) access.requireFrame(actor,customerFrame);
-        }
+        String customerFrame=db.queryForObject("SELECT frame FROM customer WHERE id=?",String.class,dto.getCustomer());
+        if (!"0".equals(customerFrame) && !dto.getFrame().equals(customerFrame)) throw new IllegalArgumentException("客户与单据组织不一致");
         reference("people",dto.getPeople(),"关联人员",true);
         reference("account",dto.getAccount(),"结算账户",true);
         if (dto.getTime()==null) throw new IllegalArgumentException("单据日期不能为空");
@@ -101,10 +98,8 @@ public class SaleDraftService {
             if (line==null) throw new IllegalArgumentException("商品明细不能为空");
             reference("goods",line.getGoods(),"商品",false);
             reference("warehouse",line.getWarehouse(),"仓库",false);
-            if (allowed!=null) {
-                String warehouseFrame=db.queryForObject("SELECT frame FROM warehouse WHERE id=?",String.class,line.getWarehouse());
-                if (!"0".equals(warehouseFrame)) access.requireFrame(actor,warehouseFrame);
-            }
+            String warehouseFrame=db.queryForObject("SELECT frame FROM warehouse WHERE id=?",String.class,line.getWarehouse());
+            if (!"0".equals(warehouseFrame) && !dto.getFrame().equals(warehouseFrame)) throw new IllegalArgumentException("仓库与单据组织不一致");
             if (text(line.getUnit()).trim().isEmpty()) throw new IllegalArgumentException("商品单位不能为空");
             if (line.getId()!=null && !line.getId().isEmpty() && !identifiers.add(line.getId())) throw new IllegalArgumentException("商品明细ID重复");
             line.setNums(amount(line.getNums(),"数量",12));

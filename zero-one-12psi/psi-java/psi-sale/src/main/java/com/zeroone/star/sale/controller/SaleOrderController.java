@@ -49,6 +49,24 @@ import java.util.List;
 public class SaleOrderController implements SaleOrderApis {
     @Resource
     private SaleOrderService saleOrderService;
+    @Resource
+    private com.zeroone.star.sale.service.SaleOrderRelations relations;
+
+    @GetMapping("/choices")
+    public JsonVO<java.util.Map<String,Object>> choices(@RequestParam String kind,
+            @RequestParam(required=false) String frame) {
+        return JsonVO.success(relations.choices(kind,frame));
+    }
+
+    @GetMapping("/approved")
+    public JsonVO<java.util.Map<String,Object>> approved(@RequestParam String id) {
+        return JsonVO.success(relations.approved(id));
+    }
+
+    @PostMapping("/draft")
+    public JsonVO<String> draft(@RequestBody SaleOrderListDTO dto) {
+        return JsonVO.success(relations.save(dto,dto.getId()!=null && !dto.getId().isEmpty()));
+    }
 
     @Resource
     private SaleOrderInfoService saleOrderInfoService;

@@ -20,6 +20,9 @@ public class SaleOrderListDTO {
     private String frame;
     @ApiModelProperty(value = "客户",example = "张三")
     private String customer;
+    private String customerName;
+    private String customerNumber;
+    private java.util.List<SaleOrderInfoDTO> items;
     @ApiModelProperty(value = "单据时间",example = "2020-01-01")
     private LocalDateTime time;
     @ApiModelProperty(value = "单据编号",example = "123456789")

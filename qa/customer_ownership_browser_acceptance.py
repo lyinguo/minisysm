@@ -21,6 +21,8 @@ def exercise(page, suite):
         path = urlsplit(req.url).path
         if not req.url.startswith(ROOT + '/'):
             route.abort()
+        elif path == '/api/sale/order/choices':
+            route.fulfill(json=suite.request('GET', req.url[len(ROOT+'/api'):], service='sale'))
         elif path.startswith(PREFIX):
             assert suite.state['basic_port'] == 18021
             # Never forward local browser cookies or its real identity to a test write.
@@ -177,9 +179,7 @@ def exercise(page, suite):
     customer.click()
     chooser = page.locator('.el-dialog:visible .customer-search-container')
     chooser.get_by_placeholder('请输入客户编号').fill(imported_code)
-    with page.expect_response('**/customer/query-all*') as choices:
-        chooser.get_by_role('button', name='搜索', exact=True).click()
-    assert choices.value.json()['data']['total'] == 1
+    expect(chooser.locator('.el-table__row')).to_have_count(1)
     chooser.locator('.el-table__row').filter(has_text=imported_code).click()
     expect(customer).to_have_value(imported)
     assert not errors, errors

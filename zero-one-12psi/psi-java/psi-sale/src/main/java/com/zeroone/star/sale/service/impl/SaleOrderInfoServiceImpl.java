@@ -6,6 +6,7 @@ import com.zeroone.star.sale.entity.SaleOrder;
 import com.zeroone.star.sale.mapper.SaleOrderInfoMapper;
 import com.zeroone.star.sale.mapper.SaleOrderMapper;
 import com.zeroone.star.sale.service.SaleOrderInfoService;
+import com.zeroone.star.sale.service.SaleDocumentAccess;
 import org.springframework.stereotype.Service;
 
 import javax.annotation.Resource;
@@ -18,11 +19,14 @@ public class SaleOrderInfoServiceImpl implements SaleOrderInfoService {
     @Resource
     private SaleOrderMapper saleOrderMapper;
     @Resource
+    private SaleDocumentAccess access;
+    @Resource
     private SaleOrderInfoMapper saleOrderInfoMapper;
 
     @Override
     public JsonVO<List<List<SaleOrderInfoDTO>>> getByQuery(String customer, LocalDateTime time, String number) {
         SaleOrder saleOrder = new SaleOrder();
+        saleOrder.setFrame(access.frame(access.current()));
         saleOrder.setCustomer(customer);
         saleOrder.setTime(time);
         saleOrder.setNumber(number);

@@ -1,0 +1,53 @@
+import { useHttp } from '@/plugins/http'
+import { ElMessage } from 'element-plus'
+import type { Router } from 'vue-router'
+
+interface ApprovedOrder {
+  frame: string
+  customer: string
+  customerName: string
+  number: string
+  items: Array<{
+    goods: string
+    name: string
+    number: string
+    buy?: number
+    unit: string
+    attr: string
+    warehouse: string
+    price: number
+    tax: number
+    discount: number
+    nums: number
+    data?: string
+  }>
+}
+type Target = 'sale' | 'purchase'
+// A one-time copy into a blank editor. Never use the customer as the supplier.
+let transfer: { target: Target; order: ApprovedOrder } | undefined
+
+export async function copyApprovedOrder(router: Router, id: string | undefined, target: Target) {
+  if (!id) return
+  try {
+    const result = await useHttp().get<ApprovedOrder>('/sale/order/approved', { id })
+    if (result.code !== 10000 || !result.data)
+      throw new Error(result.message || '读取已审核订单失败')
+    const path = target === 'sale' ? '/sales-order' : '/purchase-booking'
+    transfer = { target, order: result.data }
+    await router.push(path)
+    if (router.currentRoute.value.path !== path) transfer = undefined
+  } catch (error) {
+    transfer = undefined
+    ElMessage.error(error instanceof Error ? error.message : '无法带入订单')
+  }
+}
+export function takeOrder(target: Target, hasInput: boolean) {
+  if (transfer?.target !== target) return
+  const { order } = transfer
+  transfer = undefined
+  if (hasInput) {
+    ElMessage.warning('当前页面有未清空的单据，已保留原内容。请先处理完再从销售订单带入。')
+    return
+  }
+  return order
+}

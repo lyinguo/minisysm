@@ -18,7 +18,7 @@ public class SaleDocumentAccess {
         this.users=users; this.db=db;
     }
     public UserDTO authorize(String resource) {
-        if(resource==null || !(resource.startsWith("/sale/form/") || resource.startsWith("/sale/return/")))
+        if(resource==null || !(resource.startsWith("/sale/order/") || resource.startsWith("/sale/form/") || resource.startsWith("/sale/return/")))
             throw new IllegalArgumentException("销售权限资源无效");
         return current(resource);
     }

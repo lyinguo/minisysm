@@ -36,7 +36,8 @@
               clearable
               class="customer-select"
               style="cursor: pointer"
-              @focus="showCustomerDialog = true"
+              @click="showCustomerDialog = true"
+              @keydown.enter="showCustomerDialog = true"
               @clear="handleClearCustomer"
             >
               <template #suffix>
@@ -81,7 +82,7 @@
           destroy-on-close
         >
           <div @click.stop @mousedown.stop @mouseup.stop>
-            <Customer @search="handleCustomerSearch" />
+            <SalesCustomerPicker :options="customers" :loading="choiceLoading" :error="choiceError" @search="handleCustomerSearch" />
           </div>
           <template #footer>
             <div @click.stop @mousedown.stop @mouseup.stop>
@@ -133,7 +134,7 @@
                 size="small"
                 @click="openProductPopup(scope.$index)"
               >
-                <el-icon><Edit /></el-icon>
+                添加商品
               </el-button>
               <el-button v-else type="text" size="small" @click="deleteRow(scope.$index)">
                 <el-icon><Delete /></el-icon>
@@ -170,45 +171,14 @@
           <el-table-column v-if="visibleColumns.unit" prop="unit" label="单位" align="center" />
 
           <!-- 仓库（表头带🔁批量按钮） -->
-          <el-table-column v-if="visibleColumns.warehouse" label="仓库" align="center">
+          <el-table-column v-if="visibleColumns.warehouse" label="仓库" align="center" min-width="176">
             <template #header>
-              <div class="flex-center">
-                <span>仓库</span>
-                <!-- 批量选择按钮：打开批量仓库选择弹层 -->
-                <el-popover
-                  placement="bottom"
-                  trigger="click"
-                  :show-arrow="false"
-                  :offset="6"
-                  width="400"
-                  v-model:visible="batchWarehouseVisible"
-                >
-                  <Warehouse @confirm="handleBatchWarehouseSelect" />
-                  <template #reference>
-                    <el-button type="text" size="small">
-                      <el-icon><Refresh /></el-icon>
-                    </el-button>
-                  </template>
-                </el-popover>
-              </div>
+              <el-select-v2 :model-value="undefined" filterable :options="warehouseOptions" placeholder="批量选择仓库"
+                aria-label="批量选择仓库" :loading="choiceLoading" @change="id=>tableData.forEach(row=>{if(row.productName)row.warehouse=id})" />
             </template>
-
-            <template #default="scope">
-              <!-- 每行单独选择仓库 -->
-              <el-popover
-                placement="bottom"
-                trigger="click"
-                width="400"
-                v-model:visible="rowPopoverVisible[scope.$index]"
-                @show="currentWarehouseIndex = scope.$index"
-              >
-                <Warehouse @confirm="handleWarehouseConfirm" />
-                <template #reference>
-                  <el-button type="text" size="small">
-                    {{ scope.row.warehouseName || scope.row.warehouse || '选择仓库' }}
-                  </el-button>
-                </template>
-              </el-popover>
+            <template #default="{row}">
+              <el-select-v2 v-if="row.productName" v-model="row.warehouse" filterable :options="warehouseOptions"
+                aria-label="销售仓库" placeholder="选择仓库" :loading="choiceLoading" />
             </template>
           </el-table-column>
 
@@ -399,8 +369,12 @@ import Storehouse from '@/components/ag-Grid/Storehouse.vue'
 import Price from '@/components/ag-Grid/Price.vue'
 
 import { nextTick } from 'vue'
-import Warehouse from '@/components/goodSearchConpoent/Warehouse.vue'
-import Customer from '@/components/goodSearchConpoent/Customer.vue'
+
+import { takeOrder } from '../orderCopy'
+import SalesCustomerPicker from '../SalesCustomerPicker.vue'
+import { useSalesChoices } from '../salesChoices'
+
+const {customers, warehouseOptions, frame:choiceFrame, load:loadChoices, loading:choiceLoading, error:choiceError}=useSalesChoices('sale')
 import { ArrowDown } from '@element-plus/icons-vue'
 
 // 导入销售单API
@@ -550,7 +524,6 @@ function onEditableBlur(row: any, field: EditableField, e: Event) {
   recalculate(row)
 }
 // 仓库下拉选项（由后端获取）
-const warehouseOptions = ref<string[]>([])
 
 // 总条数和总合计（状态栏数据）
 const totalCount = computed(
@@ -697,6 +670,17 @@ function handleTableProductConfirm(selected: any[]) {
   row.taxRate = row.taxRate ?? 13
 
   recalculate(row)
+  const more = selected.slice(1).map(item => {
+    const line: SalesLine = {
+      ...row, id: undefined, goodsId: String(item.id || ''), productName: item.name,
+      productCode: item.code, unit: item.unit || '', spec: item.model || '',
+      attr: item.selectedAttr || '', quantity: item.quantity ?? 1,
+      price: item.salePrice ?? item.sell ?? 0, remark: ''
+    }
+    recalculate(line)
+    return line
+  })
+  if (more.length) tableData.value.splice(currentRowIndex.value + 1, 0, ...more)
   showProductPopup.value = false
 
   // 保证最后一行始终为空行
@@ -1087,10 +1071,7 @@ const onGridReady = (params: GridReadyEvent) => {
       console.log('  - 时间戳:', transferData.timestamp)
 
       // 填充表头数据
-      if (transferData.supplier) {
-        headerForm.customer = transferData.supplier
-        form.supplier = transferData.supplier
-      }
+
       if (transferData.documentDate) {
         headerForm.documentDate = transferData.documentDate
       }
@@ -1472,6 +1453,10 @@ function prepareDocumentFormBeforeSave() {
  */
 async function handleSave() {
   if (saving.value) return
+  if (!customerId.value || !customers.value.some(c=>c.id===customerId.value) || headerForm.frame!==choiceFrame.value) {
+    ElMessage.warning('请先选择制单组织和该组织可用的客户')
+    return
+  }
   saving.value = true
   try {
   const headerResult = await validateFormWithFocus(
@@ -1507,9 +1492,9 @@ async function handleSave() {
     return
   }
 
-  const missingGoodsRow = validTableData.findIndex((row) => !row.goodsId && !row.productCode)
+  const missingGoodsRow = validTableData.findIndex((row) => !row.goodsId || !warehouseOptions.value.some(w=>w.value===row.warehouse))
   if (missingGoodsRow >= 0) {
-    ElMessage.warning(`第 ${missingGoodsRow + 1} 行商品信息不完整，请重新选择商品`)
+    ElMessage.warning(`第 ${missingGoodsRow + 1} 行请重新选择商品及本组织的仓库`)
     return
   }
 
@@ -1519,7 +1504,7 @@ async function handleSave() {
     const saleData: SaleDTO = {
       id: savedId.value || undefined, version: savedVersion.value || undefined,
       frame: headerForm.frame,
-      customer: customerId.value || String(form.supplier || headerForm.customer),
+      customer: customerId.value,
       time: formatOrderDateTime(headerForm.documentDate),
       number: headerForm.documentNumber,
       total: Number(documentFormData.documentCost) || parseFloat(totalSum.value) || 0,
@@ -1542,7 +1527,7 @@ async function handleSave() {
       invoice: 0,
       items: validTableData.map((item) => ({
         id: item.id, pid: savedId.value || '',
-        goods: item.goodsId || item.productCode,
+        goods: item.goodsId!,
         goodsName: item.productName,
         goodsCode: item.productCode,
         spec: item.spec,
@@ -1741,7 +1726,44 @@ function handleGeneratePurchaseReturn() {
 }
 
 // 在组件挂载后的操作
-usePageRevisit(loadOrgOptions)
+async function refreshSalesChoices(){
+  const source=takeOrder('sale',!!savedId.value || !!headerForm.customer || tableData.value.some(row=>!!row.productName))
+  const frame=source?.frame || headerForm.frame
+  if(!await loadChoices(frame))return
+  if(!headerForm.frame || source)headerForm.frame=choiceFrame.value
+  if(source){
+    const customer=customers.value.find(c=>c.id===source.customer)
+    if(!customer){ ElMessage.warning('客户不可用于当前销售组织，请核实后再操作'); return }
+    if(source.items.some(item=>Number(item.discount)!==0)){
+      ElMessage.warning('原订单含折扣，请核对折后价格后手工开单')
+      return
+    }
+    handleCustomerSearch(customer)
+    const blank=tableData.value[tableData.value.length-1]
+    const lines=source.items.map(item=>{
+      const row:SalesLine={goodsId:item.goods,productCode:item.number,productName:item.name,unit:item.unit,
+        attr:item.attr || '',spec:'',price:item.price,quantity:item.nums,taxRate:item.tax,warehouse:item.warehouse,
+        remark:item.data || '',amount:0,taxAmount:0,total:0}
+      recalculate(row)
+      return row
+    })
+    tableData.value=blank?[...lines,blank]:lines
+    rowPopoverVisible.value=tableData.value.map(()=>false)
+    updateStatusBar()
+  }
+  if(customerId.value && !customers.value.some(c=>c.id===customerId.value))handleClearCustomer()
+  for(const row of tableData.value){
+    if(row.warehouse && !warehouseOptions.value.some(w=>w.value===row.warehouse))row.warehouse=''
+  }
+}
+watch(()=>headerForm.frame, (frame)=>{
+  if(frame!==choiceFrame.value){
+    handleClearCustomer()
+    void refreshSalesChoices()
+  }
+})
+onMounted(refreshSalesChoices)
+usePageRevisit(()=>Promise.all([loadOrgOptions(),refreshSalesChoices()]))
 onMounted(async () => {
   await loadOrgOptions()
 

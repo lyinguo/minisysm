@@ -19,6 +19,9 @@ public class SaleOrderInfoDTO {
     private String pid;
     @ApiModelProperty(value = "所属商品",example = "衣服")
     private String goods;
+    private String goodsName;
+    private String goodsNumber;
+    private String warehouseName;
     @ApiModelProperty(value = "辅助单位",example = "cm")
     private String attr;
     @ApiModelProperty(value = "单位",example = "人民币")

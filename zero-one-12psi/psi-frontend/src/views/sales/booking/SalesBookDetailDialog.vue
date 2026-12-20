@@ -9,20 +9,12 @@
     <!-- 顶部工具栏 -->
     <div class="toolbar">
       <div class="left">
-        <!-- 方形三点按钮 -->
-        <el-popover
-          placement="bottom-start"
-          trigger="click"
-          popper-class="customer-pop"
-          width="800"
-        >
+        <el-popover v-model:visible="chooseCustomer" placement="bottom-start" trigger="click" width="640">
           <template #reference>
-            <el-button plain class="square-btn party-selector">
-              <el-icon><Search /></el-icon><span>选择客户</span>
-            </el-button>
+            <el-button :disabled="isApproved">{{ customerModel.name || '选择客户' }}</el-button>
           </template>
-          <!-- 客户搜索组件 -->
-          <Customer v-model="customerModel" />
+          <SalesCustomerPicker :options="customers" :loading="choiceLoading" :error="choiceError"
+            @search="row=>{ customerModel=row; chooseCustomer=false }" />
         </el-popover>
 
         <!-- 单据日期 -->
@@ -67,7 +59,7 @@
 
         <!-- 未审核时：显示 保存 + 审核（隐藏"生成"） -->
         <template v-else>
-          <el-button type="primary" @click="save" :loading="saveLoading">保存</el-button>
+          <el-button type="primary" :disabled="isApproved || !tableData.length" @click="save" :loading="saveLoading">保存</el-button>
           <el-button class="ml8" @click="toggleApprove" :loading="verifyLoading">审核</el-button>
         </template>
       </div>
@@ -102,7 +94,7 @@
                 size="small"
                 @click="openProductPopup(scope.$index)"
               >
-                <el-icon><Edit /></el-icon>
+                添加商品
               </el-button>
               <el-button v-else type="text" size="small" @click="deleteRow(scope.$index)">
                 <el-icon><Delete /></el-icon>
@@ -139,45 +131,14 @@
           <el-table-column v-if="visibleColumns.unit" prop="unit" label="单位" align="center" />
 
           <!-- 仓库（表头带🔁批量按钮） -->
-          <el-table-column v-if="visibleColumns.warehouse" label="仓库" align="center">
+          <el-table-column v-if="visibleColumns.warehouse" label="仓库" align="center" min-width="176">
             <template #header>
-              <div class="flex-center">
-                <span>仓库</span>
-                <!-- 批量选择按钮：打开批量仓库选择弹层 -->
-                <el-popover
-                  placement="bottom"
-                  trigger="click"
-                  :show-arrow="false"
-                  :offset="6"
-                  width="400"
-                  v-model:visible="batchWarehouseVisible"
-                >
-                  <Warehouse @confirm="handleBatchWarehouseSelect" />
-                  <template #reference>
-                    <el-button type="text" size="small">
-                      <el-icon><Refresh /></el-icon>
-                    </el-button>
-                  </template>
-                </el-popover>
-              </div>
+              <el-select-v2 :model-value="undefined" filterable :options="warehouseOptions" placeholder="批量选择仓库"
+                aria-label="批量选择仓库" :loading="choiceLoading" @change="id=>tableData.forEach(row=>{if(row.productName)row.warehouse=id})" />
             </template>
-
-            <template #default="scope">
-              <!-- 每行单独选择仓库 -->
-              <el-popover
-                placement="bottom"
-                trigger="click"
-                width="400"
-                v-model:visible="rowPopoverVisible[scope.$index]"
-                @show="currentWarehouseIndex = scope.$index"
-              >
-                <Warehouse @confirm="handleWarehouseConfirm" />
-                <template #reference>
-                  <el-button type="text" size="small">
-                    {{ scope.row.warehouse || '选择仓库' }}
-                  </el-button>
-                </template>
-              </el-popover>
+            <template #default="{row}">
+              <el-select-v2 v-if="row.productName" v-model="row.warehouse" filterable :options="warehouseOptions"
+                aria-label="销售仓库" placeholder="选择仓库" :loading="choiceLoading" />
             </template>
           </el-table-column>
 
@@ -328,7 +289,7 @@
     <template #footer>
       <div class="dialog-footer">
         <el-button @click="innerVisible = false">关闭</el-button>
-        <el-button type="primary" @click="save">保存</el-button>
+        <el-button type="primary" :disabled="isApproved || !tableData.length" @click="save">保存</el-button>
       </div>
     </template>
   </el-dialog>
@@ -337,14 +298,18 @@
 <script setup lang="ts">
 import { ref, reactive, computed, watch, onMounted, getCurrentInstance } from 'vue'
 import { Search, ArrowDown } from '@element-plus/icons-vue'
-import Customer from '@/components/goodSearchConpoent/Customer.vue'
+import { copyApprovedOrder } from '../orderCopy'
+import SalesCustomerPicker from '../SalesCustomerPicker.vue'
+import { useSalesChoices, orderItems } from '../salesChoices'
+
+const {customers, warehouseOptions, frame:choiceFrame, load:loadChoices, loading:choiceLoading, error:choiceError}=useSalesChoices('order')
 import OperationPopTable from '@/components/operationpoptable/OperationPopTable.vue'
 import { Setting, Edit, Delete, Refresh } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { nextTick } from 'vue'
 import DocumentForm from '@/components/documentform/DocumentForm.vue'
 import { useRouter } from 'vue-router'
-import Warehouse from '@/components/goodSearchConpoent/Warehouse.vue'
+
 
 // 导入API
 import salesBookApi, {
@@ -355,6 +320,8 @@ import salesBookApi, {
 
 // 定义表格行数据类型
 interface TableDataRow {
+  goodsId?:string
+  discount?:number
   productName: string
   productCode: string
   spec: string
@@ -423,65 +390,8 @@ const toggleApprove = async () => {
 }
 
 /* 生成下拉：携带数据并跳转 */
-function generateTo(type: 'sale' | 'purchase') {
-  // 有效商品行（过滤掉空行）
-  const validRows = tableData.value.filter((r) => r.productName)
-
-  // 打包要传递的数据
-  const payload = {
-    from: 'sales-book-detail',
-    header: { ...header },
-    customer: customerModel.value,
-    tableData: validRows,
-    footer: { ...footer },
-    isApproved: isApproved.value,
-    timestamp: Date.now()
-  }
-
-  // 存到 sessionStorage，让目标页读取
-  sessionStorage.setItem('SB_DETAIL_TRANSFER', JSON.stringify(payload))
-
-  // 构造路由目标
-  let targetRoute = {}
-  if (type === 'sale') {
-    targetRoute = {
-      path: '/sales-order',
-      query: {
-        from: 'sales-booking',
-        dataTransfer: 'true'
-      }
-    }
-  } else {
-    targetRoute = {
-      path: '/purchase-booking',
-      query: {
-        from: 'sales-booking',
-        dataTransfer: 'true'
-      }
-    }
-  }
-
-  console.log('🎯 准备跳转到:', targetRoute)
-
-  // 执行跳转
-  router
-    .push(targetRoute)
-    .then(() => {
-      console.log('✅ 路由跳转成功')
-      if (validRows.length === 0) {
-        ElMessage.info('正在跳转（无商品数据）')
-      } else {
-        ElMessage.success(
-          `正在跳转到${type === 'sale' ? '销售单' : '采购订单'}页面，共 ${validRows.length} 条数据`
-        )
-      }
-    })
-    .catch((error: any) => {
-      console.error('❌ 路由跳转失败:', error)
-      ElMessage.error('路由跳转失败，请检查路由配置')
-    })
-
-  console.log('🏁 [generateTo] 执行完成')
+function generateTo(type:'sale'|'purchase'){
+  return copyApprovedOrder(router,props.record?.id,type)
 }
 
 /** 计算 el 内（纯文本）的光标位置 */
@@ -599,22 +509,6 @@ function handleBatchWarehouseSelect(selected: any) {
 // ① 先定义表格数据
 const tableData = ref<TableDataRow[]>([
   {
-    productName: '九九',
-    productCode: '2233535',
-    spec: '',
-    attr: '',
-    unit: '件',
-    warehouse: '',
-    price: 199,
-    quantity: 1,
-    warenumber: 1,
-    amount: 199,
-    taxRate: 13,
-    taxAmount: 25.87,
-    total: 224.87,
-    remark: ''
-  },
-  {
     productName: '',
     productCode: '',
     spec: '',
@@ -698,9 +592,9 @@ function recalculate(row: any) {
   const rate = parseFloat(row.taxRate as string) || 0
 
   // 计算金额、税额、总计
-  row.amount = +(price * qty).toFixed(2)
-  row.taxAmount = +((row.amount * rate) / 100).toFixed(2)
-  row.total = +(row.amount + row.taxAmount).toFixed(2)
+  row.amount = +(price * qty * (1 - Number(row.discount || 0)/100)).toFixed(4)
+  row.taxAmount = +((row.amount * rate) / 100).toFixed(4)
+  row.total = +(row.amount + row.taxAmount).toFixed(4)
 
   // 计算完后立即刷新状态栏
   updateStatusBar()
@@ -726,17 +620,26 @@ function handleTableProductConfirm(selected: any[]) {
   const row = tableData.value[currentRowIndex.value]
 
   // 适配你的商品结构字段名（如有不同自己改一下）
+  row.goodsId = String(first.id || '')
   row.productName = first.name
   row.productCode = first.code
   row.spec = first.model || ''
-  row.attr = first.category || ''
+  row.attr = first.selectedAttr || ''
   row.unit = first.unit || ''
   row.warehouse = row.warehouse || '' // 不覆盖已有仓库
-  row.price = first.purchasePrice ?? 0
+  row.price = first.salePrice ?? first.sell ?? 0
   row.quantity = first.quantity ?? 1
   row.taxRate = row.taxRate ?? 13
 
   recalculate(row)
+  const more=selected.slice(1).map(item=>{
+    const line={...row, goodsId:String(item.id || ''), productName:item.name, productCode:item.code,
+      unit:item.unit || '', attr:item.selectedAttr || '', spec:item.model || '', quantity:item.quantity ?? 1,
+      price:item.salePrice ?? item.sell ?? 0, remark:''}
+    recalculate(line)
+    return line
+  })
+  if(more.length)tableData.value.splice(currentRowIndex.value+1,0,...more)
   showProductPopup.value = false
 
   // 保证最后一行始终为空行
@@ -808,7 +711,8 @@ const innerVisible = computed({
 })
 
 /* 客户组件 */
-const customerModel = ref({})
+const chooseCustomer=ref(false)
+const customerModel = ref({id:'',name:''})
 const header = reactive({
   documentDate: '',
   documentNumber: ''
@@ -833,7 +737,7 @@ const totalSum = computed(() => {
 const footer = reactive({
   documentCost: '16.95',
   actualAmount: '1',
-  relatedPerson: 'NTJK_test_DD001',
+  relatedPerson: '',
   arrivalDate: '',
   logistics: '',
   remark: ''
@@ -844,24 +748,32 @@ watch(
   () => props.record,
   async (newRecord) => {
     if (newRecord && newRecord.id) {
+      tableData.value=[]
+      customerModel.value={id:'',name:''}
+      void loadChoices()
+      footer.relatedPerson=newRecord.people || ''
+      footer.arrivalDate=formatDateOnly(newRecord.arrival || '')
+      footer.logistics=newRecord.logistics || ''
+      footer.remark=newRecord.data || ''
       // 加载详情数据
       try {
         const response = await salesBookApi.getSaleOrderInfo({ number: newRecord.number })
         if (response.code === 10000 && response.data) {
-          // 这里假设响应数据是二维数组，我们取第一个数组
+          if(props.record?.id!==newRecord.id)return
           const detailList = response.data[0] || []
           // 将详情数据转换为表格数据
           tableData.value = detailList.map(
             (item: SaleOrderDetailData) =>
               ({
-                productName: item.goods || '',
-                productCode: '', // 需要根据实际情况映射
+                goodsId: String(item.goods || ''),
+                productName: item.goodsName || item.goods || '',
+                productCode: item.goodsNumber || '',
                 spec: '', // 需要根据实际情况映射
                 attr: item.attr || '',
                 unit: item.unit || '',
                 warehouse: item.warehouse || '',
                 price: item.price || 0,
-                quantity: item.nums || 0,
+                quantity: item.nums || 0, discount:item.discount || 0,
                 warenumber: item.handle || 0,
                 amount: item.total || 0,
                 taxRate: item.tax || 0,
@@ -880,7 +792,7 @@ watch(
 
           // 设置客户信息
           if (newRecord.customer) {
-            customerModel.value = { name: newRecord.customer }
+            customerModel.value = { id:newRecord.customer, name: newRecord.customerName || newRecord.customer }
           }
         } else {
           ElMessage.error(response.message || '获取详情失败')
@@ -899,18 +811,18 @@ const save = async () => {
   // 构建保存数据 - 修复日期格式
   const saveData: SaleOrderData = {
     id: props.record?.id,
-    customer: customerModel.value ? (customerModel.value as any).name : '',
+    customer: customerModel.value.id,
+    items:orderItems(tableData.value),
     time: formatDateTime(header.documentDate), // 格式化日期时间
     number: header.documentNumber,
     total: parseFloat(totalSum.value),
     actual: parseFloat(totalSum.value),
     examine: isApproved.value ? 1 : 0,
     state: 0, // 未出库
-    user: '当前用户', // 需要从用户信息获取
     people: footer.relatedPerson,
     logistics: footer.logistics,
     data: footer.remark,
-    frame: '默认组织', // 所属组织
+    frame: props.record?.frame,
     arrival: formatDateTime(footer.arrivalDate || header.documentDate) // 格式化到货日期
   }
 
