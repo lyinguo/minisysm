@@ -22,8 +22,9 @@
       组织和用户加载失败，暂时无法核对归属。
       <el-button link type="primary" @click="loadDirectory">重新加载</el-button>
     </el-alert>
-    <NormalTable v-loading="loading || opening || deleting" :tabdata="page" :istabmultiple="true"
-      height="max(350px, calc(100vh - 345px))" @selection-change="selected = $event" @update:tabdata="turnPage">
+    <NormalTable ref="supplierTable" v-loading="loading || opening || deleting" :tabdata="page"
+      :istabmultiple="true" :istabpage="false" height="auto" min-height="205px"
+      @selection-change="selected = $event">
       <template #columns>
         <el-table-column prop="name" label="供应商名称" min-width="175" />
         <el-table-column prop="number" label="供应商编号" min-width="140">
@@ -56,6 +57,24 @@
         </el-table-column>
       </template>
     </NormalTable>
+    <nav class="supplier-pager" aria-label="供应商分页">
+      <span class="page-summary" role="status">
+        {{ loading ? `正在加载第 ${requestedPage} 页…` : `共 ${page.total} 条 · 第 ${page.pageIndex} / ${pageCount} 页` }}
+      </span>
+      <el-select aria-label="每页条数" :model-value="requestedSize" class="page-size" @change="changeSize">
+        <el-option v-for="size in [20, 30, 60, 90, 150, 300]" :key="size" :value="size" :label="`${size} 条/页`" />
+      </el-select>
+      <el-pagination background layout="prev, pager, next" :pager-count="5"
+        :total="page.total" :page-size="requestedSize" :current-page="requestedPage"
+        @update:current-page="turnPage" />
+      <div class="page-jump">
+        <span>前往</span>
+        <el-input v-model="jumpInput" aria-label="跳转页码" inputmode="numeric" :disabled="!page.total"
+          @keydown.enter.prevent="jump" @focus="selectPageNumber" />
+        <span>页</span>
+        <el-button plain type="primary" :disabled="!page.total" @click="jump">跳转</el-button>
+      </div>
+    </nav>
 
     <el-dialog v-model="visible" :title="mode === 'add' ? '新增供应商' : viewing ? '供应商详情' : '编辑供应商'"
       width="min(800px, 95vw)" :close-on-click-modal="false" destroy-on-close append-to-body>
@@ -143,13 +162,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, shallowRef } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, shallowRef } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Plus, Refresh } from '@element-plus/icons-vue'
 import { usePageRevisit } from '@/composables/usePageRevisit'
 import { downloadTemplate, supplierHeaders, exportRecords } from '@/utils/masterWorkbook'
 import NormalTable from '@/components/normaltable/NormalTable.vue'
-import { createPageDTO, type PageDTO } from '@/components/normaltable/type'
+import { createPageDTO } from '@/components/normaltable/type'
 import { SupplierAPI, type Supplier } from '@/apis/basicdata/supplier'
 import { CustomerAPI } from '@/apis/basicdata/customer'
 import OwnershipFields from '../customer/OwnershipFields.vue'
@@ -161,6 +180,12 @@ const search = reactive(emptySearch())
 const filters = ref(emptySearch())
 const expanded = ref(false)
 const page = ref(createPageDTO<Supplier>({ pageSize: 20 }))
+const supplierTable = ref<{ tableRef?: { setScrollTop: (top: number) => void } } | null>(null)
+// Keep navigation responsive during a request. Only a successful response replaces the rows.
+const requestedPage = ref(page.value.pageIndex)
+const requestedSize = ref(page.value.pageSize)
+const jumpInput = ref('1')
+const pageCount = computed(() => Math.max(1, Math.ceil(page.value.total / requestedSize.value)))
 const selected = ref<Supplier[]>([])
 const loading = ref(false)
 const loadingDirectory = ref(false)
@@ -184,8 +209,15 @@ async function loadDirectory() {
   }
 }
 
-async function loadList(index = page.value.pageIndex, size = page.value.pageSize) {
+function displayPage(index: number, size: number) {
+  requestedPage.value = index
+  requestedSize.value = size
+  jumpInput.value = String(index)
+}
+
+async function loadList(index = requestedPage.value, size = requestedSize.value, scrollToTop = false) {
   const version = ++requestVersion
+  displayPage(index, size)
   loading.value = true
   try {
     const { data } = await SupplierAPI.getSupplierList({ ...filters.value, pageIndex: index, pageSize: size })
@@ -193,20 +225,47 @@ async function loadList(index = page.value.pageIndex, size = page.value.pageSize
     if (!data) throw new Error('未收到供应商数据')
     const total = Number(data.total)
     const last = Math.max(1, Math.ceil(total / size))
-    if (index > last) return void loadList(last, size)
+    if (index > last) return void loadList(last, size, true)
     page.value = { pageIndex: index, pageSize: size, rows: data.rows, total, pages: last }
     selected.value = []
+    if (scrollToTop) {
+      await nextTick()
+      if (version === requestVersion) supplierTable.value?.tableRef?.setScrollTop(0)
+    }
   } catch (error) {
-    if (version === requestVersion) ElMessage.error(error instanceof Error ? error.message : '加载供应商失败')
+    if (version !== requestVersion) return
+    displayPage(page.value.pageIndex, page.value.pageSize)
+    ElMessage.error(error instanceof Error ? error.message : '加载供应商失败')
   } finally {
     if (version === requestVersion) loading.value = false
   }
 }
 
-function turnPage(next: PageDTO<Supplier>) { void loadList(next.pageIndex, next.pageSize) }
+function turnPage(index: number) {
+  if (index === requestedPage.value) {
+    jumpInput.value = String(index)
+    supplierTable.value?.tableRef?.setScrollTop(0)
+    return
+  }
+  void loadList(index, requestedSize.value, true)
+}
+function changeSize(size: number) { void loadList(1, size, true) }
+function selectPageNumber(event: FocusEvent) {
+  if (event.target instanceof HTMLInputElement) event.target.select()
+}
+function jump() {
+  const value = jumpInput.value.trim()
+  const index = Number(value)
+  if (!/^\d+$/.test(value) || index < 1 || index > pageCount.value) {
+    ElMessage.warning(`请输入 1 至 ${pageCount.value} 之间的整数页码`)
+    jumpInput.value = String(requestedPage.value)
+    return
+  }
+  turnPage(index)
+}
 function query() {
   filters.value = { ...search, name: search.name.trim(), code: search.code.trim() }
-  void loadList(1)
+  void loadList(1, requestedSize.value, true)
 }
 function reset() { Object.assign(search, emptySearch()); query() }
 function refresh() { void loadDirectory(); void loadList() }
@@ -395,7 +454,19 @@ function exportSelected() {
 </script>
 
 <style scoped>
-.supplier-page { background: #fff; border: 1px solid #e5eaf1; border-radius: 12px; padding: 18px; min-width: 0; }
+.supplier-page {
+  box-sizing: border-box; height: 100%; min-width: 0; display: flex; flex-direction: column;
+  background: #fff; border: 1px solid #e5eaf1; border-radius: 12px; padding: 18px;
+}
+.toolbar, .filters, .supplier-pager { flex-shrink: 0; }
+.supplier-page :deep(.table-footer) { display: none; }
+.supplier-pager, .page-jump { display: flex; align-items: center; gap: 8px; }
+.supplier-pager { flex-wrap: wrap; padding-top: 14px; gap: 12px; font-size: 14px; color: #52657e; }
+.page-summary { margin-right: auto; font-variant-numeric: tabular-nums; }
+.page-size { width: 118px; }
+.supplier-pager :deep(.el-pagination) { padding: 0; gap: 0; }
+.page-jump .el-input { width: 64px; }
+.page-jump :deep(.el-input__inner) { text-align: center; }
 .toolbar, .tools, .actions, .contact-title { display: flex; align-items: center; gap: 10px; }
 .toolbar, .tools { flex-wrap: wrap; }
 .toolbar { margin-bottom: 14px; }
