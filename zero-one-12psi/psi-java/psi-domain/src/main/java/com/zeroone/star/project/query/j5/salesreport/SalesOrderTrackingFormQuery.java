@@ -4,6 +4,7 @@ import com.zeroone.star.project.query.PageQuery;
 import io.swagger.annotations.ApiModel;
 import io.swagger.annotations.ApiModelProperty;
 import lombok.Data;
+import org.springframework.format.annotation.DateTimeFormat;
 
 import javax.validation.constraints.NotNull;
 import java.time.LocalDate;
@@ -27,12 +28,16 @@ public class SalesOrderTrackingFormQuery extends PageQuery {
     @ApiModelProperty(value = "出库状态", example = "0",allowableValues = "0,1,2,3")
     private Integer state;
     @ApiModelProperty(value = "单据开始时间", example = "2025-10-01")
+    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
     private LocalDate begintime;
     @ApiModelProperty(value = "单据结束时间", example = "2025-10-31")
+    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
     private LocalDate endtime;
     @ApiModelProperty(value = "到货开始时间", example = "2025-10-01")
+    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
     private LocalDate beginarrival;
     @ApiModelProperty(value = "到货结束时间", example = "2025-10-31")
+    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
     private LocalDate endarrival;
     @ApiModelProperty(value = "仓库", example = "1号仓库")
     private String warehouse;

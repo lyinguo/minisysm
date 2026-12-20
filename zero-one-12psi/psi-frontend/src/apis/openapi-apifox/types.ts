@@ -1588,6 +1588,8 @@ export type PurchaseOrderSummaryFormUsingGetResponses = {
 };
 
 export type PurchaseOrderTrackingFormOpenApiExportUsingGetParams = {
+  /** 0 按单据时间，1 按商品名称 */
+  type: 0 | 1;
   /** 到货开始时间 */
   beginarrival?: string;
   /** 单据开始时间 */
@@ -1632,6 +1634,8 @@ export type PurchaseOrderTrackingFormOpenApiExportUsingGetResponses = {
 };
 
 export type PurchaseOrderTrackingFormUsingGetParams = {
+  /** 0 按单据时间，1 按商品名称 */
+  type: 0 | 1;
   /** 到货开始时间 */
   beginarrival?: string;
   /** 单据开始时间 */
@@ -1828,6 +1832,8 @@ export type SalesDetailFormQueryUsingGetResponses = {
 };
 
 export type SalesOrderTrackingFormOpenApiExportUsingGetParams = {
+  /** 0 按单据时间，1 按商品名称 */
+  type: 0 | 1;
   /** 到货开始时间 */
   beginarrival?: string;
   /** 单据开始时间 */
@@ -1872,6 +1878,8 @@ export type SalesOrderTrackingFormOpenApiExportUsingGetResponses = {
 };
 
 export type SalesOrderTrackingFormUsingGetParams = {
+  /** 0 按单据时间，1 按商品名称 */
+  type: 0 | 1;
   /** 到货开始时间 */
   beginarrival?: string;
   /** 单据开始时间 */
