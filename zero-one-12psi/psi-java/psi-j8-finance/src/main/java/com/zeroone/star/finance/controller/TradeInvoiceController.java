@@ -60,7 +60,7 @@ public class TradeInvoiceController implements TradeInvoiceApis {
      * @param dto 发票数据
      * @return 新增发票结果
      */
-    @ApiOperation(value = "开票", notes = "批量为 buy/bre/sell/sre 单据开具发票")
+    @ApiOperation(value = "开票", notes = "同一类型、组织、往来单位的单据可合并登记，成功返回系统发票号码")
     @ApiResponses({
             @ApiResponse(code = 200, message = "OK"),
             @ApiResponse(code = 400, message = "参数校验失败"),
@@ -68,8 +68,7 @@ public class TradeInvoiceController implements TradeInvoiceApis {
     })
     @PostMapping(value = "/add")
     public JsonVO<String> addTradeInvoice(@Validated @RequestBody AddTradeInvoiceDTO dto) {
-        invoiceService.addTradeInvoice(dto);
-        return JsonVO.success("OK");
+        return JsonVO.success(invoiceService.addTradeInvoice(dto));
     }
 
     /**

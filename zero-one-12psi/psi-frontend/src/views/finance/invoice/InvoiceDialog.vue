@@ -2,13 +2,28 @@
   <el-dialog
     :model-value="visible"
     @update:model-value="handleDialogUpdate"
-    title="发票开具"
-    width="600px"
+    title="登记购销发票"
+    width="min(620px, 94vw)"
+    :show-close="!loading"
+    :close-on-press-escape="!loading"
     :close-on-click-modal="false"
   >
     <el-form :model="form" label-width="100px" ref="formRef" :rules="rules">
-      <el-form-item label="合计金额" prop="totalAmount">
-        <el-input v-model="form.totalAmount" disabled />
+      <el-form-item label="发票号码">
+        <div class="auto-number">
+          <strong>保存成功后自动生成</strong>
+          <span>系统登记号按日递增，生成后不可修改。外部票号可记在备注里。</span>
+        </div>
+      </el-form-item>
+      <el-form-item label="本次开票金额">
+        <div class="amounts">
+          <div v-for="item in lines" :key="item.id" class="line">
+            <span>{{ item.orderNo }}<small>可开 ¥{{ item.limit }}</small></span>
+            <el-input-number v-model="item.amount" :controls="false" :precision="4" :min="0"
+              :max="item.limit" :aria-label="'本次开票金额 ' + item.orderNo" />
+          </div>
+          <b>合计 ¥{{ totalAmount }}</b>
+        </div>
       </el-form-item>
       <el-form-item label="开票时间" prop="invoiceDate">
         <el-date-picker
@@ -19,11 +34,8 @@
           style="width: 100%"
         />
       </el-form-item>
-      <el-form-item label="发票号码" prop="invoiceNumber">
-        <el-input v-model="form.invoiceNumber" placeholder="请输入发票号码" />
-      </el-form-item>
       <el-form-item label="发票抬头" prop="invoiceTitle">
-        <el-input v-model="form.invoiceTitle" placeholder="请输入发票抬头" />
+        <el-input v-model="form.invoiceTitle" placeholder="请输入票面上的购买方名称" maxlength="64" />
       </el-form-item>
       <el-form-item label="发票附件" prop="attachment">
         <el-upload
@@ -36,26 +48,24 @@
         </el-upload>
       </el-form-item>
       <el-form-item label="备注信息" prop="remark">
-        <el-input v-model="form.remark" type="textarea" :rows="3" placeholder="请输入备注信息" />
+        <el-input v-model="form.remark" type="textarea" :rows="3" placeholder="可填写外部票号或其他备注" maxlength="256" />
       </el-form-item>
     </el-form>
     <template #footer>
-      <el-button @click="handleClose">取消</el-button>
-      <el-button type="primary" @click="handleConfirm" :loading="loading">开票</el-button>
+      <el-button :disabled="loading" @click="handleClose">取消</el-button>
+      <el-button type="primary" @click="handleConfirm" :loading="loading">确认登记</el-button>
     </template>
   </el-dialog>
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, watch } from 'vue'
+import { ref, reactive, watch, computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { UploadFile } from 'element-plus'
 import { TradeInvoiceAPI } from '@/apis/finance/otherDocuments'
 
 interface InvoiceForm {
-  totalAmount: number
   invoiceDate: string
-  invoiceNumber: string
   invoiceTitle: string
   attachment?: File
   remark: string
@@ -63,27 +73,33 @@ interface InvoiceForm {
 
 interface Props {
   visible: boolean
-  selectedRecords: any[]
+  selectedRecords: Array<{
+    id: string; typeCode: string; orderNo: string; contactUnit: string; invoiceAmount: number
+  }>
 }
 
 const props = defineProps<Props>()
 const emit = defineEmits(['update:visible', 'invoice-success'])
 
+const lines = ref<Array<{
+  id: string; type: string; orderNo: string; amount: number | undefined; limit: number
+}>>([])
+const totalAmount = computed(() => (lines.value.reduce((n, row) =>
+  n + Math.round((row.amount || 0) * 10000), 0) / 10000).toLocaleString('zh-CN', {
+  minimumFractionDigits: 2, maximumFractionDigits: 4
+}))
 const formRef = ref()
 const loading = ref(false)
 const fileList = ref<UploadFile[]>([])
 
 const form = reactive<InvoiceForm>({
-  totalAmount: 0,
   invoiceDate: '',
-  invoiceNumber: '',
   invoiceTitle: '',
   remark: ''
 })
 
 const rules = {
   invoiceDate: [{ required: true, message: '请选择开票时间', trigger: 'change' }],
-  invoiceNumber: [{ required: true, message: '请输入发票号码', trigger: 'blur' }],
   invoiceTitle: [{ required: true, message: '请输入发票抬头', trigger: 'blur' }]
 }
 
@@ -95,12 +111,14 @@ watch(
   () => props.visible,
   (val) => {
     if (val) {
-      form.totalAmount = props.selectedRecords.reduce((sum, record) => {
-        return sum + (Number(record.invoiceAmount) || 0)
-      }, 0)
-      form.invoiceDate = new Date().toISOString().slice(0, 10)
-      form.invoiceNumber = ''
-      form.invoiceTitle = props.selectedRecords[0]?.contactUnit || ''
+      lines.value = props.selectedRecords.map(record => ({
+        id: record.id, type: record.typeCode, orderNo: record.orderNo,
+        amount: record.invoiceAmount, limit: record.invoiceAmount
+      }))
+      form.invoiceDate = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' })
+      form.attachment = undefined
+      const first = props.selectedRecords[0]
+      form.invoiceTitle = first && ['sell', 'sre'].includes(first.typeCode) ? first.contactUnit : ''
       form.remark = ''
       fileList.value = []
     }
@@ -116,28 +134,22 @@ const handleClose = () => {
 }
 
 const handleConfirm = async () => {
-  if (!formRef.value) return
+  if (!formRef.value || loading.value) return
+  loading.value = true
 
   try {
     const valid = await formRef.value.validate()
     if (!valid) return
 
-    const infos = props.selectedRecords.map((record) => ({
-      type: record.typeCode,
-      id: String(record.id),
-      amount: Math.abs(Number(record.invoiceAmount) || 0)
-    }))
-
-    if (infos.some((item) => !item.type || !item.id || !item.amount)) {
-      ElMessage.error('所选单据信息不完整，无法开票')
+    if (!lines.value.length || lines.value.some(item => !item.type || !item.id ||
+      !item.amount || item.amount < 0.01 || item.amount > item.limit)) {
+      ElMessage.error('请逐单填写本次开票金额，金额不能超过可开余额')
       return
     }
-
-    loading.value = true
+    const infos = lines.value.map(({ type, id, amount }) => ({ type, id, amount }))
     const body = {
       infos,
       time: `${form.invoiceDate} 00:00:00`,
-      number: form.invoiceNumber,
       title: form.invoiceTitle,
       file: form.attachment ? form.attachment.name : '',
       data: form.remark
@@ -148,7 +160,7 @@ const handleConfirm = async () => {
       throw new Error(res?.message || '开票失败')
     }
 
-    emit('invoice-success')
+    emit('invoice-success', res.data)
     handleClose()
   } catch (error: unknown) {
     ElMessage.error(error instanceof Error ? error.message : '开票失败')
@@ -157,3 +169,11 @@ const handleConfirm = async () => {
   }
 }
 </script>
+
+<style scoped>
+.auto-number, .amounts { display: grid; width: 100%; gap: 6px; line-height: 1.6; }
+.auto-number { padding: 10px 14px; border-radius: 8px; color: #09675e; background: #ecf8f5; }
+.auto-number span, small { display: block; color: #52677d; font-size: 13px; }
+.line { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; overflow-wrap: anywhere; }
+.amounts b { text-align: right; }
+</style>

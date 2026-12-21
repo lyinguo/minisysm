@@ -63,7 +63,7 @@ def verify_qa_gateway_routes(opener,state):
     if state.get('gateway_port')!=18001 or state.get('login_port')!=18003:
         raise RuntimeError('Gateway and Login must use dedicated QA ports')
     with opener.open('http://127.0.0.1:18001/actuator/gateway/routes',timeout=20) as response:routes=json.load(response)
-    expected={'qa-basic':'http://127.0.0.1:18021','qa-store':'http://127.0.0.1:18020','qa-sale':'http://127.0.0.1:18022','qa-payment':'http://127.0.0.1:18024','qa-receipt':'http://127.0.0.1:18026','qa-identity':'http://127.0.0.1:18091','qa-login':'http://127.0.0.1:18003','qa-purchase':'http://127.0.0.1:18023'}
+    expected={'qa-finance':'http://127.0.0.1:18028','qa-basic':'http://127.0.0.1:18021','qa-store':'http://127.0.0.1:18020','qa-sale':'http://127.0.0.1:18022','qa-payment':'http://127.0.0.1:18024','qa-receipt':'http://127.0.0.1:18026','qa-identity':'http://127.0.0.1:18091','qa-login':'http://127.0.0.1:18003','qa-purchase':'http://127.0.0.1:18023'}
     if {row['route_id']:row['uri'] for row in routes}!=expected:
         raise RuntimeError('Gateway contains unverified routes; refusing writes and credential submission')
 
@@ -152,7 +152,7 @@ class Suite:
 
     def request(self, method, path, body=None, service='c1'):
         port = self.state[service + '_port']
-        dedicated_ports = {'c1': 18091, 'supportinfo': 18007, 'store': 18020, 'basic': 18021, 'sale': 18022, 'purchase': 18023, 'payment': 18024, 'homepage': 18025, 'fund': 18026, 'gateway': 18001}
+        dedicated_ports = {'c1': 18091, 'supportinfo': 18007, 'store': 18020, 'basic': 18021, 'sale': 18022, 'purchase': 18023, 'payment': 18024, 'homepage': 18025, 'fund': 18026, 'finance': 18028, 'gateway': 18001}
         if dedicated_ports.get(service) != port or not path.startswith('/'):
             raise RuntimeError('Refusing writes outside isolated service ports')
         request = urllib.request.Request('http://127.0.0.1:' + str(port) + path, method=method,

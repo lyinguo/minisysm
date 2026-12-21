@@ -37,6 +37,7 @@ public class AddTradeInvoiceDTO implements Serializable {
     @ApiModelProperty(value = "待开票单据集合", required = true,
             example = "[{\"type\":\"sell\",\"id\":\"SEL0002\",\"amount\":300.00}]")
     @NotEmpty(message = "至少选择一条待开票单据")
+    @Size(max = 100, message = "每次最多登记100张单据")
     @Valid
     private List<Bill> infos;
 
@@ -45,9 +46,8 @@ public class AddTradeInvoiceDTO implements Serializable {
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private LocalDateTime time;
 
-    @ApiModelProperty(value = "发票号码", required = true, example = "FP-251020-0001")
-    @NotBlank(message = "发票号码不能为空")
-    @Size(max = 64, message = "发票号码长度不能超过64")
+    @ApiModelProperty(value = "系统登记号，提交成功后由服务端生成", hidden = true)
+    @Null(message = "发票号码由系统自动生成，不允许指定")
     private String number;
 
     @ApiModelProperty(value = "发票抬头", required = true, example = "星光科技有限公司")

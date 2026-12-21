@@ -113,6 +113,8 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
+import { useRoute } from 'vue-router'
+import { usePageRevisit } from '@/composables/usePageRevisit'
 import { ElMessage } from 'element-plus'
 import { Download, Refresh } from '@element-plus/icons-vue'
 import GoodSearch from '@/components/goodSearchConpoent/GoodSearchForm.vue'
@@ -433,9 +435,18 @@ function handleView(row: InvoiceRow) {
   showInvoiceDialog.value = true
 }
 
-onMounted(() => {
-  loadInvoiceReportData()
-})
+const route = useRoute()
+function enterReport() {
+  const number = route?.query?.invoiceNumber
+  if (typeof number === 'string' && number) {
+    for (const key of Object.keys(searchFormData.value)) searchFormData.value[key] = ''
+    searchFormData.value.invoiceNumber = number
+    currentPage.value = 1
+  }
+  void loadInvoiceReportData()
+}
+onMounted(enterReport)
+usePageRevisit(enterReport)
 </script>
 
 <style scoped>

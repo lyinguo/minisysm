@@ -4,6 +4,7 @@ import java.io.Serializable;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import com.baomidou.mybatisplus.annotation.TableField;
 import lombok.Data;
 import lombok.Getter;
@@ -45,6 +46,7 @@ public class Invoice implements Serializable {
     /**
      * 发票号码
      */
+    @TableField(updateStrategy = FieldStrategy.NEVER)
     private String number;
 
     /**

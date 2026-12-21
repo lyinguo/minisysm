@@ -22,6 +22,11 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Isolation;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import javax.annotation.PostConstruct;
 import org.springframework.transaction.annotation.Transactional;
 
 import javax.annotation.Resource;
@@ -46,6 +51,58 @@ import java.util.stream.Collectors;
 public class InvoiceServiceImpl extends ServiceImpl<InvoiceMapper, Invoice> implements IInvoiceService {
     @Resource
     private InvoiceMapper invoiceMapper;
+    @Resource
+    private JdbcTemplate jdbc;
+
+    @PostConstruct
+    public void prepareNumbering() {
+        jdbc.execute("CREATE TABLE IF NOT EXISTS psi_invoice_number_sequence (" +
+                "issue_day DATE PRIMARY KEY, last_issued BIGINT NOT NULL) ENGINE=InnoDB");
+    }
+
+    // One locked counter per business day. A batch shares one number and any failed
+    // insert rolls the counter back together with the invoice rows.
+    private String nextNumber() {
+        LocalDate day = LocalDate.now(ZoneId.of("Asia/Shanghai"));
+        java.sql.Date key = java.sql.Date.valueOf(day);
+        String prefix = "FP" + day.format(DateTimeFormatter.BASIC_ISO_DATE) + "-";
+        jdbc.update("INSERT INTO psi_invoice_number_sequence(issue_day, last_issued) VALUES (?, 0) " +
+                "ON DUPLICATE KEY UPDATE last_issued=last_issued", key);
+        long last = jdbc.queryForObject("SELECT last_issued FROM psi_invoice_number_sequence " +
+                "WHERE issue_day=? FOR UPDATE", Long.class, key);
+        if (last == 0) {
+            // Respect existing manual numbers on the first day of use.
+            last = jdbc.queryForObject("SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(number,'-',-1) AS UNSIGNED)),0) " +
+                    "FROM invoice WHERE number REGEXP ?", Long.class, "^" + prefix + "[0-9]{6,12}$");
+        }
+        long next = Math.addExact(last, 1);
+        jdbc.update("UPDATE psi_invoice_number_sequence SET last_issued=? WHERE issue_day=?", next, key);
+        return prefix + String.format(Locale.ROOT, "%06d", next);
+    }
+
+    // Source rows are locked in a stable order before reading their invoiced totals.
+    private void lockSources(String type, List<String> ids) {
+        String party;
+        switch (type) {
+            case "buy": case "bre": party = "supplier"; break;
+            case "sell": case "sre": party = "customer"; break;
+            default: throw new IllegalArgumentException("不支持的单据类型");
+        }
+        String marks = String.join(",", Collections.nCopies(ids.size(), "?"));
+        List<Map<String,Object>> rows = jdbc.queryForList("SELECT id, frame, " + party + " AS partner, examine + 0 AS examine " +
+                "FROM `" + type + "` WHERE id IN (" + marks + ") ORDER BY id FOR UPDATE", ids.toArray());
+        if (rows.size() != ids.size()) throw new IllegalArgumentException("单据不存在或重复");
+        Map<String,Object> first = rows.get(0);
+        for (Map<String,Object> row : rows) {
+            if (!"1".equals(String.valueOf(row.get("examine")))) {
+                throw new IllegalStateException("请先审核原单再登记发票");
+            }
+            if (!Objects.equals(first.get("frame"), row.get("frame")) ||
+                    !Objects.equals(first.get("partner"), row.get("partner"))) {
+                throw new IllegalArgumentException("合并开票须选择相同组织和往来单位");
+            }
+        }
+    }
 
     /**
      * 1.获取发票列表（条件查询+分页）
@@ -63,17 +120,23 @@ public class InvoiceServiceImpl extends ServiceImpl<InvoiceMapper, Invoice> impl
     /*
      * 2.开票（新增发票数据）
      */
-    @Transactional(rollbackFor = Exception.class)
-    public void addTradeInvoice(AddTradeInvoiceDTO dto) {
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
+    public String addTradeInvoice(AddTradeInvoiceDTO dto) {
         // ------- 0) 基本校验（Controller 已 @Validated，这里保留关键业务校验） -------
         if (dto == null || dto.getInfos() == null || dto.getInfos().isEmpty()) {
             throw new IllegalArgumentException("至少选择一条待开票单据");
         }
 
+        if (dto.getNumber() != null) throw new IllegalArgumentException("发票号码由系统自动生成，不允许指定");
+        String sourceType = null;
+
         // ------- 1) 合并同一 (type,id) 的多笔金额 -------
         Map<String, BigDecimal> reqMap = new LinkedHashMap<>();
         for (AddTradeInvoiceDTO.Bill b : dto.getInfos()) {
+            if (b == null) throw new IllegalArgumentException("缺少单据明细");
             String type = b.getType().trim();
+            if (sourceType == null) sourceType = type;
+            if (!sourceType.equals(type)) throw new IllegalArgumentException("请选择同一类型的单据合并开票");
             String billId = b.getId().trim();
             BigDecimal amt = b.getAmount();
             if (amt == null || amt.compareTo(BigDecimal.ZERO) <= 0) {
@@ -109,6 +172,8 @@ public class InvoiceServiceImpl extends ServiceImpl<InvoiceMapper, Invoice> impl
             }
         }
 
+        lockSources(sourceType, reqMap.keySet().stream()
+                .map(key -> key.substring(key.indexOf('#') + 1)).collect(Collectors.toList()));
         // ------- 3) 查快照（actual / invStatus / openedAmount） -------
         List<BillSnapshot> snapshots = invoiceMapper.selectBillSnapshot(buyIds, breIds, sellIds, sreIds);
         Map<String, BillSnapshot> snapMap = snapshots.stream()
@@ -141,7 +206,7 @@ public class InvoiceServiceImpl extends ServiceImpl<InvoiceMapper, Invoice> impl
             }
         }
 
-        // ------- 5) 通过校验 -> 生成 Invoice DO 并批量插入 -------
+        String number = nextNumber();
         for (Map.Entry<String, BigDecimal> e : reqMap.entrySet()) {
             String[] p = e.getKey().split("#", 2);
             String type = p[0];
@@ -152,7 +217,7 @@ public class InvoiceServiceImpl extends ServiceImpl<InvoiceMapper, Invoice> impl
             inv.setType(type);
             inv.setClazz(billId);                 // 注意列名是 `class`
             inv.setTime(dto.getTime());
-            inv.setNumber(dto.getNumber());
+            inv.setNumber(number);
             inv.setTitle(dto.getTitle());
             inv.setMoney(e.getValue().setScale(4, RoundingMode.HALF_UP));
             inv.setFile(dto.getFile());
@@ -163,6 +228,7 @@ public class InvoiceServiceImpl extends ServiceImpl<InvoiceMapper, Invoice> impl
                 throw new IllegalStateException("插入发票失败: " + type + "/" + billId);
             }
         }
+        return number;
     }
 
     /**

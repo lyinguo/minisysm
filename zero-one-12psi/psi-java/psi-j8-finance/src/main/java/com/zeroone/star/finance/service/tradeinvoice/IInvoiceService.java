@@ -25,7 +25,7 @@ public interface IInvoiceService extends IService<Invoice> {
 
     PageDTO<TradeInvoiceDTO> listTradeInvoice(TradeInvoiceQuery query);
 
-    void addTradeInvoice(AddTradeInvoiceDTO dto);
+    String addTradeInvoice(AddTradeInvoiceDTO dto);
 
     ResponseEntity<byte[]> exportInvoiceExcel(List<TradeInvoiceKey> keys);
 

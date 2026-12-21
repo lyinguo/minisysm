@@ -19,25 +19,26 @@
         bill.total AS totalCount,
         IFNULL(inv.opened_amount,0) AS invoicedCount,
         GREATEST(bill.total - IFNULL(inv.opened_amount,0), 0) AS disinvoicedCount,
-        CAST(0 AS DECIMAL(16,2)) AS invoiceTotal
+        CASE WHEN bill.inv_status IN (2,3) THEN 0
+             ELSE GREATEST(bill.total - IFNULL(inv.opened_amount,0),0) END AS invoiceTotal
         FROM
         (
         /* 统一成一张“单据基表” */
         SELECT 'buy' AS type, b.id, b.frame, b.supplier AS unit_id,
         b.time, b.number, b.actual AS total, b.invoice AS inv_status
-        FROM buy b
+        FROM buy b WHERE b.examine = 1
         UNION ALL
         SELECT 'bre' AS type, br.id, br.frame, br.supplier AS unit_id,
         br.time, br.number, br.actual AS total, br.invoice AS inv_status
-        FROM bre br
+        FROM bre br WHERE br.examine = 1
         UNION ALL
         SELECT 'sell' AS type, s.id, s.frame, s.customer AS unit_id,
         s.time, s.number, s.actual AS total, s.invoice AS inv_status
-        FROM sell s
+        FROM sell s WHERE s.examine = 1
         UNION ALL
         SELECT 'sre' AS type, sr.id, sr.frame, sr.customer AS unit_id,
         sr.time, sr.number, sr.actual AS total, sr.invoice AS inv_status
-        FROM sre sr
+        FROM sre sr WHERE sr.examine = 1
         ) bill
         /* 发票金额汇总 */
         LEFT JOIN (
@@ -65,9 +66,11 @@
                 </foreach>
             </if>
 
-            <!-- 发票状态 多选（使用主表枚举 0/1/2/3） -->
+            <!-- 状态与列表一样按已登记金额计算 -->
             <if test="q.status != null and q.status.size > 0">
-                AND bill.inv_status IN
+                AND (CASE WHEN bill.inv_status = 3 THEN 3
+                     WHEN IFNULL(inv.opened_amount,0) = 0 THEN 0
+                     WHEN inv.opened_amount &lt; bill.total THEN 1 ELSE 2 END) IN
                 <foreach collection="q.status" item="s" open="(" separator="," close=")">
                     #{s}
                 </foreach>
@@ -154,7 +157,8 @@
         bill.total AS totalCount,
         IFNULL(inv.opened_amount, 0) AS invoicedCount,
         GREATEST(bill.total - IFNULL(inv.opened_amount, 0), 0) AS disinvoicedCount,
-        CAST(0.00 AS DECIMAL(16,2)) AS invoiceTotal
+        CASE WHEN bill.inv_status IN (2,3) THEN 0
+             ELSE GREATEST(bill.total - IFNULL(inv.opened_amount,0),0) END AS invoiceTotal
         FROM (
         SELECT 'buy' AS type, b.id, b.frame, b.supplier AS unit_id, b.`time`, b.`number`, b.actual AS total, b.invoice
         AS inv_status FROM buy b

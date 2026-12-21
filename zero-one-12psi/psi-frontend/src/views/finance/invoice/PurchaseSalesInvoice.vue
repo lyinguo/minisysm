@@ -16,7 +16,7 @@
           <el-icon><Document /></el-icon>
           开票
         </el-button>
-        <el-button type="primary" @click="handleExport" class="action-btn">
+        <el-button type="primary" :disabled="loading || !filteredTableData.length" @click="handleExport" class="action-btn">
           <el-icon><Download /></el-icon>
           导出
         </el-button>
@@ -27,6 +27,10 @@
       </div>
     </div>
 
+    <div v-if="savedNumber" class="number-result" role="status">
+      <span>登记成功，发票号码 <strong>{{ savedNumber }}</strong></span>
+      <el-button link type="primary" @click="router.push({ path: '/purchase-sales-invoice-report', query: { invoiceNumber: savedNumber } })">查看这张发票</el-button>
+    </div>
     <!-- 表格区域 - 占据主要空间 -->
     <div class="table-main-container">
       <el-table
@@ -38,7 +42,7 @@
         @selection-change="handleSelectionChange"
       >
         <!-- 选择框列 -->
-        <el-table-column type="selection" width="55" align="center" />
+        <el-table-column type="selection" width="55" align="center" :selectable="canInvoice" />
 
         <el-table-column prop="orderType" label="单据类型" width="120" align="center">
           <template #default="scope">
@@ -98,7 +102,7 @@
           </template>
         </el-table-column>
 
-        <el-table-column prop="invoiceAmount" label="开票金额" width="120" align="right">
+        <el-table-column prop="invoiceAmount" label="本次可开金额" width="120" align="right">
           <template #default="scope">
             {{ formatCurrency(scope.row.invoiceAmount) }}
           </template>
@@ -151,13 +155,20 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, ref, computed, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
+import { usePageRevisit } from '@/composables/usePageRevisit'
+import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Download, Refresh, Document } from '@element-plus/icons-vue'
 import GoodSearch from '@/components/goodSearchConpoent/GoodSearchForm.vue'
 import InvoiceDialog from './InvoiceDialog.vue'
 import type { SearchFormData, GoodSearchConfig } from '@/components/goodSearchConpoent/type'
 import { TradeInvoiceAPI } from '@/apis/finance/otherDocuments'
+
+const router = useRouter()
+const savedNumber = ref('')
+const canInvoice = (row: { invoiceStatus: string; invoiceAmount: number }) =>
+  ['未开票', '部分开票'].includes(row.invoiceStatus) && row.invoiceAmount >= 0.01
 
 const typeNameMap: Record<string, string> = {
   buy: '采购单',
@@ -233,8 +244,11 @@ const searchFormData = ref<SearchFormData>({
 // 表格数据
 const originalTableData = ref<any[]>([])
 
+let listRequest = 0
 async function loadInvoiceData() {
+  const version = ++listRequest
   loading.value = true
+  selectedRecords.value = []
   try {
     const params: Record<string, unknown> = {
       pageIndex: 1,
@@ -242,14 +256,14 @@ async function loadInvoiceData() {
     }
     const form = searchFormData.value
     if (form.number) params.number = form.number
-    if (form.supplier) params.supplier = form.supplier
-    if (form.customer) params.customer = form.customer
+    // The shared picker returns names. The API's supplier and customer parameters expect IDs.
     if (form.startTime) params.startDate = form.startTime
     if (form.endTime) params.endDate = form.endTime
     if (form.orderType) params.type = typeCodeMap[String(form.orderType)] || form.orderType
     if (form.invoiceStatus) params.status = invoiceStatusCodeMap[String(form.invoiceStatus)]
 
     const res = await TradeInvoiceAPI.list(params)
+    if (version !== listRequest) return
     if (res?.code === 10000 && res.data) {
       const rows = Array.isArray(res.data.rows) ? res.data.rows : []
       originalTableData.value = rows.map((item: Record<string, unknown>) => ({
@@ -271,10 +285,11 @@ async function loadInvoiceData() {
       if (res?.message) ElMessage.warning(res.message)
     }
   } catch (error: unknown) {
+    if (version !== listRequest) return
     originalTableData.value = []
     ElMessage.error(error instanceof Error ? error.message : '加载购销发票列表失败')
   } finally {
-    loading.value = false
+    if (version === listRequest) loading.value = false
   }
 }
 
@@ -290,11 +305,11 @@ const filteredTableData = computed(() => {
   let result = [...originalTableData.value]
 
   if (searchFormData.value.supplier) {
-    result = result.filter((item) => item.contactUnit.includes(searchFormData.value.supplier as string))
+    result = result.filter((item) => ['采购单', '采购退货单'].includes(item.orderType) && item.contactUnit.includes(searchFormData.value.supplier as string))
   }
 
   if (searchFormData.value.customer) {
-    result = result.filter((item) => item.contactUnit.includes(searchFormData.value.customer as string))
+    result = result.filter((item) => ['销售单', '销售退货单'].includes(item.orderType) && item.contactUnit.includes(searchFormData.value.customer as string))
   }
 
   if (searchFormData.value.number) {
@@ -343,7 +358,6 @@ const handleSearch = (formData: SearchFormData) => {
   Object.assign(searchFormData.value, formData)
   currentPage.value = 1
   loadInvoiceData()
-  ElMessage.success('搜索完成')
 }
 
 const handleRefresh = () => {
@@ -352,23 +366,18 @@ const handleRefresh = () => {
   })
   currentPage.value = 1
   loadInvoiceData()
-  ElMessage.success('数据已刷新')
 }
 
 const handleExport = () => {
-  ElMessage.success('正在导出数据...')
-  setTimeout(() => {
-    const exportData = prepareExportData()
-    downloadCSV(exportData)
-    ElMessage.success('导出成功，已开始下载文件')
-  }, 1000)
+  if (loading.value || !filteredTableData.value.length) return
+  downloadCSV(prepareExportData())
 }
 
 // 准备导出数据
 const prepareExportData = () => {
   const flatData: any[] = []
 
-  originalTableData.value.forEach((item) => {
+  filteredTableData.value.forEach((item) => {
     flatData.push({
       单据类型: item.orderType,
       所属组织: item.orgName,
@@ -379,7 +388,7 @@ const prepareExportData = () => {
       单据金额: item.amount,
       已开票金额: item.invoicedAmount,
       未开票金额: item.uninvoicedAmount,
-      开票金额: item.invoiceAmount
+      本次可开金额: item.invoiceAmount
     })
   })
 
@@ -414,7 +423,7 @@ const formatCurrency = (value: number) => {
     '¥' +
     value.toLocaleString('zh-CN', {
       minimumFractionDigits: 2,
-      maximumFractionDigits: 2
+      maximumFractionDigits: 4
     })
   )
 }
@@ -455,33 +464,36 @@ const handleInvoice = () => {
     return
   }
 
-  const hasInvoicedRecords = selectedRecords.value.some(
-    (record) => record.invoiceStatus === '已开票'
-  )
-
-  if (hasInvoicedRecords) {
-    ElMessage.warning('已选择的记录中包含已开票的记录，请重新选择')
+  if (loading.value || !selectedRecords.value.every(canInvoice)) {
+    ElMessage.warning('请选择有可开金额的已审核单据')
     return
   }
-
+  const first = selectedRecords.value[0]
+  if (selectedRecords.value.some(row => row.typeCode !== first.typeCode ||
+    row.orgName !== first.orgName || row.contactUnit !== first.contactUnit)) {
+    ElMessage.warning('合并开票请选择相同单据类型、所属组织和往来单位')
+    return
+  }
   showInvoiceDialog.value = true
 }
 
-const handleInvoiceSuccess = async () => {
+const handleInvoiceSuccess = async (number: string) => {
+  savedNumber.value = number
   await loadInvoiceData()
-  ElMessage({
-    type: 'success',
-    duration: 6000,
-    message: '开票成功！已开发票请在左侧菜单【购销发票报表】中查看与导出。'
-  })
 }
 
+usePageRevisit(loadInvoiceData)
 onMounted(() => {
   loadInvoiceData()
 })
 </script>
 
 <style scoped>
+.number-result {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap; background: #e6f6f1;
+  color: #09675e; padding: 10px 16px; margin: 0 0 12px; border-radius: 8px;
+}
+.number-result strong { user-select: all; }
 .invoice-container {
   position: relative;
   padding: 16px;
