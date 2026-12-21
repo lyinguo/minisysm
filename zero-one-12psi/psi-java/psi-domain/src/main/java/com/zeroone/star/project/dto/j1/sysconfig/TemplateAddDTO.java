@@ -26,4 +26,8 @@ public class TemplateAddDTO {
     private String remark;
     @ApiModelProperty(value = "文件",example = "文件")
     private MultipartFile file;
+    @ApiModelProperty("关联业务 customer、supplier、product、warehouse，archive 表示仅存档")
+    private String businessType;
+    @ApiModelProperty("是否启用")
+    private Integer status;
 }

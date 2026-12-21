@@ -151,8 +151,9 @@
           <p>每批最多 500 行，共用下方的负责团队。名称和编号须分别唯一，税率用小数填写，例如 0.13 表示 13%。任意一行失败将取消整批导入。</p>
           <OwnershipFields v-model:organization="batch.frame" v-model:owner-user="batch.user" partner="供应商"
             :directory="directory" :loading="loadingDirectory" @retry="loadDirectory" />
-          <el-button @click="downloadTemplate(supplierHeaders, '供应商导入模板.xlsx')">下载模板</el-button>
-          <el-button type="primary" :loading="importing" @click="upload">上传模板</el-button>
+          <ImportTemplatePicker v-if="batchVisible && batchTab === 'import'" business="supplier">
+            <el-button type="primary" :loading="importing" @click="upload">上传模板</el-button>
+          </ImportTemplatePicker>
         </el-tab-pane>
         <el-tab-pane label="导出数据" name="export">
           <p>导出已勾选的 {{ selected.length }} 家供应商。</p>
@@ -168,7 +169,8 @@ import { computed, nextTick, onMounted, reactive, ref, shallowRef } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Plus, Refresh, RefreshLeft } from '@element-plus/icons-vue'
 import { usePageRevisit } from '@/composables/usePageRevisit'
-import { downloadTemplate, supplierHeaders, exportRecords } from '@/utils/masterWorkbook'
+import ImportTemplatePicker from '@/views/sysmanage/import/ImportTemplatePicker.vue'
+import { exportRecords } from '@/utils/masterWorkbook'
 import NormalTable from '@/components/normaltable/NormalTable.vue'
 import { createPageDTO } from '@/components/normaltable/type'
 import { SupplierAPI, type Supplier } from '@/apis/basicdata/supplier'

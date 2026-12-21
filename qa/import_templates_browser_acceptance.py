@@ -106,7 +106,7 @@ def exercise(pw, page, isolated):
         assert data.max_row == 1 and example.title == '填写示例'
         assert [c.value for c in data[1]] == columns == [c.value for c in example[1]]
         assert all(c.value is not None for c, required in zip(example[2], example[3]) if required.value == '必填')
-        assert not archive_requests
+        assert all(path.endswith('/list') for path in archive_requests)
         if name == '供应商':
             original = content
         button(card, '去' + name + '管理').click()
@@ -151,6 +151,8 @@ def exercise(pw, page, isolated):
     panel = page.locator('.template-page')
     if isolated:
         archive_test(page, panel, dialog, original, state)
+        page.get_by_role('tab', name='业务模板', exact=True).click()
+        binding_test(page, catalog, dialog, original, state)
     else:
         row = panel.locator('.el-table__row').first
         if listing.value.json()['data']['total']:
@@ -165,6 +167,94 @@ def exercise(pw, page, isolated):
             print('PASS simulated legacy storage failure and recovery')
     assert not errors, errors
     assert not page.locator('vite-error-overlay').count()
+
+
+def binding_test(page, catalog, dialog, supplier_template, state):
+    from acceptance import sql
+    key = 'Link' + uuid4().hex[:12]
+    card = catalog.get_by_role('article', name='客户导入模板')
+    button(card, '编辑模板').click()
+    dialog.get_by_placeholder('例如：门店客户导入模板').fill(key)
+    dialog.get_by_text('编辑填写示例', exact=False).click()
+    dialog.get_by_label('客户名称示例').fill('客户' + key)
+    dialog.locator('textarea').fill('使用说明' + key)
+    with page.expect_response('**/import-template/import') as created:
+        button(dialog, '添加').click()
+    assert created.value.json()['code'] == 10000, created.value.json()
+    row = card.locator('.variant').filter(has_text=key)
+    expect(row).to_contain_text('已启用')
+    assert sql(state, f"SELECT COUNT(*) FROM tmpl_import WHERE name='{key}' AND code LIKE 'psi:import:customer:%' AND status=1") == '1'
+    page.reload(wait_until='domcontentloaded')
+    button(row, '编辑').click()
+    dialog.get_by_placeholder('例如：门店客户导入模板').fill(key + 'B')
+    dialog.get_by_text('更换文件', exact=True).click()
+    dialog.locator('input[type=file]').set_input_files(workbook(key, supplier_template))
+    with page.expect_response('**/import-template/update/*') as invalid:
+        button(dialog, '保存').click()
+    assert invalid.value.json()['code'] != 10000
+    expect(dialog.get_by_role('alert')).to_contain_text('列')
+    assert sql(state, f"SELECT COUNT(*) FROM tmpl_import WHERE name='{key}'") == '1'
+    dialog.get_by_text('在线制作', exact=True).click()
+    expect(dialog).to_contain_text('已载入原填写示例')
+    dialog.get_by_text('编辑填写示例', exact=False).click()
+    expect(dialog.get_by_label('客户名称示例')).to_have_value('客户' + key)
+    dialog.get_by_label('客户名称示例').fill('门店' + key)
+    button(dialog, '保存').click()
+    expect(row).to_contain_text(key + 'B')
+    expect(dialog).to_be_hidden()
+    print('PASS online template creation, persistence, incompatible replacement blocked, rename', flush=True)
+
+    def toggle(action, status):
+        button(row, action).click()
+        button(page.locator('.el-message-box'), '确定').click()
+        expect(row).to_contain_text(status)
+
+    toggle('停用', '已停用')
+    button(card, '去客户管理').click()
+    with page.expect_response('**/import-template/list*') as listing:
+        button(page.locator('.routerPage'), '导入 / 导出').click()
+    assert all(item['templateName'] != key + 'B' for item in listing.value.json()['data'].get('rows', []))
+    expect(dialog.locator('.template-options [role=alert]')).to_have_count(0)
+    page.goto(ROOT + '/sysmanage/import', wait_until='domcontentloaded')
+    toggle('启用', '已启用')
+    button(card, '去客户管理').click()
+    button(page.locator('.routerPage'), '导入 / 导出').click()
+    dialog.locator('.picker .el-select').click()
+    page.locator('.el-select-dropdown__item:visible').filter(has_text=key + 'B').click()
+    expect(dialog.locator('.template-options')).to_contain_text('使用说明' + key)
+    with page.expect_download() as selected:
+        button(dialog, '下载模板').click()
+    book = load_workbook(BytesIO(selected.value.path().read_bytes()))
+    assert book.worksheets[1]['B2'].value == '门店' + key and book.active.max_row == 1
+    book.active.append([key, '客户' + key])
+    stream = BytesIO()
+    book.save(stream)
+    dialog.get_by_text('由我跟进').click()
+    with page.expect_file_chooser() as upload:
+        button(dialog, '上传模板').click()
+    with page.expect_response('**/customer/import') as result:
+        upload.value.set_files(workbook(key, stream.getvalue()))
+    assert result.value.json()['data'] == 1
+    assert sql(state, f"SELECT COUNT(*) FROM customer WHERE number='{key}'") == '1'
+    page.goto(ROOT + '/sysmanage/import', wait_until='domcontentloaded')
+    button(row, '删除').click()
+    button(page.locator('.el-message-box'), '确定').click()
+    expect(row).to_have_count(0)
+    assert sql(state, f"SELECT COUNT(*) FROM tmpl_import WHERE name='{key}B'") == '0'
+    assert sql(state, f"SELECT COUNT(*) FROM customer WHERE number='{key}'") == '1'
+    print('PASS enable/disable, select in customer dialog, actual import and independent deletion', flush=True)
+    button(catalog, '新增模板').click()
+    dialog.locator('.el-select').first.click()
+    page.locator('.el-select-dropdown__item:visible').get_by_text('客户管理', exact=True).click()
+    dialog.get_by_text('上传文件', exact=True).click()
+    dialog.locator('input[type=file]').set_input_files(workbook(key, stream.getvalue()))
+    with page.expect_response('**/import-template/import') as invalid:
+        button(dialog, '添加').click()
+    assert invalid.value.json()['code'] != 10000
+    expect(dialog.get_by_role('alert')).to_contain_text('首表只能包含表头')
+    assert sql(state, f"SELECT COUNT(*) FROM tmpl_import WHERE name='{key}'") == '0'
+    button(dialog, '取消').click()
+    print('PASS filled customer data blocked as a shared business template', flush=True)
 
 
 def archive_test(page, panel, dialog, content, state):
@@ -182,7 +272,7 @@ def archive_test(page, panel, dialog, content, state):
     assert result.value.path().read_bytes() == content
     button(dialog, '关闭').click()
     button(row, '编辑').click()
-    button(dialog, '更换文件').click()
+    dialog.get_by_text('更换文件', exact=True).click()
     book = load_workbook(BytesIO(content))
     book.worksheets[1]['A10'] = 'QA replacement'
     replacement = BytesIO()

@@ -608,12 +608,11 @@
             <li>请查询使用文档获取字段格式内容以及相关导入须知。</li>
             <li>点击下方上传模板，选择您编辑好的模板文件即可。</li>
           </ol>
-          <div class="import-actions">
-            <el-button @click="handleDownloadTemplate">下载模板</el-button>
+          <ImportTemplatePicker v-if="batchDialogVisible && batchActiveTab === 'import'" business="product">
             <el-button type="primary" @click="handleUploadTemplate" :disabled="uploadDisabled"
               >上传模板</el-button
             >
-          </div>
+          </ImportTemplatePicker>
         </div>
       </el-tab-pane>
 
@@ -646,7 +645,8 @@ import {
 } from '@/components/normaltable/type'
 import SupplyLinks from '../SupplyLinks.vue'
 import { ProductAPI } from '@/apis/basicdata/product'
-import { downloadTemplate, productHeaders, exportRecords } from '@/utils/masterWorkbook'
+import ImportTemplatePicker from '@/views/sysmanage/import/ImportTemplatePicker.vue'
+import { exportRecords } from '@/utils/masterWorkbook'
 import type { ProductQuery, AddProductRequest } from '@/apis/basicdata/product'
 import type { Product as ApiProduct } from '@/apis/basicdata/product'
 
@@ -1063,11 +1063,6 @@ const handleResetSearch = () => {
 const handleBatch = () => {
   batchDialogVisible.value = true
   batchActiveTab.value = 'import'
-}
-
-// 下载模板
-const handleDownloadTemplate = () => {
-  downloadTemplate(productHeaders, '商品导入模板.xlsx')
 }
 
 // 上传模板
@@ -1766,13 +1761,6 @@ onMounted(() => {
 
 .import-instructions li {
   margin-bottom: 8px;
-}
-
-.import-actions {
-  display: flex;
-  justify-content: center;
-  gap: 16px;
-  margin-top: 16px;
 }
 
 /* 导出数据样式 */

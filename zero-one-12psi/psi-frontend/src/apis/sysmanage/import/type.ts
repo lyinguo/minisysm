@@ -64,6 +64,8 @@ export interface ImportTemplateList {
  * 导入模板表单数据
  */
 export interface ImportTemplateForm {
+  id?: string
+  businessType?: string
   /**
    * 数据状态
    */

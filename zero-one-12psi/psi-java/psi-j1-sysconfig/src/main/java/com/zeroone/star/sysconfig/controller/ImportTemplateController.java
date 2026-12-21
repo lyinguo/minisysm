@@ -30,6 +30,11 @@ public class ImportTemplateController implements ImportTemplateApis {
     @Autowired
     ITmplImportService tmplImportService;
 
+    @ExceptionHandler(IllegalArgumentException.class)
+    public JsonVO<String> invalidTemplate(IllegalArgumentException error) {
+        return JsonVO.create(null, com.zeroone.star.project.vo.ResultStatus.FAIL.getCode(), error.getMessage());
+    }
+
 /**
  * Handles HTTP POST requests for importing template data.
  * This endpoint accepts multipart/form-data content type for file uploads.

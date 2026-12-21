@@ -12,7 +12,6 @@ import type {
 } from './type'
 
 const currBaseUrl = '/j1-sysc/import-template'
-const http = useHttp()
 
 export const getTemplateList = async (
   params: PageRequest,
@@ -20,7 +19,7 @@ export const getTemplateList = async (
   fail: RequestCallback
 ) => {
   return handleJsonRequest(
-    http.get<PageDTO<ImportTemplateList>>(`${currBaseUrl}/list`, params, { showLoading: true }),
+    useHttp().get<PageDTO<ImportTemplateList>>(`${currBaseUrl}/list`, params, { showLoading: true }),
     success,
     fail
   )
@@ -32,7 +31,7 @@ export const getTemplateDetail = async (
   fail: RequestCallback
 ) => {
   return handleJsonRequest(
-    http.get<ImportTemplateDetail>(`${currBaseUrl}/download/${id}`, {}, { showLoading: true }),
+    useHttp().get<ImportTemplateDetail>(`${currBaseUrl}/download/${id}`, {}, { showLoading: true }),
     (data: ImportTemplateDetail) => {
       if (data?.id) {
         // 统一走网关代理下载，避免 FastDFS 外链不可访问
@@ -50,7 +49,7 @@ export const importTemplate = async (
   fail: RequestCallback
 ) => {
   return handleJsonRequest(
-    http.post<string>(`${currBaseUrl}/import`, formData, {
+    useHttp().post<string>(`${currBaseUrl}/import`, formData, {
       showLoading: true,
       upType: DataUpType.file
     }),
@@ -66,7 +65,7 @@ export const updateTemplate = async (
   fail: RequestCallback
 ) => {
   return handleJsonRequest(
-    http.put<string>(`${currBaseUrl}/update/${id}`, formData, {
+    useHttp().put<string>(`${currBaseUrl}/update/${id}`, formData, {
       showLoading: true,
       upType: DataUpType.file
     }),
@@ -81,10 +80,36 @@ export const deleteTemplate = async (
   fail: RequestCallback
 ) => {
   return handleJsonRequest(
-    http.delete<string>(`${currBaseUrl}/delete/${id}`, {}, { showLoading: true }),
+    useHttp().delete<string>(`${currBaseUrl}/delete/${id}`, {}, { showLoading: true }),
     success,
     fail
   )
+}
+
+/** 卡片和业务页按关联查询，不把仅存档文件或历史同名文件当作业务模板。 */
+export async function linkedTemplates(businessType: string, enabledOnly = false) {
+  const rows: ImportTemplateList[] = []
+  let pageIndex = 1
+  const pageSize = 50
+  for (;;) {
+    const body = await useHttp().get<PageDTO<ImportTemplateList>>(`${currBaseUrl}/list`, {
+      pageIndex, pageSize, businessType, ...(enabledOnly ? { status: 1 } : {})
+    }, { showLoading: false })
+    if (body?.code !== 10000 || !body.data) throw new Error('关联模板加载失败')
+    const page = body.data.rows ?? []
+    rows.push(...page)
+    if (!page.length || rows.length >= Number(body.data.total ?? 0)) return rows
+    pageIndex++
+  }
+}
+
+export async function templateContents(id: string) {
+  const result = await useHttp().getFile(`${currBaseUrl}/file/${encodeURIComponent(id)}`, {}, {
+    responseType: 'blob', showLoading: false
+  })
+  const blob = result?.data ?? result
+  if (!(blob instanceof Blob) || blob.size > 5 * 1024 * 1024) throw new Error('无法读取示例')
+  return blob.arrayBuffer()
 }
 
 /** 带鉴权下载模板文件（避免浏览器直接打开导致无 Token / Whitelabel 500） */
@@ -134,7 +159,7 @@ export const downloadTemplateFile = async (id: string, fileName?: string): Promi
   }
 
   try {
-    const res = await http.getFile(
+    const res = await useHttp().getFile(
       `${currBaseUrl}/file/${id.trim()}`,
       {},
       { responseType: 'blob', showLoading: true }

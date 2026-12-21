@@ -1,11 +1,14 @@
 <!-- src/views/sysmanage/import/DetailDialog.vue -->
 <template>
-  <el-dialog v-model="visible" title="模板详情" width="500px">
+  <el-dialog v-model="visible" title="模板详情" width="min(500px, 94vw)">
     <el-descriptions :column="1" border>
       <el-descriptions-item label="模板名称">
         {{ currentFormData.templateName || '' }}
       </el-descriptions-item>
 
+      <el-descriptions-item label="关联业务">
+        {{ linkedBusiness(currentFormData.templateCode)?.name ?? '仅存档' }}
+      </el-descriptions-item>
       <el-descriptions-item label="存储方式">
         {{ currentFormData.saveType === 'local' ? '本地存储' : currentFormData.saveType?.includes('/') ? '历史记录' : currentFormData.saveType }}
       </el-descriptions-item>
@@ -37,6 +40,7 @@
 
 <script lang="ts" setup>
 import { ref, computed, watch } from 'vue'
+import { linkedBusiness } from './businessTemplates'
 import TemplateDownload from './TemplateDownload.vue'
 import type { ImportTemplateList } from '@/apis/sysmanage/import/type'
 

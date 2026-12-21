@@ -27,4 +27,7 @@ public class TempImportQuery extends PageQuery {
 
     @ApiModelProperty(value = "状态：0=未使用，1=使用中", example = "1")
     private Integer status;
+
+    @ApiModelProperty("关联业务，linked 表示所有已关联的业务模板")
+    private String businessType;
 }

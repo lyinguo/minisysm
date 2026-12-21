@@ -1,322 +1,199 @@
-<!-- src/views/sysmanage/import/CreateDialog.vue -->
 <template>
   <el-dialog
-    v-model="visible"
-    :title="mode === 'add' ? '新增模板' : '编辑模板'"
-    width="500px"
-    @close="handleCancel"
+    :model-value="visible"
+    :title="mode === 'edit' ? '编辑模板' : source ? '编辑' + source.name + '模板' : '新增模板'"
+    width="min(610px, 94vw)" top="6vh" :close-on-click-modal="false"
+    :close-on-press-escape="!saving" :show-close="!saving" @close="emit('cancel')"
   >
-    <el-form ref="formRef" :model="formData" :rules="rules" label-width="100px">
-      <el-form-item label="选择文件" prop="file">
-        <!-- 编辑模式且已有文件时的显示 -->
-        <div v-if="mode === 'edit' && hasExistingFile" class="existing-file">
-          <div class="file-info">
-            <el-icon><Document /></el-icon>
-            <span class="file-name">{{ formData.templateName }}</span>
-          </div>
-          <TemplateDownload v-if="visible" compact :id="props.formData?.id" :name="formData.templateName" @examples="emit('examples')" />
-          <el-button
-            type="primary" plain
-            size="small"
-            @click="handleRemoveExistingFile"
-            :disabled="isUploading"
-          >
-            更换文件
-          </el-button>
-          <div class="file-tip">选择新文件并保存后才会替换原文件。</div>
-        </div>
-
-        <!-- 文件上传组件（没有已有文件或已删除时显示） -->
-        <el-upload
-          v-if="mode === 'add' || !hasExistingFile"
-          class="upload-demo"
-          action="#"
-          :auto-upload="false"
-          :on-change="handleFileChange"
-          :on-remove="handleFileRemove"
-          :limit="1"
-          accept=".xls,.xlsx"
-          :file-list="fileList"
-          :disabled="isUploading"
-        >
-          <el-button type="primary" :disabled="isUploading">选择文件</el-button>
-          <template #tip>
-            <div class="el-upload__tip">
-              选择对应业务的空白 .xls / .xlsx 模板，文件名会自动填入模板名称。这里不导入业务数据。
-            </div>
-          </template>
-        </el-upload>
-
-        <!-- 新增模式下显示已选文件 -->
-        <div v-if="mode === 'add' && formData.file" class="mt-2">
-          已选文件：{{ formData.file.name }}
-        </div>
-      </el-form-item>
-
-      <el-form-item label="模板名称" prop="templateName">
-        <el-input v-model="formData.templateName" placeholder="例如：供应商导入模板" />
-      </el-form-item>
-
-      <el-form-item label="存储方式" prop="saveType">
-        <el-input v-model="formData.saveType" placeholder="通常保持默认 local" />
-        <div class="el-form-item__tip">local 表示本地存储，无需填写文件路径或网络地址。</div>
-      </el-form-item>
-
-      <el-form-item v-if="mode === 'edit'" label="数据状态" prop="status">
-        <el-select v-model="formData.status" placeholder="请选择">
-          <el-option label="使用中" :value="1" />
-          <el-option label="未使用" :value="0" />
+    <el-form label-position="top" class="template-form" @submit.prevent>
+      <p v-if="source" class="hint">保存为新的业务模板，标准模板会保留。启用后可在{{ source.name }}管理中选择。</p>
+      <el-form-item label="关联业务" required>
+        <el-select v-model="business" aria-label="关联业务" placeholder="请选择业务" @change="businessChanged">
+          <el-option v-for="item in templates" :key="item.type" :label="item.name + '管理'" :value="item.type" />
+          <el-option label="仅存档，暂不关联" value="archive" />
         </el-select>
+        <div v-if="target" class="tip">使用位置　{{ target.name }}管理 → {{ target.entry }} → 导入数据</div>
       </el-form-item>
-
-      <el-form-item label="备注" prop="remark">
-        <el-input v-model="formData.remark" type="textarea" :rows="4" placeholder="说明适用业务、必填字段及填写要求" />
+      <el-form-item label="模板名称" required>
+        <el-input v-model="name" placeholder="例如：门店客户导入模板" maxlength="80" clearable />
       </el-form-item>
+      <el-form-item v-if="business" label="模板文件" required>
+        <el-radio-group v-model="action" aria-label="模板文件">
+          <el-radio-button v-if="mode === 'edit'" value="keep">保留原文件</el-radio-button>
+          <el-radio-button v-if="target" value="generate">在线制作</el-radio-button>
+          <el-radio-button value="upload">{{ mode === 'edit' ? '更换文件' : '上传文件' }}</el-radio-button>
+        </el-radio-group>
+        <div v-if="action === 'keep'" class="file-box">
+          <TemplateDownload v-if="visible" compact :id="formData?.id" :name="name" @examples="emit('examples')" />
+        </div>
+        <div v-else-if="target && action === 'generate'" class="file-box">
+          <p class="tip">首张表自动生成，列名与顺序按业务固定。可修改第二张表的填写示例，请勿填写真实资料。</p>
+          <p v-if="mode === 'edit'" class="tip">{{ hint }} 保存后将重新生成 Excel，取代原文件。</p>
+          <el-collapse v-if="!reading">
+            <el-collapse-item :title="'编辑填写示例 · ' + target.headers.length + ' 列'" name="examples">
+              <div class="examples">
+                <label v-for="key in target.headers" :key="key">
+                  {{ key }} <span v-if="target.required.includes(key)">必填</span>
+                  <el-input v-model="example[key]" :aria-label="key + '示例'" maxlength="100" placeholder="可留空" />
+                </label>
+              </div>
+            </el-collapse-item>
+          </el-collapse>
+        </div>
+        <div v-else class="file-box">
+          <input ref="picker" type="file" accept=".xlsx,.xls" aria-label="选择模板文件" @change="pickFile" />
+          <div class="tip">限 5 MiB。{{ target ? '首表只留表头，示例放在第二张表，不能上传已填写的客户等业务资料。' : '仅保存文件，不会出现在业务页面。' }}</div>
+          <el-button v-if="target" link type="primary" @click="downloadWorkbook(target)">下载{{ target.name }}标准模板</el-button>
+        </div>
+      </el-form-item>
+      <el-form-item label="使用说明">
+        <el-input v-model="remark" type="textarea" :rows="2" maxlength="240" show-word-limit
+          placeholder="说明适用场景和填写要求，业务人员选择模板时可见" />
+      </el-form-item>
+      <el-form-item v-if="target" class="status">
+        <el-switch v-model="enabled" aria-label="启用模板" />
+        <span>{{ enabled ? '启用，业务页面可选择下载' : '停用，仅在模板管理中可见' }}</span>
+      </el-form-item>
+      <p v-if="error" role="alert" class="invalid">{{ error }}</p>
     </el-form>
-
     <template #footer>
-      <div class="dialog-footer">
-        <el-button @click="handleCancel" :disabled="isUploading">取消</el-button>
-        <el-button type="primary" @click="handleSave" :loading="isUploading">
-          {{ mode === 'add' ? '添加' : '保存' }}
-        </el-button>
-      </div>
+      <el-button :disabled="saving" @click="emit('cancel')">取消</el-button>
+      <el-button type="primary" :loading="saving" :disabled="reading" @click="save">{{ mode === 'edit' ? '保存' : '添加' }}</el-button>
     </template>
   </el-dialog>
 </template>
 
-<script lang="ts" setup>
-import { ref, reactive, watch, nextTick, computed } from 'vue'
-import { ElMessage, type FormInstance, type UploadFile } from 'element-plus'
-import { Document } from '@element-plus/icons-vue'
-import type { ImportTemplateList } from '@/apis/sysmanage/import/type'
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { read, utils, write } from 'xlsx'
+import { templateContents } from '@/apis/sysmanage/import'
+import type { ImportTemplateForm, ImportTemplateList } from '@/apis/sysmanage/import/type'
+import { downloadWorkbook, importWorkbook, linkedBusiness, templates, type BusinessTemplate } from './businessTemplates'
 import TemplateDownload from './TemplateDownload.vue'
 
 const props = defineProps<{
   visible: boolean
   formData?: ImportTemplateList
   mode: 'add' | 'edit'
-  treeData?: any[]
+  source?: BusinessTemplate
+  archive: boolean
+  saving: boolean
+  failure: string
 }>()
-
 const emit = defineEmits<{
-  (e: 'update:visible', value: boolean): void
-  (e: 'save', form: any): void
-  (e: 'cancel'): void
-  (e: 'examples'): void
+  save: [data: ImportTemplateForm]
+  cancel: []
+  examples: []
 }>()
+const name = ref('')
+const remark = ref('')
+const business = ref('')
+const enabled = ref(true)
+const action = ref<'upload' | 'keep' | 'generate'>('upload')
+const picker = ref<HTMLInputElement>()
+const example = ref<Record<string, string | number>>({})
+const problem = ref('')
+const hint = ref('')
+const reading = ref(false)
+const error = computed(() => problem.value || props.failure)
+const target = computed(() => templates.find(item => item.type === business.value))
 
-const visible = ref(props.visible)
-const formRef = ref<FormInstance>()
-const fileList = ref<UploadFile[]>([])
-const isUploading = ref(false)
-
-// 标记是否删除了原有文件
-const isExistingFileRemoved = ref(false)
-
-const formData = reactive<{
-  templateName: string
-  saveType: string
-  status: number
-  remark: string
-  file: File | null
-  downloadUrl?: string
-}>({
-  templateName: '',
-  saveType: 'local',
-  status: 1,
-  remark: '',
-  file: null,
-  downloadUrl: undefined,
-  ...props.formData
+function businessChanged() {
+  example.value = { ...target.value?.example }
+  problem.value = ''
+  if (!target.value && action.value === 'generate') action.value = 'upload'
+  if (props.mode === 'add' && target.value && !picker.value?.files?.length) action.value = 'generate'
+}
+watch(() => props.visible, open => {
+  if (!open) return
+  const saved = props.formData
+  name.value = saved?.templateName ?? (props.source ? props.source.name + '导入模板（自定义）' : '')
+  remark.value = saved?.remark ?? ''
+  business.value = props.source?.type ?? linkedBusiness(saved?.templateCode)?.type ?? (saved || props.archive ? 'archive' : '')
+  enabled.value = saved ? saved.status === 1 : true
+  action.value = saved ? 'keep' : props.source ? 'generate' : 'upload'
+  example.value = { ...target.value?.example }
+  problem.value = ''
+  if (picker.value) picker.value.value = ''
 })
 
-// 计算属性：判断是否有已有文件
-const hasExistingFile = computed(() => {
-  return props.mode === 'edit' && props.formData?.downloadUrl && !isExistingFileRemoved.value
+watch([action, business, () => props.visible], async (_, __, onCleanup) => {
+  reading.value = false
+  const item = target.value
+  const original = props.formData
+  if (!props.visible || action.value !== 'generate' || !item || !original?.id) return
+  hint.value = '使用当前业务的标准示例。'
+  if (item.type !== linkedBusiness(original.templateCode)?.type) return
+  let cancelled = false
+  onCleanup(() => { cancelled = true })
+  reading.value = true
+  hint.value = '正在读取原填写示例…'
+  try {
+    const bytes = await templateContents(original.id)
+    if (cancelled) return
+    const sheet = read(bytes, { type: 'array', sheetRows: 2 }).Sheets['填写示例']
+    if (!sheet) throw new Error()
+    const [headers, values] = utils.sheet_to_json<(string | number)[]>(sheet, { header: 1, defval: '' })
+    if (!values || !item.headers.every((key, index) => headers[index] === key)) throw new Error()
+    example.value = Object.fromEntries(item.headers.map((key, i) => [key, values[i] ?? '']))
+    hint.value = '已载入原填写示例。'
+  } catch {
+    if (!cancelled) hint.value = '无法识别原示例，已使用标准示例。'
+  } finally {
+    if (!cancelled) reading.value = false
+  }
 })
 
-const rules = {
-  file: [
-    {
-      required: true,
-      message: '请选择模板文件',
-      trigger: 'change',
-      validator: (rule: any, value: any, callback: any) => {
-        // 编辑模式下，如果有已有文件或者新选择了文件，都算通过
-        if (props.mode === 'edit' && (hasExistingFile.value || formData.file)) {
-          callback()
-        }
-        // 新增模式下必须选择文件
-        else if (props.mode === 'add' && formData.file) {
-          callback()
-        } else {
-          callback(new Error('请选择模板文件'))
-        }
-      }
-    }
-  ],
-  templateName: [{ required: true, message: '请输入模板名称', trigger: 'blur' }],
-  saveType: [{ required: false, message: '请输入存储方式', trigger: 'blur' }],
-  status: [{ required: true, message: '请选择数据状态', trigger: 'change' }]
+function pickFile() {
+  const file = picker.value?.files?.[0]
+  if (file && !name.value.trim()) name.value = file.name.replace(/\.xlsx?$/i, '')
+  problem.value = ''
 }
 
-// 监听 visible 变化
-watch(
-  () => props.visible,
-  (val) => {
-    visible.value = val
-    if (val) {
-      // 显示弹窗时重置表单数据
-      nextTick(() => {
-        resetFormData()
-      })
+function save() {
+  if (props.saving || reading.value) return
+  problem.value = ''
+  if (!business.value) {
+    problem.value = '请选择关联业务，或选择仅存档'
+    return
+  }
+  if (!name.value.trim()) {
+    problem.value = '请输入模板名称'
+    return
+  }
+  let file: File | undefined
+  if (action.value === 'generate' && target.value) {
+    const item = target.value
+    const missing = item.required.find(key => !String(example.value[key] ?? '').trim())
+    if (missing) {
+      problem.value = '请展开填写示例，补充“' + missing + '”'
+      return
+    }
+    const book = importWorkbook({ ...item, example: example.value, instructions: remark.value.trim() || item.instructions })
+    file = new File([write(book, { type: 'array', bookType: 'xlsx' })], 'template.xlsx')
+  } else if (action.value === 'upload') {
+    file = picker.value?.files?.[0]
+    if (!file || !/\.xlsx?$/i.test(file.name) || !file.size || file.size > 5 * 1024 * 1024) {
+      problem.value = '请选择不超过 5 MiB 的非空 Excel 文件'
+      return
     }
   }
-)
-
-// 监听 formData 变化（编辑时数据回填）
-watch(
-  () => props.formData,
-  (newFormData) => {
-    if (newFormData) {
-      Object.assign(formData, newFormData)
-    }
-  },
-  { deep: true, immediate: true }
-)
-
-// 同步 visible 变化到父组件
-watch(visible, (val) => {
-  emit('update:visible', val)
-})
-
-// 重置表单数据
-const resetFormData = () => {
-  Object.assign(formData, {
-    templateName: '',
-    saveType: 'local',
-    status: 1,
-    remark: '',
-    file: null,
-    ...props.formData
+  emit('save', {
+    id: props.formData?.id, templateName: name.value.trim(), remark: remark.value.trim(),
+    businessType: business.value, status: target.value && enabled.value ? 1 : 0, file
   })
-  fileList.value = []
-  isExistingFileRemoved.value = false
-}
-
-const handleFileChange = (file: UploadFile) => {
-  if (file.raw) {
-    formData.file = file.raw
-    // 尝试从文件名提取模板名称（如果模板名称为空）
-    if (!formData.templateName && file.name) {
-      formData.templateName = file.name.split('.')[0]
-    }
-  }
-}
-
-const handleFileRemove = () => {
-  formData.file = null
-  fileList.value = []
-}
-
-const handleRemoveExistingFile = () => {
-  isExistingFileRemoved.value = true
-}
-
-const handleSave = () => {
-  formRef.value?.validate((valid) => {
-    if (valid) {
-      // 确保文件存在（新增时必填，编辑时可选但至少要有已有文件或新文件）
-      if (props.mode === 'add' && !formData.file) {
-        ElMessage.error('请选择模板文件')
-        return
-      }
-
-      if (props.mode === 'edit' && !hasExistingFile.value && !formData.file) {
-        ElMessage.error('请选择模板文件或保留已有文件')
-        return
-      }
-
-      isUploading.value = true
-
-      // 构建提交数据
-      const submitData = {
-        ...formData,
-        // 文件处理逻辑：
-        // - 新增模式：必须传入文件
-        // - 编辑模式：
-        //   - 如果删除了原有文件并上传了新文件：传入新文件
-        //   - 如果保留了原有文件：不传入文件（file = null）
-        //   - 如果保留了原有文件但上传了新文件：传入新文件（覆盖原有文件）
-        file:
-          props.mode === 'add'
-            ? formData.file
-            : isExistingFileRemoved.value || formData.file
-              ? formData.file
-              : null,
-        // 标记是否删除了原有文件
-        isExistingFileRemoved: isExistingFileRemoved.value
-      }
-
-      emit('save', submitData)
-
-      // 3秒后重置上传状态，防止一直loading
-      setTimeout(() => {
-        isUploading.value = false
-      }, 3000)
-    }
-  })
-}
-
-const handleCancel = () => {
-  if (!isUploading.value) {
-    visible.value = false
-    emit('cancel')
-  }
 }
 </script>
 
 <style scoped>
-.dialog-footer {
-  display: flex;
-  justify-content: flex-end;
-}
-.mt-2 {
-  margin-top: 8px;
-}
-
-.existing-file {
-  border: 1px solid #e4e7ed;
-  border-radius: 4px;
-  padding: 12px;
-  background-color: #fafafa;
-}
-
-.file-info {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 12px;
-}
-
-.file-name {
-  font-size: 14px;
-  color: #606266;
-  flex: 1;
-}
-
-.file-tip {
-  font-size: 12px;
-  color: #909399;
-  margin-top: 8px;
-}
-
-:deep(.el-upload) {
-  width: 100%;
-}
-
-:deep(.el-upload .el-button) {
-  width: 100%;
-}
+.template-form { max-height: 64dvh; overflow-y: auto; padding: 0 6px 0 1px; }
+.template-form :deep(.el-form-item) { margin-bottom: 14px; }
+.file-box { width: 100%; margin-top: 10px; }
+.file-box input { width: 100%; }
+.tip, .hint { color: var(--psi-muted); line-height: 1.65; font-size: 13px; margin: 5px 0 0; }
+.hint { padding: 10px 12px; background: #eff9f6; color: #14685e; margin: 0 0 12px; border-radius: 8px; }
+.examples { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px 14px; }
+.examples span { color: #92551f; font-size: 12px; }
+.status span { margin-left: 8px; font-size: 13px; }
+.invalid { color: #ad3b30; margin: 4px 0; }
 </style>

@@ -7,10 +7,10 @@ import xml.etree.ElementTree as ET
 from acceptance import ROOT, QA
 
 parser = argparse.ArgumentParser()
-parser.add_argument('--module', choices=['psi-oauth2', 'psi-j7-supportinfo', 'psi-j2-storemanagement', 'psi-j6-basic_Information', 'psi-sale', 'psi-j3-purchase', 'psi-j6-payment_order', 'psi-j1-homepage', 'psi-fund', 'psi-gateway', 'psi-login'], default='psi-oauth2')
+parser.add_argument('--module', choices=['psi-j1-sysconfig', 'psi-oauth2', 'psi-j7-supportinfo', 'psi-j2-storemanagement', 'psi-j6-basic_Information', 'psi-sale', 'psi-j3-purchase', 'psi-j6-payment_order', 'psi-j1-homepage', 'psi-fund', 'psi-gateway', 'psi-login'], default='psi-oauth2')
 arguments = parser.parse_args()
 source = ROOT / 'zero-one-12psi/psi-java' / arguments.module
-project = {'psi-oauth2': 'oauth-project', 'psi-j7-supportinfo': 'supportinfo-project',
+project = {'psi-j1-sysconfig': 'sysconfig-project', 'psi-oauth2': 'oauth-project', 'psi-j7-supportinfo': 'supportinfo-project',
            'psi-j2-storemanagement': 'store-project', 'psi-j6-basic_Information': 'basic-project',
            'psi-sale': 'sale-project', 'psi-j3-purchase': 'purchase-project', 'psi-j6-payment_order': 'payment-project', 'psi-j1-homepage': 'homepage-project', 'psi-fund': 'fund-project', 'psi-gateway': 'gateway-project', 'psi-login': 'login-project'}[arguments.module]
 destination = QA / 'runtime/java' / project
@@ -34,6 +34,13 @@ for item in (source / 'src').rglob('*'):
     else:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(str(item), str(target))
+if arguments.module == 'psi-j1-sysconfig':
+    # Use the checked-out binding DTOs even when the locally installed domain jar predates them.
+    for item in ['dto/j1/sysconfig/TemplateAddDTO.java', 'dto/j1/sysconfig/TemplateUpdateDTO.java',
+                 'query/j1/sysconfig/TempImportQuery.java']:
+        path = Path('src/main/java/com/zeroone/star/project') / item
+        (destination / path).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source.parent / 'psi-domain' / path, destination / path)
 namespace = 'http://maven.apache.org/POM/4.0.0'
 ET.register_namespace('', namespace)
 tree = ET.parse(source / 'pom.xml')

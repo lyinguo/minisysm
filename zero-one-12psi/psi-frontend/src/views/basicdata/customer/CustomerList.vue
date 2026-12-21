@@ -351,10 +351,9 @@
             v-model:organization="batchOwner.organization" v-model:owner-user="batchOwner.ownerUser"
             :directory="directory" :loading="loadingDirectory" @retry="loadDirectory"
           />
-          <div class="import-actions">
-            <el-button @click="handleDownloadTemplate">下载模板</el-button>
+          <ImportTemplatePicker v-if="batchDialogVisible && batchActiveTab === 'import'" business="customer">
             <el-button type="primary" @click="handleUploadTemplate">上传模板</el-button>
-          </div>
+          </ImportTemplatePicker>
         </div>
       </el-tab-pane>
 
@@ -392,7 +391,8 @@ import {
   type MyTableOperationsBtn
 } from '@/components/normaltable/type'
 import { CustomerAPI, type CustomerQuery } from '@/apis/basicdata/customer'
-import { downloadCustomerTemplate, parseCustomerWorkbook } from '@/utils/customerWorkbook'
+import ImportTemplatePicker from '@/views/sysmanage/import/ImportTemplatePicker.vue'
+import { parseCustomerWorkbook } from '@/utils/customerWorkbook'
 
 // 接口定义 - 本地使用的Customer类型（与API返回的Customer不同）
 interface Customer {
@@ -1057,10 +1057,6 @@ function handleBatchDialogClose() {
   batchDialogVisible.value = false
 }
 
-function handleDownloadTemplate() {
-  downloadCustomerTemplate()
-}
-
 function handleUploadTemplate() {
   if (!validOwner(batchOwner)) return
   const owner = { ...batchOwner }
@@ -1322,12 +1318,6 @@ function handleUploadTemplate() {
 
 .import-instructions li {
   margin-bottom: 8px;
-}
-
-.import-actions {
-  display: flex;
-  gap: 12px;
-  justify-content: center;
 }
 
 /* 响应式设计 */

@@ -2,16 +2,16 @@
   <div class="template-page area">
     <el-tabs v-model="active" class="tabs" @tab-change="openPanel">
       <el-tab-pane name="business" label="业务模板">
-        <BusinessTemplates />
+        <BusinessTemplates
+          ref="catalog" @add="handleAdd" @edit="editRow" @toggle="handleToggleStatus" @delete="handleDelete"
+        />
       </el-tab-pane>
       <el-tab-pane name="uploaded" label="已上传的模板" lazy>
-        <p class="archive-info">这里仅保存文件。上传、启用或停用文件不会导入资料，也不会更改业务页面的导入规则。旧文件无法下载时，可使用
-          <el-button link type="primary" @click="showExamples">业务模板</el-button>。
-        </p>
+        <p class="archive-info">点击“编辑”选择关联业务。启用后，对应业务的导入窗口可下载这份模板。仅存档的文件不会在业务页面显示。</p>
         <div class="layout">
           <SearchPopover v-model="searchFrom" @search="handleSearch(1)" />
           <el-button-group>
-            <el-button @click="handleAdd">上传模板文件</el-button>
+            <el-button @click="handleAdd()">上传模板文件</el-button>
             <el-button @click="handleReload">刷新</el-button>
           </el-button-group>
         </div>
@@ -32,6 +32,7 @@
                 <el-button @click="handleDetail(row.id)" size="small">详情</el-button>
                 <el-button @click="handleEdit(row.id)" size="small">编辑</el-button>
                 <el-button
+                  v-if="linkedBusiness(row.templateCode)"
                   @click="handleToggleStatus(row)"
                   :style="row.status === 1 ? 'color: #F56C6C;' : 'color: #67C23A;'"
                   size="small"
@@ -41,6 +42,9 @@
                 </el-button>
                 <el-button @click="handleDelete(row.id)" size="small">删除</el-button>
               </el-button-group>
+            </template>
+            <template v-else-if="prop === 'business'">
+              {{ linkedBusiness(row.templateCode)?.name ?? '仅存档' }}
             </template>
             <template v-else-if="prop === 'saveType'">
               {{ getStorageTypeText(row.saveType) }}
@@ -60,7 +64,11 @@
 
     <!-- 新增/编辑弹窗 -->
     <CreateDialog
-      v-model:visible="createDialogVisible"
+      :visible="createDialogVisible"
+      :source="source"
+      :archive="active === 'uploaded'"
+      :saving="saving"
+      :failure="failure"
       :form-data="currentFormData"
       :mode="dialogMode"
       @save="handleSave"
@@ -79,7 +87,9 @@
 </template>
 
 <script lang="ts" setup>
-import { ref } from 'vue'
+import { ref, shallowRef } from 'vue'
+import { type BusinessTemplate, linkedBusiness } from './businessTemplates'
+import { usePageRevisit } from '@/composables/usePageRevisit'
 import BusinessTemplates from './BusinessTemplates.vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import NormalTable from '@/components/normaltable/NormalTable.vue'
@@ -94,10 +104,19 @@ import {
   updateTemplate,
   deleteTemplate
 } from '@/apis/sysmanage/import/index'
-import type { PageRequest, ImportTemplateList } from '@/apis/sysmanage/import/type'
+import type { PageRequest, ImportTemplateList, ImportTemplateForm } from '@/apis/sysmanage/import/type'
 
 // 响应式数据
 const active = ref('business')
+const catalog = ref<InstanceType<typeof BusinessTemplates>>()
+const source = shallowRef<BusinessTemplate>()
+const saving = ref(false)
+const failure = ref('')
+function refresh() {
+  catalog.value?.reload()
+  if (active.value === 'uploaded') fetchMenuData()
+}
+usePageRevisit(refresh)
 function showExamples() {
   handleDetailClose()
   handleDialogCancel()
@@ -130,9 +149,9 @@ const tablePageData = ref<PageDTO<ImportTemplateList>>({
 // 表格列配置 - 使用接口字段名
 const tableColumns = ref<MyTableColumn[]>([
   { prop: 'templateName', label: '模板名称', 'min-width': '120px', align: 'center' },
-  { prop: 'saveType', label: '存储方式', 'min-width': '105px', align: 'center' },
-  { prop: 'status', label: '登记状态', 'min-width': '100px', align: 'center' },
-  { prop: 'operate', label: '操作', width: 286, align: 'center' }
+  { prop: 'business', label: '关联业务', 'min-width': '116px', align: 'center' },
+  { prop: 'status', label: '状态', 'min-width': '100px', align: 'center' },
+  { prop: 'operate', label: '操作', width: 286, align: 'center', fixed: 'right' }
 ])
 
 // 表格操作按钮配置
@@ -223,8 +242,8 @@ const getStorageTypeText = (saveType: string): string => {
 // 数据状态文本转换
 const getDataStatusText = (status: number): string => {
   const dataStatusMap: { [key: number]: string } = {
-    0: '未使用',
-    1: '使用中'
+    0: '已停用',
+    1: '已启用'
   }
   return dataStatusMap[status] || '未知'
 }
@@ -235,7 +254,7 @@ const handleToggleStatus = (row: ImportTemplateList) => {
   const newStatus = row.status === 1 ? 0 : 1
   const confirmText = newStatus === 1 ? '启用' : '停用'
 
-  ElMessageBox.confirm(`确定要${confirmText}该模板吗?`, '提示', {
+  ElMessageBox.confirm(`确定要${confirmText}“${row.templateName}”吗？${newStatus ? '业务页面将可选择下载。' : '业务页面将不再提供此模板。'}`, '提示', {
     confirmButtonText: '确定',
     cancelButtonText: '取消',
     type: 'warning'
@@ -250,7 +269,7 @@ const handleToggleStatus = (row: ImportTemplateList) => {
       formData,
       () => {
         ElMessage.success(`${confirmText}成功`)
-        fetchMenuData()
+        refresh()
       },
       (error) => {
         ElMessage.error(`${confirmText}失败: ${(error as Error).message}`)
@@ -260,33 +279,26 @@ const handleToggleStatus = (row: ImportTemplateList) => {
 }
 
 // 新增模板
-const handleAdd = (): void => {
+const handleAdd = (template?: BusinessTemplate): void => {
+  source.value = template
+  failure.value = ''
   dialogMode.value = 'add'
   currentFormData.value = undefined
   createDialogVisible.value = true
 }
 
-// 编辑模板
-const handleEdit = async (id?: string): Promise<void> => {
-  if (!id) {
-    ElMessage.warning('模板ID不存在')
-    return
-  }
+function editRow(row: ImportTemplateList) {
+  source.value = undefined
+  failure.value = ''
+  dialogMode.value = 'edit'
+  currentFormData.value = row
+  createDialogVisible.value = true
+}
 
-  try {
-    const templateDetail = await fetchTemplateDetail(id)
-
-    if (templateDetail) {
-      dialogMode.value = 'edit'
-      currentFormData.value = { ...templateDetail }
-      createDialogVisible.value = true
-    } else {
-      ElMessage.warning('未找到模板信息')
-    }
-  } catch (error) {
-    ElMessage.error('加载模板信息失败')
-    console.error('Error loading template detail:', error)
-  }
+// 列表已包含编辑所需的字段。即使旧存储失效也允许更换文件。
+function handleEdit(id?: string) {
+  const row = tablePageData.value.rows?.find(item => item.id === id)
+  if (row) editRow(row)
 }
 
 // 查看详情
@@ -317,74 +329,41 @@ const handleDetailClose = (): void => {
   currentDetailData.value = undefined
 }
 
-const buildFormData = (formData: any, includeFile: boolean = true): FormData => {
-  const submitFormData = new FormData()
-
-  // 添加文件（如果存在且需要包含文件）
-  if (includeFile && formData.file) {
-    if (formData.file.raw) {
-      submitFormData.append('file', formData.file.raw)
-    } else if (formData.file instanceof File) {
-      submitFormData.append('file', formData.file)
-    }
+async function handleSave(form: ImportTemplateForm) {
+  if (saving.value) return
+  const data = new FormData()
+  data.append('templateName', form.templateName ?? '')
+  data.append('businessType', form.businessType ?? 'archive')
+  data.append('status', String(form.status ?? 0))
+  data.append('remark', form.remark ?? '')
+  if (form.file) data.append('file', form.file)
+  saving.value = true
+  failure.value = ''
+  const done = () => {
+    createDialogVisible.value = false
+    const business = form.businessType !== 'archive'
+    const label = business && form.status ? '已启用，可在对应业务的导入窗口下载' : '已保存，可在“已上传的模板”中管理'
+    ElMessage.success(label)
+    if (!business && active.value === 'business') {
+      active.value = 'uploaded'
+      handleSearch(1)
+    } else refresh()
   }
-
-  // 添加其他字段
-  if (formData.templateName) {
-    submitFormData.append('templateName', formData.templateName)
+  const fail = (error: Error) => {
+    failure.value = error.message || '保存模板失败'
+    ElMessage.error(failure.value)
   }
-  if (formData.saveType) {
-    submitFormData.append('saveType', formData.saveType)
-  }
-  if (formData.status !== undefined) {
-    submitFormData.append('status', formData.status.toString())
-  }
-  if (formData.remark) {
-    submitFormData.append('remark', formData.remark)
-  }
-  if (formData.templateCode) {
-    submitFormData.append('templateCode', formData.templateCode)
-  }
-
-  return submitFormData
-}
-
-const handleSave = (formData: any) => {
-  const submitFormData = buildFormData(formData)
-
-  if (dialogMode.value === 'add') {
-    // 新增模板
-    importTemplate(
-      submitFormData,
-      () => {
-        createDialogVisible.value = false
-        ElMessage.success('新增成功')
-        fetchMenuData()
-      },
-      (error) => {
-        ElMessage.error('新增失败: ' + (error as Error).message)
-      }
-    )
-  } else if (dialogMode.value === 'edit' && formData.id) {
-    // 编辑模板 - 添加 ID 到路径中
-    updateTemplate(
-      formData.id,
-      submitFormData,
-      () => {
-        createDialogVisible.value = false
-        ElMessage.success('编辑成功')
-        fetchMenuData()
-      },
-      (error) => {
-        ElMessage.error('编辑失败: ' + (error as Error).message)
-      }
-    )
+  try {
+    if (dialogMode.value === 'add') await importTemplate(data, done, fail)
+    else if (form.id) await updateTemplate(form.id, data, done, fail)
+  } finally {
+    saving.value = false
   }
 }
 
 const handleDelete = (id?: string) => {
   if (!id) return
-  ElMessageBox.confirm('确定要删除该模板吗?', '提示', {
+  ElMessageBox.confirm('确定删除该模板文件吗？删除后无法恢复，已导入的业务资料不受影响。', '提示', {
     confirmButtonText: '确定',
     cancelButtonText: '取消',
     type: 'warning'
@@ -393,7 +372,7 @@ const handleDelete = (id?: string) => {
       id,
       () => {
         ElMessage.success('删除成功')
-        fetchMenuData()
+        refresh()
       },
       (error) => {
         ElMessage.error('删除失败: ' + (error as Error).message)

@@ -207,10 +207,9 @@
             <li>请查询使用文档获取字段格式内容以及相关导入须知。</li>
             <li>点击下方上传模板，选择您编辑好的模板文件即可。</li>
           </ol>
-          <div class="import-actions">
-            <el-button @click="handleDownloadTemplate">下载模板</el-button>
+          <ImportTemplatePicker v-if="batchDialogVisible && batchActiveTab === 'import'" business="warehouse">
             <el-button type="primary" @click="handleUploadTemplate">上传模板</el-button>
-          </div>
+          </ImportTemplatePicker>
         </div>
       </el-tab-pane>
 
@@ -241,7 +240,8 @@ import {
   type MyTableOperationsBtn
 } from '@/components/normaltable/type'
 import { WarehouseAPI, type Warehouse, type WarehouseQuery } from '@/apis/basicdata/warehouse'
-import { downloadTemplate, warehouseHeaders, parseWarehouseWorkbook, exportRecords } from '@/utils/masterWorkbook'
+import ImportTemplatePicker from '@/views/sysmanage/import/ImportTemplatePicker.vue'
+import { parseWarehouseWorkbook, exportRecords } from '@/utils/masterWorkbook'
 
 // 组织树形数据
 const organizationOptions = ref([
@@ -781,10 +781,6 @@ function handleBatchDialogClose() {
   batchDialogVisible.value = false
 }
 
-function handleDownloadTemplate() {
-  downloadTemplate(warehouseHeaders, '仓库导入模板.xlsx')
-}
-
 function handleUploadTemplate() {
   const fileInput = document.createElement('input')
   fileInput.type = 'file'
@@ -999,12 +995,6 @@ function handleExportData() {
 
 .import-instructions li {
   margin-bottom: 8px;
-}
-
-.import-actions {
-  display: flex;
-  gap: 12px;
-  justify-content: center;
 }
 
 .export-content {

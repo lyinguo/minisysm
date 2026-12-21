@@ -3,7 +3,6 @@ package com.zeroone.star.project.dto.j1.sysconfig;
 import io.swagger.annotations.ApiModel;
 import io.swagger.annotations.ApiModelProperty;
 import lombok.Data;
-import org.springframework.web.multipart.MultipartFile;
 
 /**
  * <p>
@@ -20,7 +19,5 @@ public class TemplateUpdateDTO extends TemplateAddDTO{
     private String id;
     @ApiModelProperty(value = "模板存储路径",example = "模板存储路径")
     private String savePath;
-    @ApiModelProperty(value = "数据状态",example = "1")
-    private Integer status;
 
 }

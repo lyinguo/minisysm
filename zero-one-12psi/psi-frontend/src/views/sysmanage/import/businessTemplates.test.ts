@@ -2,9 +2,16 @@ import { describe, expect, it } from 'vitest'
 import { read, utils, write } from 'xlsx'
 import { parseCustomerWorkbook } from '@/utils/customerWorkbook'
 import { parseWarehouseWorkbook } from '@/utils/masterWorkbook'
-import { importWorkbook, templates } from './businessTemplates'
+import { importWorkbook, linkedBusiness, templates } from './businessTemplates'
 
 describe('业务模板和填写示例', () => {
+  it('仅通过保留的业务编码识别关联，历史同名模板不自动绑定', () => {
+    expect(linkedBusiness('客户导入模板')).toBeUndefined()
+    expect(linkedBusiness('psi:import:unknown:abc')).toBeUndefined()
+    for (const template of templates) {
+      expect(linkedBusiness('psi:import:' + template.type + ':abc')).toBe(template)
+    }
+  })
   it.each(templates)('$name 的第一张表留空，第二张表覆盖必填项', template => {
     const bytes = write(importWorkbook(template), { type: 'array', bookType: 'xlsx' })
     const book = read(bytes, { type: 'array' })
