@@ -15,7 +15,9 @@
     <div v-if="expanded" class="filters">
       <OwnershipFields v-model:organization="search.frame" v-model:owner-user="search.belongUser"
         :directory="directory" :loading="loadingDirectory" filtering @retry="loadDirectory" />
-      <el-input v-model="search.category" clearable placeholder="供应商类别" @keyup.enter="query" />
+      <el-select v-model="search.category" clearable filterable allow-create default-first-option placeholder="供应商类别">
+          <el-option v-for="item in choices.srCategory" :key="item" :value="item" :label="item" />
+        </el-select>
       <el-input v-model="search.remark" clearable placeholder="备注" @keyup.enter="query" />
     </div>
     <el-alert v-if="!directory && !loadingDirectory" type="warning" :closable="false">
@@ -166,6 +168,8 @@
 </template>
 
 <script setup lang="ts">
+import { useBusinessChoices } from '@/composables/useBusinessSettings'
+const choices = useBusinessChoices()
 import { computed, nextTick, onMounted, reactive, ref, shallowRef } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Plus, Refresh, RefreshLeft } from '@element-plus/icons-vue'
@@ -280,7 +284,7 @@ onMounted(refresh)
 usePageRevisit(refresh)
 
 const blank = () => ({
-  id: '', name: '', number: '', category: '常规类别', frame: '', user: '', bank: '', account: '', taxNo: '',
+  id: '', name: '', number: '', category: choices.value.srCategory[0], frame: '', user: '', bank: '', account: '', taxNo: '',
   balance: 0, rate: 0, remark: '', contacts: '[]'
 })
 const form = ref(blank())
@@ -297,7 +301,7 @@ const contacts = ref<Contact[]>([])
 const legacyNote = ref('')
 const noteEdited = ref(false)
 const contactsEdited = ref(false)
-const categories = computed(() => [...new Set(['常规类别', '特殊类别', form.value.category].filter(Boolean))])
+const categories = computed(() => [...new Set([...choices.value.srCategory, form.value.category].filter(Boolean))])
 const sameCode = computed(() => !!form.value.name.trim() &&
   form.value.name.trim().toLowerCase() === form.value.number.trim().toLowerCase())
 

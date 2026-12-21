@@ -23,6 +23,10 @@ def login(page, suite):
         path = urlsplit(req.url).path
         if not req.url.startswith(ROOT + '/'):
             route.abort()
+        elif path in ('/api/c1-systemparameters/sys/get-msg', '/api/c1-systemparameters/sys/put-msg'):
+            assert suite.state['c1_port'] == 18091
+            body = req.post_data_json if req.method == 'PUT' else None
+            route.fulfill(json=suite.request(req.method, path[len('/api/c1-systemparameters'):], body))
         elif path.startswith(('/api/basic_information/', '/api/account/', '/api/goods/')):
             request = Request('http://127.0.0.1:18021' + req.url[len(ROOT + '/api'):],
                               method=req.method, data=req.post_data_buffer, headers={
@@ -42,10 +46,11 @@ def login(page, suite):
     page.get_by_placeholder('请输入密码').fill(os.environ['PSI_PASSWORD'])
     page.locator('.login-button').click()
     page.locator('.dashboard-section-heading').first.wait_for()
+    return problems
 
 
 def check_forms(page, suite):
-    login(page, suite)
+    problems = login(page, suite)
     for table, prefix, title, path in [('warehouse', 'CK', '仓库', 'warehouse-manage'),
                                        ('account', 'ZH', '账户', 'fund-account'),
                                        ('goods', 'SP', '商品', 'product-manage')]:
@@ -89,6 +94,7 @@ def check_forms(page, suite):
         assert re.fullmatch(prefix + r'\d{8}-\d{6}', code) and code in result['message'], table
         dialog.wait_for(state='hidden')
         print('PASS entry form, generated number and related fields', table)
+    assert not problems, problems
 
 
 def verify(suite):

@@ -22,6 +22,7 @@ import {
 } from '@/apis/dashboard/dashboard'
 import dayjs from 'dayjs'
 import { ElMessage } from 'element-plus'
+import { workspaceSettings } from '@/composables/useBusinessSettings'
 import PageGuide from '@/components/workspace/PageGuide.vue'
 import {
   ArrowRight,
@@ -419,6 +420,10 @@ onBeforeUnmount(() => {
 <template>
   <div class="home">
     <PageGuide />
+    <aside v-if="workspaceSettings.company || workspaceSettings.notice" class="company-notice">
+      <strong v-if="workspaceSettings.company">{{ workspaceSettings.company }}</strong>
+      <span v-if="workspaceSettings.notice">公告　{{ workspaceSettings.notice }}</span>
+    </aside>
     <el-alert
       v-if="failedSections"
       title="部分统计加载失败，可继续使用业务入口，稍后刷新重试。"
@@ -581,6 +586,8 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.company-notice { display: flex; gap: 6px 20px; flex-wrap: wrap; overflow-wrap: anywhere; color: var(--psi-ink, #213341); padding: 12px 16px; border-radius: 10px; background: #edf7f5; margin-bottom: 14px; }
+.company-notice span { white-space: pre-wrap; }
 .home {
   display: flex;
   flex-direction: column;

@@ -52,14 +52,13 @@
               </div>
               <div class="form-row">
                 <el-select
-                  v-model="searchForm.brand"
+                  v-model="searchForm.brand" filterable allow-create default-first-option
                   placeholder="请选择商品品牌"
                   clearable
                   size="large"
                   class="form-select"
                 >
-                  <el-option label="品牌1" value="品牌1" />
-                  <el-option label="品牌2" value="品牌2" />
+                  <el-option v-for="item in choices.brand" :key="item" :label="item" :value="item" />
                 </el-select>
                 <el-input
                   v-model="searchForm.barcode"
@@ -175,17 +174,14 @@
             </div>
             <div class="form-item">
               <label>商品品牌</label>
-              <el-select v-model="productForm.brand" placeholder="请选择商品品牌">
-                <el-option label="品牌1" value="品牌1" />
-                <el-option label="品牌2" value="品牌2" />
+              <el-select v-model="productForm.brand" filterable allow-create default-first-option clearable placeholder="选择或输入商品品牌">
+                <el-option v-for="item in choices.brand" :key="item" :label="item" :value="item" />
               </el-select>
             </div>
             <div class="form-item">
               <label class="required">商品单位</label>
               <el-select v-model="productForm.unit" placeholder="请选择商品单位">
-                <el-option label="个" value="个" />
-                <el-option label="件" value="件" />
-                <el-option label="箱" value="箱" />
+                <el-option v-for="item in choices.unit" :key="item" :label="item" :value="item" />
               </el-select>
             </div>
           </div>
@@ -630,6 +626,8 @@
 </template>
 
 <script setup lang="ts">
+import { useBusinessChoices } from '@/composables/useBusinessSettings'
+const choices = useBusinessChoices()
 import { useMasterOptions } from '@/composables/useMasterOptions'
 import QuickLookup from '@/components/goodSearchConpoent/QuickLookup.vue'
 import { usePageRevisit } from '@/composables/usePageRevisit'

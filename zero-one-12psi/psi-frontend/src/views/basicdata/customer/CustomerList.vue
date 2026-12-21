@@ -36,8 +36,7 @@
                   size="large"
                   class="form-select"
                 >
-                  <el-option label="常规类别" value="常规类别" />
-                  <el-option label="特殊类别" value="特殊类别" />
+                  <el-option v-for="item in choices.crCategory" :key="item" :label="item" :value="item" />
                 </el-select>
                 <el-select
                   v-model="searchForm.level"
@@ -46,8 +45,7 @@
                   size="large"
                   class="form-select"
                 >
-                  <el-option label="常规等级" value="常规等级" />
-                  <el-option label="VIP等级" value="VIP等级" />
+                  <el-option v-for="item in choices.crGrade" :key="item" :label="item" :value="item" />
                 </el-select>
               </div>
               <div class="form-row">
@@ -191,15 +189,13 @@
             <div class="form-item">
               <label>客户类别</label>
               <el-select v-model="customerForm.category" placeholder="请选择客户类别">
-                <el-option label="常规类别" value="常规类别" />
-                <el-option label="特殊类别" value="特殊类别" />
+                <el-option v-for="item in choices.crCategory" :key="item" :label="item" :value="item" />
               </el-select>
             </div>
             <div class="form-item">
               <label>客户等级</label>
               <el-select v-model="customerForm.level" placeholder="请选择客户等级">
-                <el-option label="常规等级" value="常规等级" />
-                <el-option label="VIP等级" value="VIP等级" />
+                <el-option v-for="item in choices.crGrade" :key="item" :label="item" :value="item" />
               </el-select>
             </div>
           </div>
@@ -375,6 +371,8 @@
 </template>
 
 <script setup lang="ts">
+import { useBusinessChoices } from '@/composables/useBusinessSettings'
+const choices = useBusinessChoices()
 import { usePageRevisit } from '@/composables/usePageRevisit'
 import '../styles/common-styles.css'
 import { ref, reactive, computed, onMounted, onUnmounted, shallowRef } from 'vue'
@@ -544,8 +542,8 @@ const customerForm = reactive<Partial<Customer>>({
   code: '',
   organization: '',
   ownerUser: '',
-  category: '常规类别',
-  level: '常规等级',
+  category: choices.value.crCategory[0],
+  level: choices.value.crGrade[0],
   bank: '',
   bankAccount: '',
   taxNumber: '',
@@ -746,8 +744,8 @@ function handleAdd() {
     py: '',
     organization: '',
     ownerUser: '',
-    category: '常规类别',
-    level: '常规等级',
+    category: choices.value.crCategory[0],
+    level: choices.value.crGrade[0],
     bank: '',
     bankAccount: '',
     taxNumber: '',

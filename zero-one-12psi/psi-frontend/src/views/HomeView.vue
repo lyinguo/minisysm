@@ -3,7 +3,7 @@
     <!-- 应用信息栏 -->
     <div class="header-title" :class="{ 'is-collapsed': isCollapse }">
       <BrandMark v-show="!isCollapse" class="app-icon" />
-      <el-text v-show="!isCollapse" class="app-name">{{ appName }}</el-text>
+      <el-text v-show="!isCollapse" class="app-name" :title="appName">{{ appName }}</el-text>
       <el-button
         v-show="isCollapse"
         link
@@ -278,7 +278,10 @@ import { pendingReads } from '@/plugins/http'
 import NavigationSearch from '@/components/workspace/NavigationSearch.vue'
 import PageGuide from '@/components/workspace/PageGuide.vue'
 // 应用名称
-const appName = import.meta.env.VITE_APP_TITLE || '进销存管理系统'
+import { clearSettings, refreshSettings, workspaceSettings } from '@/composables/useBusinessSettings'
+const appName = computed(() => workspaceSettings.value.name || import.meta.env.VITE_APP_TITLE || '进销存管理系统')
+void refreshSettings().catch(() => undefined)
+onUnmounted(clearSettings)
 // 当前用户信息
 const ustore = useUserStore()
 // 用户信息提示
@@ -539,6 +542,9 @@ async function handleLogout() {
   flex: none;
 }
 .app-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
   font-size: 15px;
   color: white;
   font-weight: 600;

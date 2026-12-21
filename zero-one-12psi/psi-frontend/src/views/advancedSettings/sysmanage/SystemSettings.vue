@@ -1,779 +1,334 @@
-<!--
- * @Description: 系统设置页面
--->
 <template>
-  <div class="system-settings-demo">
-    <div class="settings-container">
-      <!-- 左侧导航菜单 -->
-      <div class="settings-nav">
-        <div
-          v-for="tab in tabs"
-          :key="tab.name"
-          :class="['nav-item', { active: currentTab === tab.name }]"
-          @click="currentTab = tab.name"
-        >
-          {{ tab.label }}
+  <div class="settings-page" v-loading="loading">
+    <el-alert v-if="failure" type="error" :closable="false" :title="failure" show-icon>
+      <el-button @click="load">重新读取</el-button>
+    </el-alert>
+    <div v-else-if="ready" class="settings-layout">
+      <nav aria-label="选择设置">
+        <button v-for="item in sections" :key="item.key" type="button"
+          :aria-current="active === item.key ? 'page' : undefined" :disabled="busy" @click="select(item.key)">
+          <span>{{ item.label }}<small>{{ item.place }}</small></span>
+          <span class="count">{{ count(item.key) }}</span>
+        </button>
+        <el-button text :disabled="dirty || busy" @click="load">重新读取</el-button>
+      </nav>
+      <section class="editor">
+        <div class="heading">
+          <div><h2>{{ section.label }}</h2><p>{{ section.help }}</p></div>
+          <el-button v-if="canVisit" plain :disabled="busy || dirty" @click="router.push(section.path)">
+            去{{ section.target }} ↗
+          </el-button>
         </div>
-      </div>
-
-      <!-- 右侧内容区 -->
-      <div class="settings-content">
-        <div class="content-header">
-          <h2>{{ getCurrentTabLabel() }}</h2>
-          <div>
-            <el-button type="primary" @click="handleSave">保存设置</el-button>
-          </div>
+        <div class="usage">
+          <strong>{{ section.place }}</strong>
+          <span>{{ section.step }}</span>
         </div>
-
-        <div class="content-body">
-          <!-- 基础信息 -->
-          <div v-if="currentTab === 'basic'" class="basic-info-section">
-            <el-form :model="formData.basic" label-width="100px">
-              <el-form-item label="系统名称" required>
-                <el-input v-model="formData.basic.systemName" placeholder="请输入系统名称" />
-              </el-form-item>
-              <el-form-item label="公司名称" required>
-                <el-input v-model="formData.basic.companyName" placeholder="请输入公司名称" />
-              </el-form-item>
-              <el-form-item label="备案信息">
-                <el-input v-model="formData.basic.filingInfo" placeholder="请输入备案信息" />
-              </el-form-item>
-              <el-form-item label="公告信息">
-                <el-input
-                  v-model="formData.basic.notice"
-                  type="textarea"
-                  :rows="5"
-                  placeholder="请输入公告信息"
-                  resize="vertical"
-                />
-              </el-form-item>
-            </el-form>
-          </div>
-
-          <!-- 功能参数 -->
-          <div v-else-if="currentTab === 'function'" class="function-params-section">
-            <el-alert
-              title="功能参数暂只读：自动审核、负库存、计价和精度尚未统一接入所有业务。"
-              description="当前仓库报表审核禁止负库存，审核需手动执行。保存其他设置不会修改本组参数；显示的历史参数不代表业务已生效。"
-              type="warning" :closable="false" show-icon
-            />
-            <el-form disabled>
-            <el-table :data="functionTableDataArr" border stripe>
-              <el-table-column prop="name" label="功能名称" width="200" />
-              <el-table-column label="功能配置" width="300">
-                <template #default="{ row }">
-                  <el-switch 
-                    v-if="row.key === 'autoAudit'" 
-                    v-model="row.value" 
-                    @change="() => handleFunctionChange(row)" 
-                  />
-                  <div v-else-if="row.key === 'enableTax'" class="tax-config">
-                    <el-switch 
-                      v-model="row.value" 
-                      @change="() => handleFunctionChange(row)" 
-                    />
-                    <span class="tax-label">增值税税率</span>
-                    <el-input 
-                      v-model="row.extra" 
-                      type="number" 
-                      :min="0" 
-                      :max="100" 
-                      class="tax-input" 
-                      @change="() => handleFunctionChange(row)" 
-                      @input="() => handleFunctionChange(row)"
-                    />
-                    <span>%</span>
-                  </div>
-                  <el-switch 
-                    v-else-if="row.key === 'allowNegativeInventory'" 
-                    v-model="row.value" 
-                    @change="() => handleFunctionChange(row)" 
-                  />
-                  <el-select 
-                    v-else-if="row.key === 'pricingMethod'" 
-                    v-model="row.value" 
-                    @change="() => handleFunctionChange(row)"
-                  >
-                    <el-option label="先进先出" value="fifo" />
-                    <el-option label="基础计价" value="base" />
-                    <el-option label="移动平均" value="ma" />
-                  </el-select>
-                  <el-select 
-                    v-else-if="row.key === 'accountingType'" 
-                    v-model="row.value" 
-                    @change="() => handleFunctionChange(row)"
-                  >
-                    <el-option label="分仓核算" value="warehouse" />
-                    <el-option label="总仓核算" value="headquarters" />
-                  </el-select>
-                  <el-select 
-                    v-else-if="row.key === 'costRule'" 
-                    v-model="row.value" 
-                    @change="() => handleFunctionChange(row)"
-                  >
-                    <el-option label="结存结余" value="balance" />
-                    <el-option label="辅助属性" value="attr" />
-                    <el-option label="批次日期" value="batch" />
-                    <el-option label="属性批次" value="aab" />
-                  </el-select>
-                  <el-select 
-                    v-else-if="row.key === 'quantityDecimal'" 
-                    v-model="row.value" 
-                    @change="() => handleFunctionChange(row)"
-                  >
-                    <el-option label="0位小数" :value="0" />
-                    <el-option label="1位小数" :value="1" />
-                    <el-option label="2位小数" :value="2" />
-                    <el-option label="3位小数" :value="3" />
-                    <el-option label="4位小数" :value="4" />
-                  </el-select>
-                  <el-select 
-                    v-else-if="row.key === 'amountDecimal'" 
-                    v-model="row.value" 
-                    @change="() => handleFunctionChange(row)"
-                  >
-                    <el-option label="2位小数" :value="2" />
-                    <el-option label="3位小数" :value="3" />
-                    <el-option label="4位小数" :value="4" />
-                  </el-select>
-                  <el-input-number 
-                    v-else-if="row.key === 'reportDays'" 
-                    v-model="row.value" 
-                    :min="0" 
-                    :precision="0" 
-                    style="width: 120px" 
-                    @change="() => handleFunctionChange(row)"
-                  />
-                </template>
-              </el-table-column>
-              <el-table-column prop="description" label="功能说明" />
-            </el-table>
-            </el-form>
-          </div>
-
-          <!-- 物流配置 -->
-          <div v-else-if="currentTab === 'logistics'" class="logistics-section">
-            <el-table :data="formData.logistics" border stripe>
-              <el-table-column prop="key" label="物流标识" width="150" />
-              <el-table-column prop="name" label="物流名称" width="150" />
-              <el-table-column label="启用状态" width="150">
-                <template #default="{ row }">
-                  <el-switch v-model="row.enabled" :disabled="row.key === 'auto'" @change="handleLogisticsChange" />
-                </template>
-              </el-table-column>
-              <el-table-column label="相关操作" width="120">
-                <template #header>
-                  <el-icon :size="20" style="cursor: pointer" @click="handleAddLogistics">
-                    <Plus />
-                  </el-icon>
-                </template>
-                <template #default="{ row }">
-                  <el-icon v-if="row.key !== 'auto'" :size="18" style="cursor: pointer; color: #f56c6c" @click="handleDeleteLogistics(row)">
-                    <Delete />
-                  </el-icon>
-                </template>
-              </el-table-column>
-            </el-table>
-          </div>
-
-          <!-- 列表配置 -->
-          <InputListConfig v-else-if="currentTab === 'brand'" v-model="formData.brand" label="商品品牌" placeholder="请输入品牌名称" />
-          <InputListConfig v-else-if="currentTab === 'unit'" v-model="formData.unit" label="计量单位" placeholder="请输入计量单位名称" :reserved-items="['多单位', '-1']" />
-          <InputListConfig v-else-if="currentTab === 'customer-category'" v-model="formData.customerCategory" label="客户类别" placeholder="请输入客户类别名称" :protected-items="['常规类别']" :reserved-items="['常规类别']" />
-          <InputListConfig v-else-if="currentTab === 'customer-grade'" v-model="formData.customerGrade" label="客户等级" placeholder="请输入客户等级名称" :protected-items="['常规等级']" :reserved-items="['常规等级']" />
-          <InputListConfig v-else-if="currentTab === 'supplier-category'" v-model="formData.supplierCategory" label="供应商类别" placeholder="请输入供应商类别名称" :protected-items="['常规类别']" :reserved-items="['常规类别']" />
-        </div>
-      </div>
+        <el-alert v-if="issue" :title="issue" type="warning" show-icon :closable="false" />
+        <fieldset v-else :disabled="busy">
+          <template v-if="isList(active)">
+            <div class="entry">
+              <el-input v-model="input" :maxlength="32" clearable :disabled="busy"
+                :placeholder="'输入' + section.label + '，例如' + section.example" @keyup.enter="applyInput" />
+              <el-button type="primary" plain :disabled="!input.trim() || busy" @click="applyInput">
+                {{ editIndex < 0 ? '添加选项' : '确认改名' }}
+              </el-button>
+              <el-button v-if="editIndex >= 0" text @click="cancelInput">取消</el-button>
+            </div>
+            <div v-if="!list.length" class="empty">
+              尚未配置。{{ defaults[active].length ? '当前默认提供「' + defaults[active].join('、') + '」。' : '新增商品时也能手动输入品牌。' }}
+            </div>
+            <div v-for="(item, index) in list" :key="item" class="choice">
+              <b>{{ item }}</b>
+              <span v-if="index === 0 && autoDefault" class="tag">新增时默认</span>
+              <div class="actions">
+                <el-button v-if="index && autoDefault" link @click="first(index)">设为默认</el-button>
+                <el-button link type="primary" @click="edit(index)">改名</el-button>
+                <el-button link type="danger" @click="remove(index)">移除</el-button>
+              </div>
+            </div>
+            <div class="preview">
+              <span>保存后的下拉选项</span>
+              <el-select v-model="preview" clearable :disabled="!available.length" :placeholder="available.length ? '点开试选' : '可手动输入品牌'">
+                <el-option v-for="value in available" :key="value" :label="value" :value="value" />
+              </el-select>
+            </div>
+            <p>改名或移除只影响今后可选的内容，原有资料和历史单据保留原值。</p>
+          </template>
+          <template v-else-if="active === 'basic'">
+            <label v-for="item in basic" :key="item.key" class="basic-field">
+              <strong>{{ item.label }}</strong>
+              <el-input v-model="draft[item.key]" :type="item.key === 'notice' ? 'textarea' : 'text'"
+                :disabled="busy || !!original.errors[item.key]" :maxlength="item.key === 'notice' ? 300 : 64" :rows="3" />
+              <small>{{ original.errors[item.key] || item.help }}</small>
+            </label>
+          </template>
+          <template v-else-if="active === 'logistics'">
+            <div class="entry">
+              <el-input v-model="carrier" placeholder="物流公司名称" maxlength="32" :disabled="busy" />
+              <el-input v-model="carrierKey" placeholder="查询代码，如 shunfeng" maxlength="32" :disabled="busy" />
+              <el-button type="primary" plain :disabled="busy" @click="addCarrier">添加物流</el-button>
+            </div>
+            <p>查询代码由物流查询平台提供，不确定时请保留“自动识别”。暂停使用可关闭开关。</p>
+            <div v-for="(item, index) in draft.logistics" :key="item.key" class="choice">
+              <b>{{ item.name }}</b><small>{{ item.key }}</small>
+              <div class="actions">
+                <el-switch v-model="item.enable" :disabled="busy || item.key === 'auto'" :aria-label="item.name" />
+                <el-button v-if="item.key !== 'auto'" link type="danger" @click="draft.logistics.splice(index, 1)">移除</el-button>
+              </div>
+            </div>
+          </template>
+          <template v-else>
+            <h3>功能参数暂只读</h3>
+            <p>下方显示的是已存配置。单据审核、库存检查和金额计算以实际业务流程为准。</p>
+            <div v-for="rule in rules" :key="String(rule[0])" class="choice">
+              <span>{{ rule[0] }}</span>
+              <el-switch v-if="typeof rule[1] === 'boolean'" :model-value="rule[1]" disabled :aria-label="String(rule[0])" />
+              <b v-else>{{ rule[1] ?? '未设置' }}</b>
+            </div>
+          </template>
+        </fieldset>
+        <footer v-if="active !== 'fun' && !issue">
+          <span role="status">{{ status || (dirty ? '有修改尚未保存' : '当前没有未保存的修改') }}</span>
+          <el-button :disabled="!dirty || busy" @click="reset">撤销修改</el-button>
+          <el-button type="primary" :disabled="!dirty || busy" :loading="saving" @click="save">保存{{ section.label }}</el-button>
+        </footer>
+      </section>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted, computed } from 'vue'
+import { computed, ref, watch, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Delete } from '@element-plus/icons-vue'
-import MyForm from '@/components/myform/MyForm.vue'
-import MyTable from '@/components/mytable/MyTable.vue'
-import InputListConfig from './components/InputListConfig.vue'
-import { getSystemSettings, saveSystemSettings, SystemConfigTransformer } from '@/apis/advancedSettings/systemSettings'
-import type { MyFormProps } from '@/components/myform/type'
-import type { MyTableColumn, PageDTO } from '@/components/mytable/type'
+import { useUserStore } from '@/stores/user'
+import { navigationEntries } from '@/utils/workspaceNavigation'
+import { usePageRevisit } from '@/composables/usePageRevisit'
+import { saveSystemSettings } from '@/apis/advancedSettings/systemSettings'
+import { basicKeys, defaults, readSettings, refreshSettings, type ListKey, type SettingKey } from '@/composables/useBusinessSettings'
 
-// 定义表单数据类型
-interface BasicConfig {
-  systemName: string
-  companyName: string
-  filingInfo: string
-  notice: string
-}
-
-interface FunctionConfig {
-  autoAudit: boolean
-  enableTax: boolean
-  taxRate: number
-  allowNegativeInventory: boolean
-  pricingMethod: string
-  accountingType: string
-  costRule: string
-  quantityDecimal: number
-  amountDecimal: number
-  reportDays: number
-}
-
-interface LogisticsConfig {
-  key: string
-  name: string
-  enabled: boolean
-}
-
-interface SystemSettingsFormData {
-  basic: BasicConfig
-  function: FunctionConfig
-  logistics: LogisticsConfig[]
-  brand: string[]
-  unit: string[]
-  customerCategory: string[]
-  customerGrade: string[]
-  supplierCategory: string[]
-}
-
-// 表单数据
-const formData = reactive<SystemSettingsFormData>({
-  basic: {
-    systemName: '',
-    companyName: '',
-    filingInfo: '',
-    notice: ''
-  },
-  function: {
-    autoAudit: false,
-    enableTax: false,
-    taxRate: 13,
-    allowNegativeInventory: false,
-    pricingMethod: 'fifo',
-    accountingType: 'warehouse',
-    costRule: 'balance',
-    quantityDecimal: 2,
-    amountDecimal: 2,
-    reportDays: 365
-  },
-  logistics: [
-    { key: 'auto', name: '自动物流', enabled: true }
-  ],
-  brand: [],
-  unit: [],
-  customerCategory: [],
-  customerGrade: [],
-  supplierCategory: []
-})
-
-// 左侧标签页
-const tabs = [
-  { name: 'basic', label: '基础信息' },
-  { name: 'function', label: '功能参数' },
-  { name: 'logistics', label: '物流配置' },
-  { name: 'brand', label: '商品品牌' },
-  { name: 'unit', label: '计量单位' },
-  { name: 'customer-category', label: '客户类别' },
-  { name: 'customer-grade', label: '客户等级' },
-  { name: 'supplier-category', label: '供应商类别' }
+type Tab = ListKey | 'basic' | 'fun' | 'logistics'
+const sections: { key: Tab; label: string; place: string; step: string; help: string; target: string; path: string; example?: string }[] = [
+  { key: 'crCategory', label: '客户类别', place: '客户管理', step: '新增客户 → 客户类别，也可按类别筛选客户', help: '区分客户从哪里来，例如零售客户、经销商。', example: '经销商', target: '客户管理', path: '/customer-manage' },
+  { key: 'crGrade', label: '客户等级', place: '客户管理', step: '新增客户 → 客户等级，也可按等级筛选客户', help: '标记需要重点跟进的客户。等级不会自动改变销售价格。', example: '重点客户', target: '客户管理', path: '/customer-manage' },
+  { key: 'srCategory', label: '供应商类别', place: '供应商管理', step: '新增供应商 → 供应商类别，也可按类别筛选供应商', help: '按供货类型找供应商。采购时哪些商品能选这家，仍需在「供应商品」里维护。', example: '包装材料商', target: '供应商管理', path: '/supplier-manage' },
+  { key: 'brand', label: '商品品牌', place: '商品管理', step: '新增商品 → 商品品牌，也可按品牌筛选商品', help: '统一品牌写法，方便采购和销售查找同品牌的不同商品。', example: '晨光', target: '商品管理', path: '/product-manage' },
+  { key: 'unit', label: '计量单位', place: '商品管理', step: '新增商品 → 商品单位', help: '设置商品按什么单位计数。新增“箱”不会自动换算成多少件。', example: '箱', target: '商品管理', path: '/product-manage' },
+  { key: 'logistics', label: '物流公司', place: '采购与销售单据', step: '打开带物流信息的单据 → 点击物流单号左侧的公司名', help: '选择录单时能用的承运商。这里不会通知快递公司发货。', target: '销售单', path: '/sales-order' },
+  { key: 'basic', label: '名称与公告', place: '侧栏与工作台', step: '系统名称显示在左上角，公司和公告显示在工作台', help: '让同事知道正在使用哪家公司的系统，或发布盘点等内部通知。', target: '工作台', path: '/dashboard' },
+  { key: 'fun', label: '功能参数', place: '只读参考', step: '采购订单仍需按单据页面提示提交和审核', help: '这些参数尚未统一接入各业务模块，不能在这里切换业务规则。', target: '', path: '' }
 ]
-const currentTab = ref('basic')
+const basic = [
+  { key: 'name', label: '系统名称', help: '显示在侧栏顶部，建议使用简称。' },
+  { key: 'company', label: '公司名称', help: '显示在工作台，不修改客户或供应商抬头。' },
+  { key: 'notice', label: '工作台公告', help: '所有可读取设置的用户都能看到，留空即可撤下。' },
+  { key: 'icp', label: '备案信息', help: '仅在这里留档，不会自动办理备案。' }
+] as const
 
-// 功能参数表格数据
-const functionRows = ref([
-  {
-    key: 'autoAudit',
-    name: '自动审核',
-    value: formData.function.autoAudit,
-    type: 'switch',
-    description: '启用后单据模块将自动审核'
-  },
-  {
-    key: 'enableTax',
-    name: '启用税金',
-    value: formData.function.enableTax,
-    extra: formData.function.taxRate,
-    description: '增值税税率'
-  },
-  {
-    key: 'allowNegativeInventory',
-    name: '允许负库存',
-    value: formData.function.allowNegativeInventory,
-    type: 'switch',
-    description: '启用后商品库存将允许为负数'
-  },
-  {
-    key: 'pricingMethod',
-    name: '计价方法',
-    value: formData.function.pricingMethod,
-    type: 'select',
-    options: [
-      { label: '先进先出', value: 'fifo' },
-      { label: '基础计价', value: 'base' },
-      { label: '移动平均', value: 'ma' }
-    ],
-    description: '根据实际情况选择相应计价方法'
-  },
-  {
-    key: 'accountingType',
-    name: '核算类型',
-    value: formData.function.accountingType,
-    type: 'select',
-    options: [
-      { label: '分仓核算', value: 'warehouse' },
-      { label: '总仓核算', value: 'headquarters' }
-    ],
-    description: '根据实际情况选择相应核算类型'
-  },
-  {
-    key: 'costRule',
-    name: '成本规则',
-    value: formData.function.costRule,
-    type: 'select',
-    options: [
-      { label: '结存结余', value: 'balance' },
-      { label: '辅助属性', value: 'attr' },
-      { label: '批次日期', value: 'batch' },
-      { label: '属性批次', value: 'aab' }
-    ],
-    description: '根据实际情况选择相应成本规则'
-  },
-  {
-    key: 'quantityDecimal',
-    name: '数量位数',
-    value: formData.function.quantityDecimal,
-    type: 'select',
-    options: [
-      { label: '0位小数', value: 0 },
-      { label: '1位小数', value: 1 },
-      { label: '2位小数', value: 2 },
-      { label: '3位小数', value: 3 },
-      { label: '4位小数', value: 4 }
-    ],
-    description: '全局数量小数位数范围'
-  },
-  {
-    key: 'amountDecimal',
-    name: '金额位数',
-    value: formData.function.amountDecimal,
-    type: 'select',
-    options: [
-      { label: '2位小数', value: 2 },
-      { label: '3位小数', value: 3 },
-      { label: '4位小数', value: 4 }
-    ],
-    description: '全局金额小数位数范围'
-  },
-  {
-    key: 'reportDays',
-    name: '报表天数',
-    value: formData.function.reportDays,
-    type: 'number',
-    description: '全局报表统计天数范围'
-  }
-])
-
-// 功能参数表格数据计算属性
-const functionTableDataArr = computed(() => {
-  // 每次计算时同步最新的表单数据到表格数据
-  const rows = functionRows.value.map(row => {
-    const newRow = { ...row }
-    switch (row.key) {
-      case 'autoAudit':
-        newRow.value = formData.function.autoAudit
-        break
-      case 'enableTax':
-        newRow.value = formData.function.enableTax
-        newRow.extra = formData.function.taxRate
-        break
-      case 'allowNegativeInventory':
-        newRow.value = formData.function.allowNegativeInventory
-        break
-      case 'pricingMethod':
-        newRow.value = formData.function.pricingMethod
-        break
-      case 'accountingType':
-        newRow.value = formData.function.accountingType
-        break
-      case 'costRule':
-        newRow.value = formData.function.costRule
-        break
-      case 'quantityDecimal':
-        newRow.value = formData.function.quantityDecimal
-        break
-      case 'amountDecimal':
-        newRow.value = formData.function.amountDecimal
-        break
-      case 'reportDays':
-        newRow.value = formData.function.reportDays
-        break
-    }
-    return newRow
-  })
-  return rows
+const user = useUserStore()
+const router = useRouter()
+const active = ref<Tab>('crCategory')
+const section = computed(() => sections.find(s => s.key === active.value)!)
+const canVisit = computed(() => section.value.path === '/dashboard' || section.value.path && navigationEntries(user.menus,
+  path => router.resolve(path).name !== 'NotFound').some(item => item.path === section.value.path))
+const ready = ref(false)
+const failure = ref('')
+const loading = ref(false)
+const saving = ref(false)
+const busy = computed(() => loading.value || saving.value)
+const original = ref(readSettings([]))
+const draft = ref(readSettings([]).fields)
+const input = ref('')
+const preview = ref('')
+const carrier = ref('')
+const carrierKey = ref('')
+const editIndex = ref(-1)
+const status = ref('')
+const isList = (key: Tab): key is ListKey => Object.prototype.hasOwnProperty.call(defaults, key)
+const list = computed(() => isList(active.value) ? draft.value[active.value] : [])
+const available = computed(() => list.value.length ? list.value : isList(active.value) ? defaults[active.value] : [])
+const autoDefault = computed(() => ['crCategory', 'crGrade', 'srCategory'].includes(active.value))
+const issue = computed(() => active.value === 'basic' ? '' : original.value.errors[active.value])
+const changed = computed(() => {
+  const keys: readonly SettingKey[] = active.value === 'basic' ? basicKeys : active.value === 'fun' ? [] : [active.value]
+  return keys.filter(key => JSON.stringify(draft.value[key]) !== JSON.stringify(original.value.fields[key]))
 })
-
-// 功能参数表格列配置
-const functionColumns: MyTableColumn[] = [
-  { prop: 'name', label: '功能名称', width: '200' },
-  { prop: 'config', label: '功能配置', width: '300' },
-  { prop: 'description', label: '功能说明' }
-]
-
-// 物流配置表格数据
-const logisticsTableData = computed<PageDTO<any>>(() => ({
-  total: formData.logistics.length,
-  pageIndex: 1,
-  pageSize: formData.logistics.length,
-  rows: formData.logistics
-}))
-
-// 物流配置表格列配置
-const logisticsColumns: MyTableColumn[] = [
-  { prop: 'key', label: '物流标识', width: '150' },
-  { prop: 'name', label: '物流名称', width: '150' },
-  { prop: 'enabled', label: '启用状态', width: '150' },
-  { prop: 'operate', label: '操作', width: '120' }
-]
-
-// 工具函数
-const isListConfig = (prop: string) => {
-  const listConfigs = ['brand', 'unit', 'customerCategory', 'customerGrade', 'supplierCategory']
-  return listConfigs.indexOf(prop) !== -1
-}
-
-const getListConfigTitle = (prop: string) => {
-  const titles: Record<string, string> = {
-    brand: '商品品牌',
-    unit: '计量单位',
-    customerCategory: '客户类别',
-    customerGrade: '客户等级',
-    supplierCategory: '供应商类别'
-  }
-  return titles[prop] || prop
-}
-
-const getProtectedItems = (prop: string) => {
-  const protectedItems: Record<string, string[]> = {
-    customerCategory: ['常规类别'],
-    customerGrade: ['常规等级'],
-    supplierCategory: ['常规类别']
-  }
-  return protectedItems[prop] || []
-}
-
-const getReservedItems = (prop: string) => {
-  const reservedItems: Record<string, string[]> = {
-    unit: ['多单位', '-1'],
-    customerCategory: ['常规类别'],
-    customerGrade: ['常规等级'],
-    supplierCategory: ['常规类别']
-  }
-  return reservedItems[prop] || []
-}
-
-// 事件处理函数
-const getCurrentTabLabel = () => {
-  const tab = tabs.find((t) => t.name === currentTab.value)
-  return tab ? tab.label : '系统设置'
-}
-
-// 测试当前数据状态
-const handleTestData = () => {
-  console.log('🧪 当前表单数据:', JSON.parse(JSON.stringify(formData)))
-  console.log('🧪 当前功能参数表格数据:', functionTableDataArr.value)
-}
-
-// 功能参数变更处理
-const handleFunctionChange = (row: any) => {
-  console.log('功能参数变更:', row.key, '值:', row.value, '额外值:', row.extra)
-  
-  switch (row.key) {
-    case 'autoAudit':
-      formData.function.autoAudit = Boolean(row.value)
-      break
-    case 'enableTax':
-      formData.function.enableTax = Boolean(row.value)
-      if (row.extra !== undefined && row.extra !== null) {
-        formData.function.taxRate = Number(row.extra) || 13
-      }
-      break
-    case 'allowNegativeInventory':
-      formData.function.allowNegativeInventory = Boolean(row.value)
-      break
-    case 'pricingMethod':
-      formData.function.pricingMethod = String(row.value || 'fifo')
-      break
-    case 'accountingType':
-      formData.function.accountingType = String(row.value || 'warehouse')
-      break
-    case 'costRule':
-      formData.function.costRule = String(row.value || 'balance')
-      break
-    case 'quantityDecimal':
-      formData.function.quantityDecimal = Number(row.value) || 2
-      break
-    case 'amountDecimal':
-      formData.function.amountDecimal = Number(row.value) || 2
-      break
-    case 'reportDays':
-      formData.function.reportDays = Number(row.value) || 365
-      break
-  }
-  
-  // 立即更新表格数据
-  updateFunctionRows()
-}
-
-// 添加更新函数行数据的函数
-const updateFunctionRows = () => {
-  functionRows.value.forEach(row => {
-    switch (row.key) {
-      case 'autoAudit':
-        row.value = formData.function.autoAudit
-        break
-      case 'enableTax':
-        row.value = formData.function.enableTax
-        row.extra = formData.function.taxRate
-        break
-      case 'allowNegativeInventory':
-        row.value = formData.function.allowNegativeInventory
-        break
-      case 'pricingMethod':
-        row.value = formData.function.pricingMethod
-        break
-      case 'accountingType':
-        row.value = formData.function.accountingType
-        break
-      case 'costRule':
-        row.value = formData.function.costRule
-        break
-      case 'quantityDecimal':
-        row.value = formData.function.quantityDecimal
-        break
-      case 'amountDecimal':
-        row.value = formData.function.amountDecimal
-        break
-      case 'reportDays':
-        row.value = formData.function.reportDays
-        break
-    }
-  })
-}
-
-const handleLogisticsChange = () => {
-  // 物流配置变化处理
-}
-
-const handleAddLogistics = () => {
-  const newItem = {
-    key: `custom_${Date.now()}`,
-    name: '自定义物流',
-    enabled: false
-  }
-  formData.logistics.push(newItem)
-}
-
-const handleDeleteLogistics = (row: any) => {
-  const index = formData.logistics.findIndex(item => item.key === row.key)
-  if (index > -1) {
-    formData.logistics.splice(index, 1)
-    ElMessage.success('删除成功')
-  }
-}
-
-// 获取系统设置
-const fetchSystemSettings = (): Promise<void> => {
-  return getSystemSettings().then(res => {
-    console.log('获取系统设置接口完整响应:', res)
-    console.log('响应数据 data 字段:', res.data)
-    
-    if (res.code === 10000) {
-      // 检查数据是否存在
-      if (!res.data || res.data.length === 0) {
-        console.warn('后端返回空数据数组，使用默认值')
-        ElMessage.info('暂无系统配置数据，使用默认值')
-        return
-      }
-      
-      // 使用数据转换器将后端格式转换为前端格式
-      const transformedData = SystemConfigTransformer.transformFromApiFormat(res.data || [])
-      console.log('转换后的数据:', transformedData)
-      
-      // 详细检查每个字段
-      console.log('🔍 基础信息:', transformedData.basic)
-      console.log('🔍 功能参数:', transformedData.function)
-      console.log('🔍 物流配置:', transformedData.logistics)
-      console.log('🔍 品牌列表:', transformedData.brand)
-      
-      // 手动合并数据，确保每个字段都被正确处理
-      if (transformedData.basic) {
-        // 修复类型错误：使用类型安全的属性访问
-        const basicKeys = Object.keys(transformedData.basic) as Array<keyof BasicConfig>
-        basicKeys.forEach(key => {
-          if (transformedData.basic[key] !== undefined) {
-            formData.basic[key] = transformedData.basic[key]
-          }
-        })
-      }
-      
-      if (transformedData.function) {
-        // 修复类型错误：使用类型安全的属性访问
-        const functionKeys = Object.keys(transformedData.function) as Array<keyof FunctionConfig>
-        functionKeys.forEach(key => {
-          if (transformedData.function[key] !== undefined) {
-              formData.function[key] = transformedData.function[key] as never
-          }
-        })
-      }
-      
-      if (transformedData.logistics && Array.isArray(transformedData.logistics)) {
-        formData.logistics = [...transformedData.logistics]
-      }
-      
-      // 列表配置 - 修复类型错误
-      const listConfigs = ['brand', 'unit', 'customerCategory', 'customerGrade', 'supplierCategory'] as const
-      listConfigs.forEach(key => {
-        if (transformedData[key] && Array.isArray(transformedData[key])) {
-          // 使用类型断言确保类型安全
-          formData[key] = [...transformedData[key] as string[]]
-        }
-      })
-      
-      // 数据加载完成后，更新功能参数表格数据
-      updateFunctionRows()
-      
-      console.log('最终表单数据:', JSON.parse(JSON.stringify(formData)))
-      ElMessage.success('配置信息加载成功')
-    } else {
-      console.error('接口返回错误:', res.message)
-      ElMessage.error(res.message || '获取配置信息失败')
-    }
-  }).catch(error => {
-    console.error('获取系统设置失败:', error)
-    ElMessage.error('获取配置信息失败，请稍后重试')
-  })
-}
-
-// 保存设置
-const handleSave = () => {
-  ElMessageBox.confirm('确定要保存系统设置吗？', '确认保存', {
-    confirmButtonText: '确定',
-    cancelButtonText: '取消',
-    type: 'warning'
-  }).then(() => {
-    // 使用数据转换器将前端格式转换为后端格式
-    const apiData = SystemConfigTransformer.transformToApiFormat(formData).filter(config => config.name !== 'fun')
-    return saveSystemSettings(apiData)
-  }).then(res => {
-    if (res.code === 10000) {
-      ElMessage.success('系统设置保存成功！')
-      // 保存成功后重新加载配置，确保数据同步
-      fetchSystemSettings()
-    } else {
-      ElMessage.error(res.message || '保存失败，请稍后重试')
-    }
-  }).catch(error => {
-    if (error !== 'cancel') {
-      console.error('保存系统设置失败:', error)
-      ElMessage.error('保存失败，请稍后重试')
-    } else {
-      ElMessage.info('已取消保存')
-    }
-  })
-}
-
-// 页面加载时获取数据
-onMounted(() => {
-  fetchSystemSettings().finally(() => {
-    // 确保表单有默认值
-    console.log('当前表单数据:', JSON.parse(JSON.stringify(formData)))
-  })
+const dirty = computed(() => !!(changed.value.length || input.value.trim() || carrier.value.trim() || carrierKey.value.trim()))
+const rules = computed(() => {
+  const f = draft.value.fun
+  const digits = f.digit as { nums?: number; money?: number } | undefined
+  const translate = (value: unknown, labels: Record<string,string>) => labels[String(value)] ?? value
+  return [
+    ['自动审核', f.examine], ['启用税金', f.tax], ['税率', f.rate == null ? undefined : f.rate + '%'],
+    ['允许负库存', f.contain], ['计价方法', translate(f.valuation, { base: '基础计价', ma: '移动平均', fifo: '先进先出' })],
+    ['核算类型', translate(f.branch, { 0: '分仓核算', 1: '总仓核算' })],
+    ['成本规则', translate(f.rule, { def: '结存结余', aux: '辅助属性', batch: '批次日期', attr_batch: '属性批次' })],
+    ['数量小数位', digits?.nums], ['金额小数位', digits?.money], ['报表天数', f.days]
+  ]
 })
+function count(key: Tab) {
+  if (key !== 'basic' && original.value.errors[key]) return '待检查'
+  if (isList(key)) return draft.value[key].length || '未配置'
+  if (key === 'logistics') return draft.value.logistics.filter(c => c.enable).length
+  return key === 'fun' ? '只读' : ''
+}
+watch([draft, input, carrier, carrierKey], () => { status.value = '' }, { deep: true, flush: 'sync' })
+function cancelInput() { input.value = ''; editIndex.value = -1 }
+function reset() {
+  draft.value = JSON.parse(JSON.stringify(original.value.fields))
+  cancelInput()
+  carrier.value = carrierKey.value = preview.value = status.value = ''
+}
+function select(key: Tab) {
+  if (key === active.value) return
+  if (dirty.value) return ElMessage.warning('请先保存或撤销本页修改')
+  active.value = key
+  reset()
+}
+function edit(index: number) {
+  editIndex.value = index
+  input.value = list.value[index]
+}
+function remove(index: number) {
+  list.value.splice(index, 1)
+  cancelInput()
+  preview.value = ''
+}
+function first(index: number) {
+  list.value.unshift(...list.value.splice(index, 1))
+  cancelInput()
+}
+function applyInput() {
+  const text = input.value.trim()
+  if (!text) return false
+  if (list.value.some((v, i) => i !== editIndex.value && v.toLowerCase() === text.toLowerCase())) {
+    ElMessage.warning('该选项已存在')
+    return false
+  }
+  if (editIndex.value < 0) list.value.push(text)
+  else list.value[editIndex.value] = text
+  cancelInput()
+  preview.value = text
+  return true
+}
+function addCarrier() {
+  const key = carrierKey.value.trim().toLowerCase()
+  const name = carrier.value.trim()
+  if (!name || !/^[a-z0-9_-]{1,32}$/.test(key) || draft.value.logistics.some(c => c.name === name || c.key.toLowerCase() === key)) {
+    ElMessage.warning('请填写不同的公司名和查询代码，代码仅支持字母、数字、短横线和下划线')
+    return false
+  }
+  draft.value.logistics.push({ key, name, enable: true })
+  carrier.value = carrierKey.value = ''
+  return true
+}
+async function load() {
+  if (busy.value || dirty.value) return
+  failure.value = ''
+  loading.value = true
+  try {
+    original.value = await refreshSettings(true)
+    reset()
+    ready.value = true
+  } catch {
+    failure.value = '未能读取系统设置，请点击重新读取。未加载的设置不能保存。'
+  } finally { loading.value = false }
+}
+onMounted(load)
+usePageRevisit(load)
+
+async function save() {
+  if (busy.value || !ready.value || issue.value || active.value === 'fun') return
+  if (isList(active.value) && input.value.trim() && !applyInput()) return
+  if (active.value === 'logistics' && (carrier.value.trim() || carrierKey.value.trim()) && !addCarrier()) return
+  if (!changed.value.length) return
+  if (active.value === 'basic') {
+    for (const key of basicKeys) {
+      draft.value[key] = draft.value[key].trim()
+      if ((key === 'name' || key === 'company') && changed.value.includes(key) && !draft.value[key]) {
+        return ElMessage.warning('系统名称和公司名称不能为空')
+      }
+    }
+  }
+  if (active.value === 'logistics' && !draft.value.logistics.some(c => c.enable)) return ElMessage.warning('请至少启用一家物流公司')
+  const changes = changed.value.map(key => ({ ...original.value.source[key], name: key, info: JSON.stringify(draft.value[key]) }))
+  if (!changes.length) return
+  if (changes.some(row => !row.id || new TextEncoder().encode(row.info).length > 1024)) {
+    return ElMessage.error('配置缺失或内容超过 1024 字节，请检查或精简后再保存')
+  }
+  saving.value = true
+  try {
+    await ElMessageBox.confirm('保存后，团队在' + section.value.place + '会看到新内容。历史资料不会改写。', '保存' + section.value.label + '？',
+      { confirmButtonText: '确认保存', cancelButtonText: '继续编辑' })
+    const latest = await refreshSettings(true)
+    if (changes.some(row => latest.source[row.name]?.id !== row.id || latest.source[row.name]?.info !== original.value.source[row.name]?.info)) {
+      status.value = '设置已被别人修改，请撤销本次修改并重新读取。'
+      return
+    }
+    const result = await saveSystemSettings(changes)
+    if (result.code !== 10000) throw Error()
+    const verified = await refreshSettings(true)
+    if (changes.some(row => JSON.stringify(verified.fields[row.name]) !== row.info || !verified.source[row.name])) throw Error()
+    original.value = verified
+    reset()
+    status.value = '已保存，可前往' + section.value.place + '查看'
+    ElMessage.success('已保存' + section.value.label)
+  } catch (e) {
+    if (e !== 'cancel' && e !== 'close') status.value = '未能确认保存结果。请保留输入，检查连接后重试。'
+  } finally { saving.value = false }
+}
 </script>
 
-<style scoped lang="scss">
-.system-settings-demo {
-  padding: 20px;
-  background-color: #f5f5f5;
-  min-height: calc(100vh - 60px);
-
-  .settings-container {
-    display: flex;
-    background-color: #fff;
-    border-radius: 4px;
-    overflow: hidden;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-
-    .settings-nav {
-      width: 180px;
-      background-color: #fafafa;
-      border-right: 1px solid #e4e7ed;
-      padding: 20px 0;
-
-      .nav-item {
-        padding: 12px 24px;
-        cursor: pointer;
-        color: #606266;
-        transition: all 0.3s;
-        border-left: 3px solid transparent;
-        position: relative;
-
-        &:hover {
-          background-color: #ecf5ff;
-          color: #409eff;
-        }
-
-        &.active {
-          background-color: #fff;
-          color: #409eff;
-          border-left-color: #409eff;
-          font-weight: 500;
-        }
-      }
-    }
-
-    .settings-content {
-      flex: 1;
-      padding: 20px;
-
-      .content-header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        margin-bottom: 24px;
-        padding-bottom: 16px;
-        border-bottom: 1px solid #e4e7ed;
-
-        h2 {
-          margin: 0;
-          font-size: 18px;
-          font-weight: 500;
-          color: #303133;
-        }
-      }
-
-      .content-body {
-        min-height: 400px;
-      }
-    }
-  }
+<style scoped>
+.settings-page {
+  --line: var(--psi-border, #dce5e8);
+  --ink: var(--psi-ink, #19334a);
+  --accent: var(--psi-accent, #08786e);
+  color: var(--ink);
+  padding: 6px 0 18px;
+  max-width: 1240px;
+  margin: 0 auto;
+  font-size: 14px;
+  line-height: 1.6;
 }
-
-// 税率配置样式
-.tax-config {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  
-  .tax-label {
-    white-space: nowrap;
-    margin-right: 8px;
-  }
-  
-  .tax-input {
-    width: 80px;
-  }
+.settings-page :is(h2, h3, p) { margin: 0; }
+.settings-page h2 { font-size: 20px; }
+.settings-page p, small { color: var(--psi-muted, #516879); margin-top: 4px; }
+small { display: block; font-size: 12px; font-weight: 400; }
+.heading, .entry, .choice, .preview, footer, nav button:not(.el-button), .actions { display: flex; align-items: center; gap: 10px; }
+.heading, nav button:not(.el-button) { justify-content: space-between; }
+.heading { flex-wrap: wrap; margin-bottom: 20px; }
+.settings-layout { display: grid; grid-template-columns: 218px minmax(0, 1fr); gap: 18px; align-items: start; }
+nav, .editor { background: white; border-radius: 14px; border: 1px solid var(--line); box-shadow: 0 4px 14px #19334a05; }
+nav { padding: 8px; display: grid; gap: 3px; }
+nav button:not(.el-button) { text-align: left; font: inherit; border: 0; background: none; padding: 10px 12px; border-radius: 9px; color: inherit; cursor: pointer; }
+nav button:not(.el-button):hover { background: #f3f7f8; }
+nav button:not(.el-button)[aria-current] { background: #e7f5f2; color: var(--accent); font-weight: 650; }
+.settings-layout nav :deep(.el-button) { margin: 0; color: #506577; }
+.count { font-size: 12px; font-variant-numeric: tabular-nums; }
+.editor { min-width: 0; padding: clamp(16px, 2vw, 28px); }
+.usage { display: flex; align-items: baseline; gap: 4px 16px; flex-wrap: wrap; background: #f0f7f7; color: #305456; padding: 13px 16px; border-radius: 9px; margin-bottom: 22px; }
+.usage strong { color: var(--accent); }
+fieldset { min-width: 0; padding: 0; border: 0; margin: 0; }
+.entry { margin-bottom: 14px; }
+.entry :deep(.el-input) { flex: 1; }
+.settings-page :deep(.el-button + .el-button) { margin-left: 0; }
+.empty { padding: 20px 12px; text-align: center; border: 1px dashed var(--line); border-radius: 8px; }
+.choice { justify-content: space-between; padding: 12px 6px; border-bottom: 1px solid var(--line); flex-wrap: wrap; overflow-wrap: anywhere; }
+.actions { margin-left: auto; }
+.tag { background: #ecf7f4; color: #176d60; font-size: 12px; padding: 2px 7px; border-radius: 6px; }
+.preview { margin: 24px 0 10px; flex-wrap: wrap; }
+.preview :deep(.el-select) { max-width: 230px; }
+.basic-field { display: grid; gap: 4px; margin-bottom: 14px; }
+footer { border-top: 1px solid var(--line); padding-top: 18px; margin-top: 24px; flex-wrap: wrap; }
+footer span { margin-right: auto; font-size: 13px; color: #456474; }
+@media (max-width: 860px) {
+  .settings-layout { grid-template-columns: minmax(0, 1fr); }
+  nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  nav button:not(.el-button) { padding: 8px; }
+  nav small { display: none; }
+  .entry { flex-wrap: wrap; }
+  .entry :deep(.el-input) { min-width: 150px; }
+  footer span { width: 100%; }
 }
 </style>
