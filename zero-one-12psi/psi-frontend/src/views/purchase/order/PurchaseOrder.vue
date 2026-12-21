@@ -31,9 +31,8 @@
           <div class="form-item">
             <label class="form-label">单据编号</label>
             <el-input
-              v-model="headerForm.documentNumber"
-              placeholder="CGD2510262244385"
-              clearable
+              readonly :title="headerForm.documentNumber" :model-value="headerForm.documentNumber"
+              placeholder="自动生成"
               class="number-input"
             />
           </div>
@@ -457,7 +456,7 @@ function restoreDraftFromStore() {
   if (savedData.headerForm) {
     headerForm.supplier = savedData.headerForm.supplier || ''
     headerForm.documentDate = savedData.headerForm.documentDate || headerForm.documentDate
-    headerForm.documentNumber = savedData.headerForm.documentNumber || ''
+    headerForm.documentNumber = savedData.headerForm.documentNumber || headerForm.documentNumber
     const sid = savedData.headerForm.supplierId
     if (sid) supplierId.value = String(sid)
   }
@@ -1040,9 +1039,7 @@ const onGridReady = (params: GridReadyEvent) => {
       if (transferData.documentDate) {
         headerForm.documentDate = transferData.documentDate
       }
-      if (transferData.documentNumber) {
-        headerForm.documentNumber = transferData.documentNumber
-      }
+      // A related document keeps its own number. Never copy it onto the new bill.
 
       // 填充表格数据
       if (transferData.tableData && Array.isArray(transferData.tableData)) {

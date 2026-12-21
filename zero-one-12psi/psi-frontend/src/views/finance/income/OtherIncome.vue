@@ -43,9 +43,8 @@
           <div class="form-item">
             <label class="form-label">单据编号</label>
             <el-input
-              v-model="headerForm.documentNumber"
+              readonly :title="headerForm.documentNumber" :model-value="headerForm.documentNumber"
               placeholder="自动生成"
-              clearable
               class="number-input"
             />
           </div>
@@ -328,6 +327,7 @@
 </template>
 
 <script setup lang="ts">
+import { generateBillNumber } from '@/utils/billNumber'
 import ButtonGroup from '@/components/mybutton/ButtonGroup.vue'
 import BusinessButton from '@/components/mybutton/BusinessButton.vue'
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -688,7 +688,7 @@ watch(
 const headerForm = reactive({
   customer: '',
   documentDate: new Date().toISOString().split('T')[0], // 默认今天
-  documentNumber: `SR${new Date().getTime().toString().slice(-8)}`
+  documentNumber: generateBillNumber('QTSRD')
 })
 
 // 审核状态管理
@@ -799,7 +799,7 @@ onMounted(() => {
 
   // 自动生成单据编号（如果为空）
   if (!headerForm.documentNumber) {
-    headerForm.documentNumber = `SR${new Date().getTime().toString().slice(-8)}`
+    headerForm.documentNumber = generateBillNumber('QTSRD')
   }
 
   // 初始计算金额

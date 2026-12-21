@@ -30,7 +30,7 @@
         :title="plan ? '确认本单核销金额和账户，点击“确认付款并核销”后才会扣款。' : id ? '草稿尚未扣款。点击“核对结算方案”，本次仅核销指定采购单。' : '已带入本单待付金额，可改为部分付款。选择账户后保存草稿。如需抵扣退货，请改用供应商统一付款。'" />
       <el-alert v-else title="请填写本次实际支付的账户和金额。退货抵扣在下一步单独核对，不作为账户付款金额填写。" type="info" :closable="false" />
       <el-form label-position="top" :disabled="busy || approved || rereadRequired" class="payment-form">
-        <el-form-item label="付款单编号"><el-input v-model="form.number" aria-label="付款单编号" maxlength="32" /></el-form-item>
+        <el-form-item label="付款单编号"><el-input readonly :title="form.number" :model-value="form.number" aria-label="付款单编号" maxlength="32" /></el-form-item>
         <el-form-item label="付款日期"><el-date-picker v-model="form.time" type="date" value-format="YYYY-MM-DD" placeholder="选择付款日期" /></el-form-item>
         <el-form-item label="供应商"><el-select v-model="form.supplier" :disabled="!!target || busy || approved || rereadRequired" filterable remote :remote-method="searchSuppliers" :loading="supplierLoading" placeholder="输入供应商名称或编号搜索" @visible-change="$event && searchSuppliers('')"><el-option v-for="option in supplierOptions" :key="option.id" :value="option.id" :label="option.number ? `${option.name}（${option.number}）` : option.name" /></el-select></el-form-item>
         <el-form-item label="单据备注"><el-input v-model="form.data" aria-label="付款备注" maxlength="256" /></el-form-item>
@@ -75,6 +75,7 @@
 </template>
 
 <script setup lang="ts">
+import { generateBillNumber } from '@/utils/billNumber'
 import { computed, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter, onBeforeRouteUpdate, onBeforeRouteLeave, type RouteLocationNormalized } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -127,7 +128,7 @@ function resetDraft() {
   target.value = undefined
   supplierRequest++;accountRequest++
   id.value = '';document.value = undefined;plan.value = undefined;allocationRows.value = [];rereadRequired.value = false;error.value = '';optionHint.value = ''
-  Object.assign(form, { number: 'FK' + Date.now() + Math.random().toString(16).slice(2, 8), time: today(), supplier: '', data: '', details: [blankLine()] });clean.value = snapshot();supplierOptions.value = [];accountOptions.value = [];editorVisible.value = true
+  Object.assign(form, { number: generateBillNumber('FKD'), time: today(), supplier: '', data: '', details: [blankLine()] });clean.value = snapshot();supplierOptions.value = [];accountOptions.value = [];editorVisible.value = true
 }
 async function openDocument(identifier: string) {
   if (busy.value) return

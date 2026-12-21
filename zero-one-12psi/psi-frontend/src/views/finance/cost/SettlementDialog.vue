@@ -46,9 +46,8 @@
         <div class="form-item">
           <label class="form-label">单据编号</label>
           <el-input
-            v-model="header.documentNumber"
+            readonly :title="header.documentNumber" :model-value="header.documentNumber"
             placeholder="自动生成"
-            clearable
             class="number-input"
           />
         </div>
@@ -309,6 +308,7 @@
 </template>
 
 <script setup lang="ts">
+import { generateBillNumber } from '@/utils/billNumber'
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 import { ref, reactive, computed, watch, onMounted, nextTick } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -359,7 +359,7 @@ const innerVisible = computed({
 /* 头部表单数据 */
 const header = reactive({
   documentDate: new Date().toISOString().split('T')[0],
-  documentNumber: `SE${new Date().getTime().toString().slice(-8)}` // 单据编号前缀改为SE（支出）
+  documentNumber: generateBillNumber('JS')
 })
 
 /* 供应商相关 */

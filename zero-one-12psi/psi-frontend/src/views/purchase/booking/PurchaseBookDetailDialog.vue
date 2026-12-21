@@ -80,10 +80,8 @@
         <div class="form-item">
           <label class="form-label">单据编号</label>
           <el-input
-            v-model="header.documentNumber"
-            :disabled="readOnlyOrder"
-            placeholder="CGDD2510262244385"
-            clearable
+            readonly :title="header.documentNumber" :model-value="header.documentNumber"
+            placeholder="自动生成"
             class="number-input"
           />
         </div>

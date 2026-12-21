@@ -42,12 +42,16 @@ describe('persisted purchase return workspace', () => {
   })
   it('reopens a saved draft without creating another and edits the exact displayed versions', async () => {
     const { wrapper } = await render('?draft=' + id)
-    try { expect(api.preview).not.toHaveBeenCalled(); await click(wrapper, '保存草稿修改'); expect(api.save).toHaveBeenCalledWith(expect.objectContaining({ id, version, sourceVersion, details: [expect.objectContaining({ id: 'line', source: 'original', nums: 1 })] })) } finally { wrapper.unmount() }
+    try { expect(api.preview).not.toHaveBeenCalled(); await click(wrapper, '保存草稿修改'); expect(api.save).toHaveBeenCalledWith(expect.objectContaining({ id, version, sourceVersion, number: '采购退货', details: [expect.objectContaining({ id: 'line', source: 'original', nums: 1 })] })) } finally { wrapper.unmount() }
   })
   it('keeps rejected input visible without fetching a new version for retry', async () => {
     api.save.mockRejectedValueOnce(new Error('来源数量已被占用'))
     const { wrapper } = await render('?draft=' + id)
-    try { await wrapper.find('input[aria-label="退货单编号"]').setValue('保留输入'); await click(wrapper, '保存草稿修改'); expect(wrapper.text()).toContain('来源数量已被占用'); expect(wrapper.find('input[aria-label="退货单编号"]').element).toHaveProperty('value', '保留输入'); expect(api.document).toHaveBeenCalledTimes(1) } finally { wrapper.unmount() }
+    try {
+      const number = wrapper.get('input[aria-label="退货单编号"]').element as HTMLInputElement
+      expect(number.readOnly).toBe(true)
+      expect(number.value).toBe('采购退货')
+      await wrapper.find('textarea[aria-label="退货备注"]').setValue('保留输入'); await click(wrapper, '保存草稿修改'); expect(wrapper.text()).toContain('来源数量已被占用'); expect(wrapper.find('textarea[aria-label="退货备注"]').element).toHaveProperty('value', '保留输入'); expect(api.document).toHaveBeenCalledTimes(1) } finally { wrapper.unmount() }
   })
   it('rejects stale source options before allowing edits to save', async () => {
     api.sourceOptions.mockResolvedValueOnce({ version: 'd'.repeat(64), sourceVersion, items: [item] })
@@ -63,7 +67,7 @@ describe('persisted purchase return workspace', () => {
   it('refuses unsaved edits instead of checking different content', async () => {
     const confirm = vi.spyOn(ElMessageBox, 'confirm')
     const { wrapper } = await render('?draft=' + id)
-    try { await wrapper.find('input[aria-label="退货单编号"]').setValue('新内容'); await click(wrapper, '核对退货单'); expect(wrapper.text()).toContain('请先保存未提交的修改'); expect(api.review).not.toHaveBeenCalled(); expect(confirm).not.toHaveBeenCalled() } finally { wrapper.unmount() }
+    try { await wrapper.find('textarea[aria-label="退货备注"]').setValue('新内容'); await click(wrapper, '核对退货单'); expect(wrapper.text()).toContain('请先保存未提交的修改'); expect(api.review).not.toHaveBeenCalled(); expect(confirm).not.toHaveBeenCalled() } finally { wrapper.unmount() }
   })
   it('posts the displayed checked version and rereads only after successful mutation', async () => {
     const doc = await api.document(); doc.header.check = 1; api.document.mockResolvedValue(doc)

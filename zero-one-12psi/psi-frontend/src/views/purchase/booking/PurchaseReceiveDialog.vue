@@ -4,7 +4,7 @@
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
     <div v-loading="loading">
       <p>来源订单：{{source.number || orderId}} · 供应商：{{source.supplierName || source.supplier}}</p>
-      <el-form inline :disabled="saving"><el-form-item label="采购单编号"><el-input v-model="number" maxlength="32" placeholder="新采购单编号" /></el-form-item><el-form-item label="收货日期"><el-date-picker v-model="date" type="date" value-format="YYYY-MM-DD" placeholder="收货日期" /></el-form-item></el-form>
+      <el-form inline :disabled="saving"><el-form-item label="采购单编号"><el-input readonly :title="number" :model-value="number" maxlength="32" placeholder="自动生成" /></el-form-item><el-form-item label="收货日期"><el-date-picker v-model="date" type="date" value-format="YYYY-MM-DD" placeholder="收货日期" /></el-form-item></el-form>
       <el-table :data="rows" border max-height="350" empty-text="没有可生成的订单明细">
         <el-table-column prop="name" label="商品" min-width="160" /><el-table-column prop="number" label="商品编号" min-width="150" /><el-table-column prop="warehouseName" label="仓库" min-width="150" />
         <el-table-column prop="nums" label="订单数量" width="100" /><el-table-column prop="handle" label="已入库" width="95" /><el-table-column prop="reserved" label="待入库占用" width="110" /><el-table-column prop="available" label="可生成" width="95" />

@@ -29,7 +29,7 @@
       <main>
         <el-form :disabled="busy || posted" label-position="top" class="head-form">
           <el-form-item label="单据编号"
-            ><el-input v-model="header.number" aria-label="单据编号" maxlength="32"
+            ><el-input readonly :title="header.number" :model-value="header.number" aria-label="单据编号" maxlength="32"
           /></el-form-item>
           <el-form-item label="业务时间"
             ><input
@@ -196,6 +196,7 @@
 </template>
 
 <script setup lang="ts">
+import { generateBillNumber } from '@/utils/billNumber'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -250,7 +251,7 @@ function fail(e: any) {
 function reset() {
   Object.keys(header).forEach((k) => delete header[k])
   Object.assign(header, {
-    number: (counting.value ? 'PD' : 'DB') + Date.now() + Math.random().toString(16).slice(2, 6),
+    number: generateBillNumber(counting.value ? 'KCPD' : 'DBD'),
     time: localTime(Date.now()),
     data: ''
   })

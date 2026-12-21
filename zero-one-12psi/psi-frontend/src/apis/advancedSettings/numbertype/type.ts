@@ -12,9 +12,9 @@ export interface ReceiptgetDTO {
   numberType?: string
   /** 编号 */
   number?: number
-  /** 查询结果包含完整编号，生成接口仅返回组成字段 */
+  /** 已保存单据原号或历史领号 */
   receipt?: string
-  /** 创建时间 */
+  /** 单据日期或历史领号日期 */
   create_time?: string
 }
 
@@ -44,36 +44,4 @@ export interface ReceiptPageJsonVO {
   message: string
   /** 数据对象 */
   data?: ReceiptPageDTO
-}
-
-/**
- * 单据编号响应
- */
-export interface ReceiptgetJsonVO {
-  /** 状态码，10000 表示成功 */
-  code: number
-  /** 提示信息 */
-  message: string
-  /** 数据对象 */
-  data?: ReceiptgetDTO
-}
-
-/**
- * 添加单据编号请求
- */
-export interface ReceiptAddNumberDTO {
-  /** 单据类型 */
-  NumberType: string
-}
-
-/**
- * 删除单据编号请求
- */
-export interface ReceiptRemoveNumberDTO {
-  /** 单据类型 */
-  numberType: string
-  /** 编号 */
-  number: number
-  /** 创建时间 */
-  create_time: string
 }

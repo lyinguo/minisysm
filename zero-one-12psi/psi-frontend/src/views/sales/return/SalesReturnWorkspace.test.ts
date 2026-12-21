@@ -169,7 +169,7 @@ describe('actual sales return draft workspace', () => {
     const confirm = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
     const wrapper = await render('?draft=' + identifier)
     try {
-      await wrapper.find('input[aria-label="退货单编号"]').setValue('CHANGED')
+      await wrapper.find('input[aria-label="退货备注"]').setValue('CHANGED')
       await button(wrapper, '核对退货单')
       expect(wrapper.text()).toContain('请先保存未提交的修改')
       expect(confirm).not.toHaveBeenCalled()
@@ -192,13 +192,16 @@ describe('actual sales return draft workspace', () => {
     const wrapper = await render()
     try {
       await button(wrapper, '开退货单')
-      await wrapper.find('input[aria-label="退货单编号"]').setValue('QA-RETURN')
+      const field = wrapper.get('input[aria-label="退货单编号"]').element as HTMLInputElement
+      expect(field.readOnly).toBe(true)
+      const number = field.value
+      expect(number).toMatch(/^XSTHD\d{17}[0-9A-Z]{7}$/)
       await wrapper.find('input[aria-label="退货数量 QA goods"]').setValue('1')
       await wrapper.find('input[aria-label="退货数量 QA goods"]').trigger('blur')
       expect((wrapper.find('input[aria-label="退货数量 QA goods"]').element as HTMLInputElement).value).toBe('1')
       expect(wrapper.text()).toContain('选中明细预计含税合计：113.0000')
       await button(wrapper, '保存退货草稿')
-      expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({ source, sourceVersion, number: 'QA-RETURN', salesReturnOrderInfos: [{ id: undefined, source: 'source-line', nums: 1, serial: '[]', data: '' }] }))
+      expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({ source, sourceVersion, number, salesReturnOrderInfos: [{ id: undefined, source: 'source-line', nums: 1, serial: '[]', data: '' }] }))
       expect(mocks.document).toHaveBeenCalledWith(identifier)
       expect(wrapper.vm.$route.query).toEqual({ draft: identifier })
       expect(mocks.document).toHaveBeenCalledTimes(1)

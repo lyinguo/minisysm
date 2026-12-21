@@ -49,7 +49,7 @@
       </div>
       <el-form class="entry-header" label-position="top" :disabled="saving">
         <el-form-item label="本次采购编号">
-          <el-input v-model="header.documentNumber" maxlength="28" placeholder="本次采购编号" />
+          <el-input readonly :title="header.documentNumber" :model-value="header.documentNumber" maxlength="28" placeholder="自动生成" />
         </el-form-item>
         <el-form-item label="单据日期">
           <el-date-picker
@@ -301,6 +301,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import { generateBillNumber } from '@/utils/billNumber'
 import OrderItemsEmpty from '@/components/workspace/OrderItemsEmpty.vue'
 import { Plus } from '@element-plus/icons-vue'
 import { usePageRevisit } from '@/composables/usePageRevisit'
@@ -325,7 +326,7 @@ const today = () => {
   const d = new Date()
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
-const newNumber = () => `CG${Date.now()}${Math.random().toString(36).slice(2, 7)}`
+const newNumber = () => generateBillNumber('CGDD')
 const cached = store.getPurchaseBookData
 // Restore before the workspace can remount this page; never copy the old header supplier onto rows.
 const header = reactive({
@@ -630,7 +631,7 @@ async function save(submit: boolean) {
   try {
     if (!rows.value.length) throw new Error('请先添加商品')
     if (!header.documentNumber.trim() || header.documentNumber.trim().length > 28)
-      throw new Error('本次采购编号应为1到28个字符')
+      throw new Error('采购编号异常，请重新开单')
     if (!header.documentDate || !header.arrivalDate || header.arrivalDate < header.documentDate)
       throw new Error('请填写日期，到货日期不能早于单据日期')
     rows.value.forEach((row, index) => {

@@ -52,7 +52,7 @@
       <el-alert v-if="readOnly" :title="approved ? '已审核单据为只读。如需修改，请先反审核，再反核对。' : checked ? '已核对单据为只读。如需修改，请先反核对，再保存修改。' : '当前无法编辑，请按上方提示处理后重新读取草稿。'" type="info" :closable="false" />
       <p class="source-caption">来源：{{ sourceLabel }}　供应商：{{ supplierLabel }} <el-tag v-if="savedId" :type="approved ? 'success' : 'info'">{{ approved ? '已审核' : checked ? '已核对' : '已保存' }}</el-tag></p>
       <el-form label-position="top" :disabled="busy || readOnly || editorLoading" class="draft-fields">
-        <el-form-item label="退货单编号" required><el-input v-model="form.number" maxlength="32" aria-label="退货单编号" /></el-form-item>
+        <el-form-item label="退货单编号" required><el-input readonly :title="form.number" :model-value="form.number" maxlength="32" aria-label="退货单编号" /></el-form-item>
         <el-form-item label="退货日期" required><el-date-picker v-model="form.time" type="datetime" value-format="YYYY-MM-DD HH:mm:ss" placeholder="选择退货日期" /></el-form-item>
         <el-form-item :label="approved ? '已入账退款金额' : '计划退款金额'"><el-input v-model.number="form.money" type="number" min="0" step="0.0001" aria-label="计划退款金额" /></el-form-item>
         <el-form-item label="单据费用"><el-input v-model.number="form.cost" type="number" min="0" step="0.0001" aria-label="单据费用" /></el-form-item>
@@ -79,7 +79,7 @@
       </section>
       <p>选中明细预计含税合计：{{ estimatedTotal }}。保存后以重新读取的金额为准。</p>
       <p class="guide">商品、仓库、单位和价格来自原采购单。取消勾选可不退该行；保存时会重新检查可退数量并计算金额。</p>
-      <el-form label-position="top" :disabled="busy || readOnly"><el-form-item label="退货备注"><el-input v-model="form.data" type="textarea" maxlength="256" show-word-limit /></el-form-item></el-form>
+      <el-form label-position="top" :disabled="busy || readOnly"><el-form-item label="退货备注"><el-input v-model="form.data" aria-label="退货备注" type="textarea" maxlength="256" show-word-limit /></el-form-item></el-form>
       </div>
       <template #footer><el-button :disabled="busy" @click="editorVisible = false">关闭</el-button><el-button v-if="savedId && !approved" :loading="busy" :disabled="busy || editorLoading || !version" @click="reviewCurrent">{{ checked ? '反核对退货单' : '核对退货单' }}</el-button><el-button v-if="savedId && (checked || approved)" :type="approved ? 'warning' : 'success'" :disabled="busy || editorLoading || !version" @click="postCurrent">{{ approved ? '反审核退货单' : '审核并入账' }}</el-button><el-button type="primary" :loading="busy" :disabled="readOnly || editorLoading || (savedId !== '' && version === '')" @click="save">{{ savedId ? '保存草稿修改' : '保存退货草稿' }}</el-button></template>
     </el-dialog>
@@ -87,6 +87,7 @@
 </template>
 
 <script setup lang="ts">
+import { generateBillNumber } from '@/utils/billNumber'
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -136,7 +137,7 @@ async function startSource(id: string, expectedVersion?: string) {
     if (preview.source !== id || preview.sourceVersion !== document.data.version || (expectedVersion && expectedVersion !== preview.sourceVersion)) throw new Error('来源采购单已变化，请重新查询并核对后选择')
     savedId.value = ''; version.value = ''; sourceId.value = id; sourceVersion.value = preview.sourceVersion; sourceLabel.value = preview.sourceNumber; supplierLabel.value = document.data.header.supplierName || preview.supplier
     rows.value = preview.items.map(item => ({ ...item, serialSelection: serialSelection(item.serial), selected: true, quantity: item.available }))
-    Object.assign(form, { number: 'CGTH' + Date.now(), time: today(), money: 0, cost: 0, account: '', data: '' })
+    Object.assign(form, { number: generateBillNumber('CGTHD'), time: today(), money: 0, cost: 0, account: '', data: '' })
     accounts.value = []; editorError.value = ''; accountError.value = ''; readOnly.value = false; checked.value = false; approved.value = false; savedSnapshot.value = ''; editorVisible.value = true; void searchAccounts('')
   } catch (error) { if (sequence === editorSequence) entryError.value = extractApiErrorMessage(error) }
   finally { if (sequence === editorSequence) editorLoading.value = false }

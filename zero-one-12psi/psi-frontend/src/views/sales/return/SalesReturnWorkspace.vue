@@ -493,7 +493,7 @@
           class="metadata"
         >
           <el-form-item label="退货单编号" required
-            ><el-input v-model="form.number" maxlength="32" aria-label="退货单编号"
+            ><el-input readonly :title="form.number" :model-value="form.number" maxlength="32" aria-label="退货单编号"
           /></el-form-item>
           <el-form-item label="退货时间" required
             ><el-date-picker
@@ -560,6 +560,7 @@
 </template>
 
 <script setup lang="ts">
+import { generateBillNumber } from '@/utils/billNumber'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useTabMemory } from '@/composables/useTabMemory'
 import { useRoute, useRouter } from 'vue-router'
@@ -1056,7 +1057,7 @@ async function startSource(id: string, expectedVersion?: string) {
       quantity: preview.items.length === 1 ? Math.min(1, Number(item.available)) : ''
     }))
     Object.assign(form, {
-      number: 'XSTH' + Date.now(),
+      number: generateBillNumber('XSTHD'),
       time: chinaTime(new Date()),
       money: 0,
       cost: 0,

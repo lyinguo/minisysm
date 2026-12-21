@@ -76,8 +76,8 @@
           <!-- 单据编号 -->
           <el-form-item label="单据编号" prop="documentNumber">
             <el-input
-              v-model="header.documentNumber"
-              placeholder="请输入单据编号"
+              readonly :title="header.documentNumber" :model-value="header.documentNumber"
+              placeholder="自动生成"
               class="number-input"
             />
           </el-form-item>
@@ -890,7 +890,7 @@ const headerFormRules: FormRules = {
   frame: [requiredText('请选择所属组织', 'change')],
   customerName: [requiredText('请选择客户', 'change')],
   documentDate: [requiredText('请选择单据日期', 'change')],
-  documentNumber: [requiredText('请输入单据编号', 'blur')]
+  documentNumber: [requiredText('单据编号未生成，请重新开单', 'blur')]
 }
 
 const formatOrderDateTime = (dateString?: string) => {

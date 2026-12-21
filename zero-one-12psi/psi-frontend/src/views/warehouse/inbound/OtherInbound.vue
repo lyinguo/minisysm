@@ -36,7 +36,7 @@
       <main>
         <el-form label-position="top" :disabled="locked" class="header-form">
           <el-form-item label="入库单号"
-            ><el-input v-model="header.number" aria-label="入库单号" maxlength="32"
+            ><el-input readonly :title="header.number" :model-value="header.number" aria-label="入库单号" maxlength="32"
           /></el-form-item>
           <el-form-item label="单据日期"
             ><el-date-picker
@@ -189,6 +189,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import { generateBillNumber } from '@/utils/billNumber'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -253,7 +254,7 @@ function reset() {
   Object.assign(header, {
     supplier: '',
     people: '',
-    number: 'QTRK' + Date.now() + Math.random().toString(16).slice(2, 6),
+    number: generateBillNumber('QTRKD'),
     time: time(Date.now()),
     type: 0,
     data: '',

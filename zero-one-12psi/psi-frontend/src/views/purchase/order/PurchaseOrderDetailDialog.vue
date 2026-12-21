@@ -56,9 +56,8 @@
         <!-- 单据编号 -->
         <el-form-item label="单据编号" class="compact-item">
           <el-input
-            v-model="header.documentNumber"
-            :disabled="readOnly"
-            placeholder="请输入单据编号"
+            readonly :title="header.documentNumber" :model-value="header.documentNumber"
+            placeholder="自动生成"
             style="width: 240px"
           />
         </el-form-item>

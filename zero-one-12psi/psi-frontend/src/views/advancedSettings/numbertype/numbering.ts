@@ -21,6 +21,7 @@ export const documentTypes = [
     label: '仓库',
     children: [
       { label: '调拨单', value: 'DBD' },
+      { label: '库存盘点单', value: 'KCPD' },
       { label: '其它入库单', value: 'QTRKD' },
       { label: '其它出库单', value: 'QTCKD' }
     ]
@@ -40,22 +41,17 @@ export const documentTypes = [
 
 export interface NumberRecord {
   type: string
-  serial: number
+  serial?: number
   date: string
   rawDate: string
   code: string
 }
 
-// 旧库会为部分类型保留 0 / 0000 的初始行，它们没有实际发号。
-export function isInitialRow(item: ReceiptgetDTO) {
-  return item.number === 0 && /^0*$/.test(item.create_time?.trim() ?? '')
-}
-
-export function toRecord(item: ReceiptgetDTO, type: string): NumberRecord {
+export function toRecord(item: ReceiptgetDTO, type: string, historical = true): NumberRecord {
   if (item.numberType && item.numberType !== type) throw new Error('单据类型不匹配')
   const rawDate = item.create_time ?? ''
   const serial = item.number
-  if (serial == null || !Number.isSafeInteger(serial) || serial < 1) throw new Error('流水号异常')
+  if (historical && (serial == null || !Number.isSafeInteger(serial) || serial < 1)) throw new Error('流水号异常')
 
   const digits = rawDate.trim()
   let date = ''
@@ -64,12 +60,11 @@ export function toRecord(item: ReceiptgetDTO, type: string): NumberRecord {
     const parsed = new Date(formatted)
     if (Number.isFinite(parsed.getTime()) && parsed.toISOString().startsWith(formatted)) date = formatted
   }
-  // 与编号服务的查询格式一致。日期异常时不拼出一个看似可用的编号。
-  const code = date ? (item.receipt?.trim() || type + digits + serial) : ''
+  // A saved document keeps its exact number even if its business date changes.
+  if (!historical) {
+    if (!item.receipt?.trim()) throw new Error('缺少单据编号')
+    return { type, date, rawDate, code: item.receipt }
+  }
+  const code = date ? (item.receipt?.trim() || type + digits + String(serial)) : ''
   return { type, rawDate, serial, date, code }
-}
-
-export function filterNumbers(rows: NumberRecord[], keyword: string) {
-  const term = keyword.trim().toUpperCase()
-  return term ? rows.filter(row => row.code.toUpperCase().includes(term) || String(row.serial).includes(term)) : rows
 }

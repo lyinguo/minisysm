@@ -143,6 +143,44 @@ def query(container, database, sql, check=True):
     return result
 
 
+DOCUMENT_TABLES = ('bor', 'buy', 'bre', 'sor', 'sell', 'sre', 'swap', 'entry', 'extry',
+                   'imy', 'omy', 'bill', 'allot', 'ice', 'oce', 'psi_inventory_count')
+
+
+def install_document_numbers(container, database):
+    """Only add missing guards. Existing rows, keys and unrelated triggers remain untouched."""
+    available = set(query(container, database,
+                          "SELECT table_name FROM information_schema.columns "
+                          "WHERE table_schema=DATABASE() AND column_name='number';").stdout.splitlines())
+    # Inventory count is provisioned lazily by the warehouse service.
+    missing = set(DOCUMENT_TABLES) - available - {'psi_inventory_count'}
+    if missing:
+        raise RuntimeError('Missing document number columns: ' + ', '.join(sorted(missing)))
+    installed = query(container, database,
+                      "SELECT trigger_name,event_object_table,action_timing,event_manipulation,action_statement "
+                      "FROM information_schema.triggers WHERE trigger_schema=DATABASE() "
+                      "AND trigger_name LIKE 'psi_number_lock_%';").stdout.splitlines()
+    existing = dict(row.split('\t', 1) for row in installed)
+    guards = []
+    for table in DOCUMENT_TABLES:
+        if table not in available:
+            continue
+        name = 'psi_number_lock_' + table
+        # Binary comparison also blocks case-only edits and changes to leading zeroes.
+        body = ("BEGIN IF NOT (BINARY NEW.`number` <=> BINARY OLD.`number`) THEN "
+                "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='PSI_INTEGRITY:readonly:document_number'; "
+                "END IF; END")
+        if name in existing:
+            if existing[name] != table + '\tBEFORE\tUPDATE\t' + body:
+                raise RuntimeError('Unexpected existing trigger: ' + name)
+            continue
+        guards.append(f'CREATE TRIGGER `{name}` BEFORE UPDATE ON `{table}` FOR EACH ROW {body}$$')
+    if guards:
+        query(container, database, 'SET SESSION lock_wait_timeout=5;\nDELIMITER $$\n' +
+              '\n'.join(guards) + '\nDELIMITER ;\n')
+    print('Document number locks added:', len(guards))
+
+
 def install(container, database):
     sql = MIGRATION.read_text(encoding='utf-8')
     digest = hashlib.sha256(sql.encode()).hexdigest()
@@ -154,6 +192,7 @@ def install(container, database):
         for table, column in refs:
             preflight.append(f'SELECT id,`{column}` FROM `{table}` LIMIT 0;')
     query(container, database, '\n'.join(preflight))
+    install_document_numbers(container, database)
     for table in ['frame', 'menu']:
         count = query(container, database, f"SELECT COUNT(*) FROM `{table}` c LEFT JOIN `{table}` p ON p.id=c.pid WHERE c.pid IS NOT NULL AND c.pid NOT IN ('','0') AND p.id IS NULL;").stdout.strip()
         if count != '0':
@@ -306,7 +345,7 @@ DELIMITER ;''')
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('action', choices=['generate', 'install', 'test', 'audit'])
+    parser.add_argument('action', choices=['generate', 'install', 'test', 'audit', 'lock-numbers'])
     parser.add_argument('--container', default='mysql8')
     parser.add_argument('--database', default='zo_psi')
     args = parser.parse_args()
@@ -317,5 +356,7 @@ if __name__ == '__main__':
         test(args.container)
     elif args.action == 'audit':
         audit(args.container, args.database)
+    elif args.action == 'lock-numbers':
+        install_document_numbers(args.container, args.database)
     else:
         install(args.container, args.database)

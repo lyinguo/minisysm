@@ -24,7 +24,7 @@
       <el-alert v-if="approved" title="已审核单据只读。反审核会按本次入账凭据撤销资金及核销；有关联费用、发票时请先处理。缺少入账凭据的历史单据需核对处理，不能自动反冲。" type="success" :closable="false" />
       <el-alert v-else title="请填写本次实际收到款项的账户和金额。退货抵扣在下一步单独核对，不作为账户收款金额填写。" type="info" :closable="false" />
       <el-form label-position="top" :disabled="busy || approved || rereadRequired" class="receipt-form">
-        <el-form-item label="收款单编号"><el-input v-model="form.number" aria-label="收款单编号" maxlength="32" /></el-form-item>
+        <el-form-item label="收款单编号"><el-input readonly :title="form.number" :model-value="form.number" aria-label="收款单编号" maxlength="32" /></el-form-item>
         <el-form-item label="收款时间"><el-date-picker v-model="form.time" type="datetime" value-format="YYYY-MM-DD HH:mm:ss" placeholder="选择收款时间" /></el-form-item>
         <el-form-item label="客户"><el-select v-model="form.customer" filterable remote :remote-method="searchCustomers" :loading="customerLoading" placeholder="输入客户名称或编号搜索" @visible-change="$event && searchCustomers('')"><el-option v-for="option in customerOptions" :key="option.id" :value="option.id" :label="option.number ? `${option.name}（${option.number}）` : option.name" /></el-select></el-form-item>
         <el-form-item label="单据备注"><el-input v-model="form.data" aria-label="收款备注" maxlength="256" /></el-form-item>
@@ -68,6 +68,7 @@
 </template>
 
 <script setup lang="ts">
+import { generateBillNumber } from '@/utils/billNumber'
 import { computed, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter, onBeforeRouteUpdate, onBeforeRouteLeave, type RouteLocationNormalized } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -111,7 +112,7 @@ async function newDraft() {
   if(typeof route.query.receipt === 'string') { const cancelled = await router.replace({ path: route.path, query: { ...route.query, receipt: undefined } });if(cancelled)return }
   customerRequest++;accountRequest++
   id.value = '';document.value = undefined;plan.value = undefined;allocationRows.value = [];rereadRequired.value = false;error.value = '';optionHint.value = ''
-  Object.assign(form, { number: 'SK' + Date.now() + Math.random().toString(16).slice(2, 8), time: today() + ' ' + new Date().toTimeString().slice(0, 8), customer: '', data: '', details: [blankLine()] });clean = snapshot();customerOptions.value = [];accountOptions.value = [];editorVisible.value = true
+  Object.assign(form, { number: generateBillNumber('SKD'), time: today() + ' ' + new Date().toTimeString().slice(0, 8), customer: '', data: '', details: [blankLine()] });clean = snapshot();customerOptions.value = [];accountOptions.value = [];editorVisible.value = true
 }
 async function openDocument(identifier: string) {
   if (busy.value) return

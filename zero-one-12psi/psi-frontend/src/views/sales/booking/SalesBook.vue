@@ -51,10 +51,9 @@
         <label
           >订单编号
           <el-input
-            v-model="number"
-            :disabled="locked"
+            readonly :title="number" :model-value="number"
             maxlength="32"
-            placeholder="请输入单据编号"
+            placeholder="自动生成"
           />
         </label>
       </div>
@@ -279,6 +278,7 @@
 </template>
 
 <script setup lang="ts">
+import { generateBillNumber } from '@/utils/billNumber'
 import { computed, nextTick, ref, watch, onMounted } from 'vue'
 import { useRouter, useRoute, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { ArrowDown, Plus } from '@element-plus/icons-vue'
@@ -352,7 +352,7 @@ const today = () => {
     String(d.getDate()).padStart(2, '0')
   ].join('-')
 }
-const newNumber = () => 'XSDD' + Date.now()
+const newNumber = () => generateBillNumber('XSDD')
 const number = ref(newNumber()),
   date = ref(today())
 const id = ref(''),

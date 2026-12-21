@@ -46,9 +46,8 @@
         <div class="form-item">
           <label class="form-label">单据编号</label>
           <el-input
-            v-model="header.documentNumber"
+            readonly :title="header.documentNumber" :model-value="header.documentNumber"
             placeholder="自动生成"
-            clearable
             class="number-input"
           />
         </div>
@@ -399,7 +398,7 @@ const isChecked = ref(false)
 /* 头部表单数据 */
 const header = reactive({
   documentDate: new Date().toISOString().split('T')[0],
-  documentNumber: `SE${new Date().getTime().toString().slice(-8)}` // 单据编号前缀改为SE（支出）
+  documentNumber: ''
 })
 
 /* 供应商相关 */
@@ -715,7 +714,7 @@ function loadRecordData(record: any) {
   // 这里根据实际的数据结构来加载记录数据
   if (record.supplier) formData.supplier = record.supplier
   if (record.billDate) header.documentDate = record.billDate
-  if (record.billNo) header.documentNumber = record.billNo
+  header.documentNumber = record.billNo || record.documentNumber || ''
   if (record.billAmount) documentFormData.documentCost = record.billAmount.toString()
   if (record.actualAmount) documentFormData.actualAmount = record.actualAmount.toString()
   if (record.paymentAmount) documentFormData.paidAmount = record.paymentAmount.toString()

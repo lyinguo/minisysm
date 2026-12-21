@@ -37,9 +37,8 @@
 
       <el-form-item label="单据编号" prop="number">
         <el-input
-          placeholder="请输入单据编号"
-          v-model="form.number"
-          clearable
+          placeholder="自动生成"
+          readonly :title="form.number" :model-value="form.number"
         ></el-input>
       </el-form-item>
 
@@ -580,6 +579,7 @@
 </template>
 
 <script setup lang="ts">
+import { generateBillNumber } from '@/utils/billNumber'
 import { ref, reactive, computed, onMounted, nextTick } from 'vue'
 import { ElMessage, type ElTable } from 'element-plus'
 import { WriteoffAPI } from '@/apis/finance'
@@ -1012,7 +1012,7 @@ const loadDocuments = async () => {
 const init = () => {
   if (props.source == null) {
     form.time = new Date().toISOString().split('T')[0]
-    form.number = 'HXD' + new Date().toISOString().replace(/[-:T.Z]/g, '').slice(2, 15)
+    form.number = generateBillNumber('HXD')
     // 初始化表格数据
     addInitialRows()
   } else {

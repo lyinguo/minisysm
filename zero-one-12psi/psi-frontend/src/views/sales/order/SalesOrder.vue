@@ -65,9 +65,8 @@
           <!-- 单据编号 -->
           <el-form-item label="单据编号" prop="documentNumber" class="form-item">
             <el-input
-              v-model="headerForm.documentNumber"
-              placeholder="请输入单据编号"
-              clearable
+              readonly :title="headerForm.documentNumber" :model-value="headerForm.documentNumber"
+              placeholder="自动生成"
               class="number-input"
             />
           </el-form-item>
@@ -782,7 +781,7 @@ const headerFormRules: FormRules = {
   frame: [requiredText('请选择所属组织', 'change')],
   customer: [requiredText('请选择客户', 'change')],
   documentDate: [requiredText('请选择单据日期', 'change')],
-  documentNumber: [requiredText('请输入单据编号', 'blur')]
+  documentNumber: [requiredText('单据编号未生成，请重新开单', 'blur')]
 }
 
 const formatOrderDateTime = (dateString?: string) => {
@@ -1092,9 +1091,7 @@ const onGridReady = (params: GridReadyEvent) => {
       if (transferData.documentDate) {
         headerForm.documentDate = transferData.documentDate
       }
-      if (transferData.documentNumber) {
-        headerForm.documentNumber = transferData.documentNumber
-      }
+      // A related document keeps its own number. Never copy it onto the new bill.
 
       // 填充表格数据
       if (transferData.tableData && Array.isArray(transferData.tableData)) {
