@@ -5,10 +5,8 @@ import com.zeroone.star.project.dto.j3.purchase.PurchaseReturnCommand;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.*;
-import org.springframework.util.DigestUtils;
 import javax.annotation.PostConstruct;
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 /** One reviewed command = return stock, source quantity, refund and supplier credit in one transaction. */
@@ -19,7 +17,8 @@ public class PurchaseReturnPostingService {
     private final PurchaseReturnDraftService drafts;
     private final PurchaseReturnSnapshotService versions;
     private final PurchaseReturnStockService stock;
-    public PurchaseReturnPostingService(JdbcTemplate db,PurchaseDocumentAccess access,PurchaseReturnDraftService drafts,PurchaseReturnSnapshotService versions,PurchaseReturnStockService stock){this.db=db;this.access=access;this.drafts=drafts;this.versions=versions;this.stock=stock;}
+    private final PurchaseReturnEvidence evidence;
+    public PurchaseReturnPostingService(PurchaseReturnEvidence evidence,JdbcTemplate db,PurchaseDocumentAccess access,PurchaseReturnDraftService drafts,PurchaseReturnSnapshotService versions,PurchaseReturnStockService stock){this.evidence=evidence;this.db=db;this.access=access;this.drafts=drafts;this.versions=versions;this.stock=stock;}
     @PostConstruct public void initialize(){
         db.execute("CREATE TABLE IF NOT EXISTS psi_purchase_return_posting (return_id VARCHAR(32) NOT NULL PRIMARY KEY,fingerprint VARCHAR(32) NOT NULL,ledger_fingerprint VARCHAR(32) NOT NULL,created_at DATETIME NOT NULL)");
     }
@@ -28,28 +27,6 @@ public class PurchaseReturnPostingService {
     private BigDecimal d(Object value){return value==null?BigDecimal.ZERO:new BigDecimal(value.toString());}
     private int n(Object value){return value instanceof Boolean?((Boolean)value?1:0):value==null?-1:((Number)value).intValue();}
     private int count(String statement,Object... args){return db.queryForObject(statement,Integer.class,args);}
-    private String digest(List<Map<String,Object>> rows){
-        StringBuilder canonical=new StringBuilder();
-        for(Map<String,Object> row:rows){canonical.append('{');for(String key:new TreeSet<>(row.keySet())){String value=Objects.toString(row.get(key),"<null>");canonical.append(key.length()).append(':').append(key).append(value.length()).append(':').append(value);}canonical.append('}');}
-        return DigestUtils.md5DigestAsHex(canonical.toString().getBytes(StandardCharsets.UTF_8));
-    }
-    private String fingerprint(Map<String,Object> head,List<Map<String,Object>> lines){
-        Map<String,Object> immutable=new LinkedHashMap<>(head);immutable.remove("examine");immutable.remove("nucleus");
-        immutable.keySet().removeIf(key->key.endsWith("_state"));List<Map<String,Object>> rows=new ArrayList<>();rows.add(immutable);rows.addAll(lines);return digest(rows);
-    }
-    private String ledgerFingerprint(String identifier){
-        List<Map<String,Object>> rows=new ArrayList<>();
-        for(String table:Arrays.asList("room_info","batch_info","serial_info","serve_info","account_info")){
-            rows.add(Collections.singletonMap("table",table));rows.addAll(db.queryForList("SELECT * FROM "+table+" WHERE type='bre' AND `class`=? ORDER BY id FOR UPDATE",identifier));
-        }
-        rows.add(Collections.singletonMap("table","summary"));
-        // Stock costs are derived by chronological replay: a legitimate backdated sale
-        // can reallocate FIFO value. Fingerprint immutable movement facts, not bct/uct
-        // or running balances; refund and physical journals remain fully protected.
-        rows.addAll(db.queryForList("SELECT id,pid,type,`class`,info,time,goods,attr,warehouse,batch,mfd,serial,direction,price,nums FROM summary WHERE type='bre' AND `class`=? ORDER BY id FOR UPDATE",identifier));
-        rows.add(Collections.singletonMap("table","bre_bill"));rows.addAll(db.queryForList("SELECT * FROM bre_bill WHERE pid=? ORDER BY id FOR UPDATE",identifier));
-        return digest(rows);
-    }
     @Transactional(rollbackFor=Exception.class,isolation=Isolation.READ_COMMITTED)
     public int post(PurchaseReturnCommand command){
         UserDTO actor=access.authorize("/purchase-return-form/approve");
@@ -65,9 +42,7 @@ public class PurchaseReturnPostingService {
             List<Map<String,Object>> markers=db.queryForList("SELECT * FROM psi_purchase_return_posting WHERE return_id=? FOR UPDATE",identifier);
             int approval=n(head.get("approval_state"));boolean target=command.getStatus()==1;
             if(approval!=0 && approval!=1)throw new IllegalStateException("退货审核状态无效");
-            if(approval==1){
-                if(markers.size()!=1 || !fingerprint(head,lines).equals(s(markers.get(0).get("fingerprint"))) || !ledgerFingerprint(identifier).equals(s(markers.get(0).get("ledger_fingerprint"))))throw new IllegalStateException("退货原入账凭据缺失或已变化，不能重复入账或自动撤销");
-            }else if(!markers.isEmpty())throw new IllegalStateException("未审核退货单存在入账凭据，请先核对");
+            evidence.require(head,lines,markers);
             if((approval==1)==target)continue;
             if(count("SELECT COUNT(*) FROM period WHERE date>=DATE(?)",head.get("time"))>0)throw new IllegalArgumentException("退货日期已结账，不能审核或反审核");
             if(lines.isEmpty() || lines.size()>200)throw new IllegalArgumentException("退货明细缺失或超过200条");
@@ -80,7 +55,7 @@ public class PurchaseReturnPostingService {
                 money(head,true);
                 int settlement=d(head.get("money")).compareTo(d(head.get("actual")))==0?2:d(head.get("money")).signum()==0?0:1;
                 db.update("UPDATE bre SET examine=1,nucleus=? WHERE id=?",settlement,identifier);
-                db.update("INSERT INTO psi_purchase_return_posting(return_id,fingerprint,ledger_fingerprint,created_at) VALUES(?,?,?,CURRENT_TIMESTAMP)",identifier,fingerprint(head,lines),ledgerFingerprint(identifier));
+                db.update("INSERT INTO psi_purchase_return_posting(return_id,fingerprint,ledger_fingerprint,created_at) VALUES(?,?,?,CURRENT_TIMESTAMP)",identifier,evidence.fingerprint(head,lines),evidence.lockedLedger(identifier));
             }else{
                 downstream(head);
                 stock.reverse(identifier);

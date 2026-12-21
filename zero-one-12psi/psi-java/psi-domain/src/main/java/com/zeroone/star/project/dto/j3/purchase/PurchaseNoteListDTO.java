@@ -23,6 +23,7 @@ public class PurchaseNoteListDTO {
     private String peopleName;
     private String userName;
     private Integer stockRecords;
+    private Boolean postingConfirmed;
     @ApiModelProperty(value = "主键ID", required = true, example = "BUY_ID_123456", position = 1)
     private String id;
 

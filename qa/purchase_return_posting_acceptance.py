@@ -23,6 +23,162 @@ class PurchaseReturnPostingSuite(PurchaseReturnReviewSuite):
         self.unchanged()
         return source, identifier
 
+    def run_browser(self):
+        from urllib.parse import urlsplit
+        from playwright.sync_api import sync_playwright, expect
+        from navigation_browser_acceptance import ROOT, sign_in
+
+        _, identifier = self.ready()
+        number = self.return_doc(identifier)['header']['number']
+        prefix = '/api/j3-purchase'
+        form = '/purchase-return-form'
+        actions = []
+        errors = []
+
+        def isolated(route):
+            request = route.request
+            path = urlsplit(request.url).path
+            if not request.url.startswith(ROOT + '/'):
+                return route.abort()
+            if path.startswith(prefix + '/'):
+                endpoint = path[len(prefix):]
+                if request.method == 'GET':
+                    if endpoint == form + '/list':
+                        endpoint += '?pageIndex=1&pageSize=10&number=' + number
+                    elif endpoint == '/purchase-note/list':
+                        endpoint += '?pageIndex=1&pageSize=10&examine=1'
+                    elif endpoint != form + '/document/' + identifier:
+                        return route.abort()
+                    return route.fulfill(json=self.request('GET', endpoint, service='purchase'))
+                if request.method == 'PUT' and endpoint == form + '/approve':
+                    payload = request.post_data_json
+                    assert payload['ids'] == [identifier]
+                    actions.append(payload['status'])
+                    return route.fulfill(json=self.request('PUT', endpoint, payload, service='purchase'))
+            if request.method in ('GET', 'HEAD') or (request.method == 'POST' and path == '/api/login/auth-login'):
+                return route.continue_()
+            errors.append(path)
+            return route.abort()
+
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(headless=True)
+            page = browser.new_page(viewport={'width': 1440, 'height': 900})
+            page.set_default_timeout(14000)
+            page.on('pageerror', lambda error: errors.append(error.name))
+            page.route('**/*', isolated)
+            page.goto(ROOT + '/login', wait_until='domcontentloaded')
+            sign_in(page)
+            page.locator('.dashboard-section-heading').first.wait_for()
+            url = ROOT + '/purchase-return?draft=' + identifier
+            page.goto(url, wait_until='domcontentloaded')
+            dialog = page.locator('.el-dialog:visible').filter(has_text='采购退货单详情')
+            def confirm(label):
+                dialog.get_by_text(label, exact=True).click()
+                page.locator('.el-message-box:visible .el-button--primary').click()
+
+            confirm('审核并入账')
+            expect(dialog.get_by_text('反审核退货单', exact=True)).to_be_visible(timeout=12000)
+            assert self.inventory() == 1 and self.balance('account', self.account) == 100
+            other = uuid.uuid4().hex
+            def move(old, new):
+                sql(self.state, 'UPDATE psi_purchase_return_posting SET return_id=' + literal(new)
+                    + ' WHERE return_id=' + literal(old))
+            move(identifier, other)
+            try:
+                page.goto(ROOT + '/purchase-return-report', wait_until='domcontentloaded')
+                row = page.locator('.return-workspace .el-table__row:visible').filter(has_text=number)
+                expect(row).to_contain_text('仅供查阅', timeout=10000)
+                expect(row.locator('input[type=checkbox]').first).to_be_disabled()
+                row.get_by_text('查看原因', exact=True).click()
+                expect(dialog).to_contain_text('缺少当时的入账记录', timeout=10000)
+                expect(dialog.get_by_text('反审核退货单', exact=True)).to_have_count(0)
+                assert actions == [1]
+            finally:
+                move(other, identifier)
+            page.goto(url, wait_until='domcontentloaded')
+            confirm('反审核退货单')
+            expect(dialog.get_by_text('审核并入账', exact=True)).to_be_visible(timeout=12000)
+            assert actions == [1, 0] and not errors, errors
+            self.unchanged()
+            browser.close()
+        print('PASS QA browser: post, blocked history, reverse, stock and balances restored')
+
+    def run_evidence(self):
+        def diagnosis():
+            source, identifier = self.ready()
+            number = self.return_doc(identifier)['header']['number']
+            source_no = sql(self.state, 'SELECT number FROM buy WHERE id=' + literal(source))
+
+            def reason(part):
+                header = self.return_doc(identifier)['header']
+                page = self.request('GET', '/purchase-return-form/list?number=' + number, service='purchase')
+                assert page.get('code') == 10000
+                rows = page['data']['rows']
+                assert len(rows) == 1 and rows[0]['id'] == identifier
+                message = header.get('postingBlock', '')
+                assert rows[0].get('postingBlock', '') == message
+                assert (part in message if part else not message), message
+                return message
+
+            def purchase_status():
+                page = self.request('GET', '/purchase-note/list?examine=1&number=' + source_no, service='purchase')
+                assert page.get('code') == 10000
+                return next(row['postingConfirmed'] for row in page['data']['rows'] if row['id'] == source)
+
+            assert purchase_status() is True
+            reason('')
+            sql(self.state, 'UPDATE bre SET nucleus=2 WHERE id=' + literal(identifier))
+            try:
+                reason('核销状态')
+                assert self.post_return([identifier], versions=self.versions([identifier]))['code'] != 10000
+                self.unchanged()
+            finally:
+                sql(self.state, 'UPDATE bre SET nucleus=0 WHERE id=' + literal(identifier))
+            assert self.post_return([identifier], versions=self.versions([identifier]))['data'] == 1
+            reason('')
+            before = self.history(identifier)
+            # Hide the exact QA receipt temporarily. Never re-create a receipt from current balances.
+            temporary = uuid.uuid4().hex
+            for table, key, value in [('psi_purchase_posting', 'purchase_id', source),
+                                      ('psi_purchase_return_posting', 'return_id', identifier)]:
+                def move(old, new):
+                    sql(self.state, 'UPDATE ' + table + ' SET ' + key + '=' + literal(new) + ' WHERE ' + key + '=' + literal(old))
+                move(value, temporary)
+                try:
+                    if value == source:
+                        assert purchase_status() is False
+                        continue
+                    message = reason('缺少当时的入账记录')
+                    for target in [0, 1]:
+                        response = self.post_return([identifier], status=target, versions=self.versions([identifier]))
+                        assert response['code'] != 10000 and message in str(response), str(response)[:140]
+                finally:
+                    move(temporary, value)
+            sql(self.state, 'UPDATE bre_info SET nums=nums+1 WHERE pid=' + literal(identifier))
+            try:
+                reason('退货单内容')
+                assert self.post_return([identifier], status=0, versions=self.versions([identifier]))['code'] != 10000
+            finally:
+                sql(self.state, 'UPDATE bre_info SET nums=nums-1 WHERE pid=' + literal(identifier))
+            where = " WHERE type='bre' AND `class`=" + literal(identifier)
+            sql(self.state, 'UPDATE account_info SET money=money+1' + where)
+            try:
+                reason('流水与审核时不一致')
+                assert self.post_return([identifier], status=0, versions=self.versions([identifier]))['code'] != 10000
+            finally:
+                sql(self.state, 'UPDATE account_info SET money=money-1' + where)
+            assert self.history(identifier) == before
+            assert self.inventory() == 1 and self.balance('account', self.account) == 100
+            assert self.balance('supplier', self.supplier) == 113
+            assert Decimal(sql(self.state, 'SELECT retreat FROM buy_info WHERE pid=' + literal(source))) == 1
+            reason('')
+            assert self.post_return([identifier], status=0, versions=self.versions([identifier]))['data'] == 1
+            self.unchanged()
+            return ['List and detail agree on missing receipt, changed document, changed refund, settled draft. '
+                    'No double posting or unsafe reversal. Original evidence permits a valid reverse.']
+        self.case('purchase.return_posting_diagnostics', diagnosis)
+        self.write_report()
+
     def run_baseline(self):
         def actual_post():
             source, identifier = self.ready()
@@ -430,9 +586,11 @@ class PurchaseReturnPostingSuite(PurchaseReturnReviewSuite):
         self.write_report()
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(); parser.add_argument('action', choices=['baseline', 'extended', 'variants', 'quantity', 'finance', 'cost', 'states', 'modes', 'scope', 'edges', 'backdated-fifo']); action = parser.parse_args().action
+    parser = argparse.ArgumentParser(); parser.add_argument('action', choices=['browser', 'evidence', 'baseline', 'extended', 'variants', 'quantity', 'finance', 'cost', 'states', 'modes', 'scope', 'edges', 'backdated-fifo']); action = parser.parse_args().action
     suite = PurchaseReturnPostingSuite(read_state())
     if action == 'baseline': suite.run_baseline()
+    elif action == 'browser': suite.run_browser()
+    elif action == 'evidence': suite.run_evidence()
     elif action == 'extended': suite.run_extended()
     elif action == 'variants': suite.run_variants()
     elif action == 'quantity': suite.run_quantity_gates()

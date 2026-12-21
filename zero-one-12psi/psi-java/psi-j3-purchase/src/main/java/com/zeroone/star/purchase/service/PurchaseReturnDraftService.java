@@ -21,8 +21,9 @@ public class PurchaseReturnDraftService {
     private final PurchaseSnapshotService sourceVersions;
     private final PurchaseReturnSnapshotService versions;
     private final PurchaseReturnPreviewService previews;
-    public PurchaseReturnDraftService(JdbcTemplate db,PurchaseDocumentAccess access,PurchaseSnapshotService sourceVersions,PurchaseReturnSnapshotService versions,PurchaseReturnPreviewService previews){
-        this.db=db;this.access=access;this.sourceVersions=sourceVersions;this.versions=versions;this.previews=previews;
+    private final PurchaseReturnEvidence evidence;
+    public PurchaseReturnDraftService(PurchaseReturnEvidence evidence,JdbcTemplate db,PurchaseDocumentAccess access,PurchaseSnapshotService sourceVersions,PurchaseReturnSnapshotService versions,PurchaseReturnPreviewService previews){
+        this.evidence=evidence;this.db=db;this.access=access;this.sourceVersions=sourceVersions;this.versions=versions;this.previews=previews;
     }
     @PostConstruct public void initialize(){
         db.execute("CREATE TABLE IF NOT EXISTS psi_purchase_return_posting (return_id VARCHAR(32) NOT NULL PRIMARY KEY,fingerprint VARCHAR(32) NOT NULL,ledger_fingerprint VARCHAR(32) NOT NULL,created_at DATETIME NOT NULL)");
@@ -181,6 +182,7 @@ public class PurchaseReturnDraftService {
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Map<String,Object> detail(String id){
         UserDTO actor=access.authorize("/purchase-return-form/detail");Map<String,Object> head=head(id,false);access.requireFrame(actor,s(head.get("frame")));
+        evidence.describe(Collections.singletonList(head));
         head.putAll(db.queryForMap("SELECT DATE_FORMAT(s.time,'%Y-%m-%d %H:%i:%s') AS timeText,o.number AS sourceNumber,c.name AS supplierName,f.name AS frameName,a.name AS accountName,p.name AS peopleName FROM bre s LEFT JOIN buy o ON o.id=s.source LEFT JOIN supplier c ON c.id=s.supplier LEFT JOIN frame f ON f.id=s.frame LEFT JOIN account a ON a.id=s.account LEFT JOIN people p ON p.id=s.people WHERE s.id=?",id));
         head.put("examine",head.get("approval_state"));head.put("check",head.get("check_state"));head.put("nucleus",head.get("settlement_state"));head.put("cse",head.get("cost_state"));head.put("invoice",head.get("invoice_state"));
         Map<String,Object> result=new LinkedHashMap<>();result.put("header",head);result.put("version",versions.version(id,false));result.put("sourceVersion",sourceVersions.version(s(head.get("source")),false));
@@ -239,6 +241,7 @@ public class PurchaseReturnDraftService {
         List<Object> paged=new ArrayList<>(args);paged.add(size);paged.add(Math.multiplyExact(page-1,size));
         List<Map<String,Object>> rows=db.queryForList("SELECT s.*,CAST(s.examine AS SIGNED) AS approval_state,CAST(s.`check` AS SIGNED) AS check_state,CAST(s.nucleus AS SIGNED) AS settlement_state,CAST(s.cse AS SIGNED) AS cost_state,CAST(s.invoice AS SIGNED) AS invoice_state,DATE_FORMAT(s.time,'%Y-%m-%d %H:%i:%s') AS timeText,c.name AS supplierName,o.number AS sourceNumber"+from+" LEFT JOIN buy o ON o.id=s.source"+where+" ORDER BY s.time DESC,s.id LIMIT ? OFFSET ?",paged.toArray());
         List<String> ids=new ArrayList<>();for(Map<String,Object> row:rows)ids.add(s(row.get("id")));Map<String,String> digest=versions.versions(ids);
+        evidence.describe(rows);
         for(Map<String,Object> row:rows){row.put("version",digest.get(s(row.get("id"))));row.put("examine",row.get("approval_state"));row.put("check",row.get("check_state"));row.put("nucleus",row.get("settlement_state"));row.put("cse",row.get("cost_state"));row.put("invoice",row.get("invoice_state"));}
         return new PageDTO<>(page,size,total,(total+size-1)/size,rows);
     }

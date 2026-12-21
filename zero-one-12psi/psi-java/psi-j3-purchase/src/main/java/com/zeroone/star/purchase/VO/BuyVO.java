@@ -17,6 +17,7 @@ public class BuyVO extends BuyDO {
     private String userName;
     private java.math.BigDecimal billMoney;
     private Integer stockRecords;
+    private Boolean postingConfirmed;
     @ApiModelProperty(value = "商品名称")
     private String goodsName;
 }

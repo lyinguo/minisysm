@@ -36,6 +36,7 @@
         (SELECT name FROM people WHERE id=b.people) AS people_name,
         (SELECT name FROM `user` WHERE id=b.`user`) AS user_name,
         (SELECT COALESCE(SUM(money),0) FROM buy_bill WHERE pid=b.id) AS bill_money,
+        EXISTS(SELECT 1 FROM psi_purchase_posting WHERE purchase_id=b.id) AS posting_confirmed,
         ((SELECT COUNT(*) FROM room_info WHERE type='buy' AND `class`=b.id)+(SELECT COUNT(*) FROM serve_info WHERE type='buy' AND `class`=b.id)) AS stock_records
         FROM
         buy b <where>

@@ -76,6 +76,54 @@ describe('persisted purchase return workspace', () => {
     const { wrapper } = await render('?draft=' + id)
     try { await click(wrapper, '审核并入账'); expect(api.post).toHaveBeenCalledWith([id], 1, version); expect(api.save).not.toHaveBeenCalled(); expect(api.document).toHaveBeenCalledTimes(3) } finally { wrapper.unmount() }
   })
+  it('keeps an approved return without posting evidence visible and read only', async () => {
+    const doc = await api.document()
+    const reason = '已审核，但缺少当时的入账记录，无法安全撤销。'
+    Object.assign(doc.header, { examine: 1, check: 1, postingBlock: reason })
+    doc.items = [{ ...item, serial: 'LEGACY-SN' }]
+    api.document.mockResolvedValue(doc)
+    api.list.mockResolvedValue({ rows: [{ ...doc.header, version }], total: 1 })
+    const { wrapper } = await render('?draft=' + id)
+    try {
+      expect(wrapper.text()).toContain(reason)
+      expect(wrapper.text()).toContain('LEGACY-SN')
+      expect(wrapper.text()).not.toContain('选择退回的原采购序列号')
+      expect(wrapper.text()).toContain('仅供查阅')
+      expect(wrapper.text()).toContain('查看原因')
+      expect(wrapper.text()).not.toContain('反审核退货单')
+      expect(wrapper.text()).not.toContain('保存草稿修改')
+      expect(wrapper.text()).not.toContain('反审核选中')
+      expect(api.sourceOptions).not.toHaveBeenCalled()
+      expect(api.post).not.toHaveBeenCalled()
+    } finally { wrapper.unmount() }
+  })
+  it('blocks settled unapproved records and unposted source purchases', async () => {
+    const doc = await api.document()
+    Object.assign(doc.header, { examine: 0, check: 1, nucleus: 2 })
+    api.document.mockResolvedValue(doc)
+    api.getList.mockResolvedValue({ code: 10000, data: { rows: [{ id: 'old', postingConfirmed: false }], total: 1 } })
+    const { wrapper } = await render('?draft=' + id)
+    try {
+      expect(wrapper.text()).toContain('已有核销状态')
+      expect(wrapper.text()).toContain('缺少入账记录')
+      expect(wrapper.text()).not.toContain('选择此来源')
+      expect(wrapper.text()).not.toContain('反核对退货单')
+      expect(wrapper.text()).not.toContain('审核并入账')
+      expect(api.preview).not.toHaveBeenCalled()
+    } finally { wrapper.unmount() }
+  })
+  it('allows reversal for a verified posted return with a completed refund', async () => {
+    const doc = await api.document()
+    Object.assign(doc.header, { examine: 1, check: 1, nucleus: 2 })
+    api.document.mockResolvedValue(doc)
+    api.post.mockResolvedValueOnce(1)
+    vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+    const { wrapper } = await render('?draft=' + id)
+    try {
+      await click(wrapper, '反审核退货单')
+      expect(api.post).toHaveBeenCalledWith([id], 0, version)
+    } finally { wrapper.unmount() }
+  })
   it('keeps rejected posting visible without silently fetching a newer version', async () => {
     const doc = await api.document(); doc.header.check = 1; api.document.mockResolvedValue(doc)
     api.post.mockRejectedValueOnce(new Error('原仓库库存不足'))
