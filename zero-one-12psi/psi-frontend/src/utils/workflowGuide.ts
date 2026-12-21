@@ -85,7 +85,14 @@ const business: Record<string, UsageGuide> = {
   '/other-inbound': guide(stock, '登记赠品等非采购入库。向供应商买货请用采购单，才能记录应付。', ['添加商品，选择入库仓库，填数量和单位成本。','保存草稿，核对后审核入库，再查库存变化。']),
   '/other-outbound': guide(stock, '登记损耗、赠出等非销售出库。发货给客户收钱时请用销售单。', ['选择出库商品、仓库和实际数量。','保存草稿，核对后审核出库，再查库存变化。']),
   '/transfer-account': guide(finance, '登记公司两个账户之间的调账，审核后才更新系统余额。', ['选择转出和转入账户，填写金额，核对预计余额。','保存草稿，确认账户方向和金额后审核入账。系统不会向银行发起转账。']),
-  '/writeoff-order': guide(finance, '核对客户的往来单据，明确这次冲抵哪几笔未结金额。', ['选择客户，新增核销明细，按核销类型选取待处理单据。','对照未核销金额填写本次数额，核对合计再保存。']),
+  '/writeoff-order': guide(finance, '选择收款、付款或查询已有的核销记录。', [
+    '收到客户货款选收款单，支付供应商选付款单。先查原单是否已登记这笔钱。',
+    '保存后核对结算方案，再确认分配金额和退货抵扣。'
+  ], '没有实际收付款时，请交财务核对，勿重复登记资金。'),
+  '/writeoff-order-report': guide(finance, '按单号查询独立核销记录。', [
+    '默认显示所有日期，可按单据编号查询，或展开更多筛选。点单号查看本行记录。',
+    '要查看随收付款完成的核销，请从原收款单或付款单核对分配明细。'
+  ]),
   '/other-income': guide(finance, '登记已经收到的其他收入。客户支付货款请用收款单。', ['选结算账户、收入类别和实际金额。多项收入可添加一行。','保存草稿后审核入账。下载试算表不会记账。']),
   '/other-expense': guide(finance, '登记已经付出的其他支出。供应商货款请用付款单。', ['选结算账户、支出类别和实际金额。多项支出可添加一行。','保存草稿后审核入账。下载试算表不会记账。']),
   '/other-income-report': guide(finance, '按单号、日期或客户定位其他收入。', ['在详情中核对结算账户和收款金额。', '审核后增加系统余额。撤销前先核对流水。']),
@@ -135,6 +142,8 @@ const reports: Record<string, string> = {
 
 type Link = { path: string; label: string }
 const related: Record<string, Link> = {
+  '/writeoff-order-report': { path: '/writeoff-order', label: '选择结算业务' },
+  '/writeoff-order': { path: '/writeoff-order-report', label: '查核销记录' },
   '/report/purchase/order-followup': { path: '/purchase-booking-report', label: '查订单与收货' },
   '/report/sales/order-followup': { path: '/sales-booking-report', label: '查订单与发货' },
   '/inventory-query': { path: '/report/warehouse/receipt-detail', label: '查收发明细' },

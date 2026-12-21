@@ -18,6 +18,7 @@ GROUPS = {
         'other_cash --browser --require-posting',
         'cash_operations',
         'period_cash',
+        'writeoff_settlement',
     ],
     'staff': [
         'acceptance users',
