@@ -30,6 +30,8 @@
         </template>
         <strong>{{ pageTitle }}</strong>
       </div>
+      <el-button v-if="route.path !== indexPath" link class="back-home" aria-label="返回工作台"
+        :icon="House" @click="navigate(indexPath)">工作台</el-button>
       <NavigationSearch @navigate="navigate" />
       <el-tooltip content="重新加载当前页面" effect="light" placement="bottom">
         <el-button link class="nav-btn" aria-label="刷新当前页面" @click="handleReload">
@@ -112,14 +114,16 @@
                     <span>{{ i.text }}</span>
                   </div>
                   <el-button
-                    v-if="i.hasReport"
+                    v-if="i.hasReport && isNavigableMenuPath(reportPath(i))"
+                    :aria-label="i.text + reportAction(i)"
+                    :title="documentTask(reportPath(i))?.purpose || i.text + '报表'"
                     class="sub-menu-report-btn"
                     type="primary"
                     size="small"
                     text
                     @click.stop="openReport(i)"
                   >
-                    报表
+                    {{ reportAction(i) }}
                   </el-button>
                 </div>
               </template>
@@ -153,14 +157,16 @@
                   <span>{{ i.text }}</span>
                 </div>
                 <el-button
-                  v-if="i.hasReport"
+                  v-if="i.hasReport && isNavigableMenuPath(reportPath(i))"
+                  :aria-label="i.text + reportAction(i)"
+                  :title="documentTask(reportPath(i))?.purpose || i.text + '报表'"
                   class="report-btn"
                   type="primary"
                   size="small"
                   text
                   @click.stop="openReport(i)"
                 >
-                  报表
+                  {{ reportAction(i) }}
                 </el-button>
               </div>
             </el-menu-item>
@@ -272,6 +278,7 @@ import type { MenuInstance, TabPaneName, TabsPaneContext } from 'element-plus'
 import type { Menu } from '@/apis/login/type'
 import { useRenderIcon } from '@/components/ReIcon/src/hooks'
 import WorkspacePages from '@/components/workspace/WorkspacePages.vue'
+import { documentTask, pageLabel, reportPath } from '@/utils/documentTasks'
 import { sidebarGroups, usageGuide } from '@/utils/workspaceNavigation'
 import { resetWorkspace } from '@/stores/resetWorkspace'
 import { pendingReads } from '@/plugins/http'
@@ -332,7 +339,7 @@ const route = useRoute()
 // 标签页数据
 const groupName = computed(() => usageGuide(route.path).group)
 const pageTitle = computed(() =>
-  route.path === '/dashboard' ? '工作台' : String(route.meta.label || groupName.value)
+  route.path === '/dashboard' ? '工作台' : pageLabel(route.path, String(route.meta.label || groupName.value))
 )
 const tabstore = useTabStore()
 const { tabs, indexPath } = storeToRefs(tabstore)
@@ -363,8 +370,8 @@ onUnmounted(() => {
   if (ustore.getToken == null) resetWorkspace()
 })
 
-function reportPath(item: Menu) {
-  return item.reportHref || (item.href ? item.href + '-report' : '')
+function reportAction(item: Menu) {
+  return documentTask(reportPath(item)) ? '查单' : '报表'
 }
 
 const menuActivePath = computed(() => {
@@ -377,7 +384,7 @@ const menuActivePath = computed(() => {
 watch(
   () => route.fullPath,
   (fullPath) => {
-    const label = typeof route.meta.label === 'string' ? route.meta.label : undefined
+    const label = pageTitle.value
     tabstore.syncRouteTab(route.path, label, fullPath)
     if (window.innerWidth <= 720) isCollapse.value = true
   },
@@ -725,10 +732,11 @@ async function handleLogout() {
 .sub-menu-report-btn {
   font-size: 12px;
   padding: 0 7px;
-  height: 23px;
+  height: 27px;
   margin-left: 4px;
-  color: #b3d4d2 !important;
-  background: #ffffff10 !important;
+  font-weight: 600;
+  color: #d4fbf4 !important;
+  background: #23525b !important;
   border-radius: 5px;
 }
 .el-menu-item.is-active .report-btn {
@@ -833,7 +841,15 @@ async function handleLogout() {
     background: var(--psi-accent);
   }
 }
+.header-nav .back-home { display: none; }
 @media (max-width: 1000px) {
+  .header-nav .back-home {
+    display: inline-flex;
+    margin: 0;
+    height: 40px;
+    color: var(--psi-accent);
+    font-weight: 600;
+  }
   .header-nav {
     gap: 10px;
   }

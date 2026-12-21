@@ -33,6 +33,7 @@ import {
   TopRight,
   InfoFilled
 } from '@element-plus/icons-vue'
+import DocumentShortcuts from '@/components/workspace/DocumentShortcuts.vue'
 import GettingStarted from '@/components/workspace/GettingStarted.vue'
 import { useUserStore } from '@/stores/user'
 import { navigationEntries } from '@/utils/workspaceNavigation'
@@ -431,6 +432,7 @@ onBeforeUnmount(() => {
       :closable="false"
       show-icon
     />
+    <DocumentShortcuts :entries="destinations" />
     <section aria-label="今日经营概览">
       <div class="dashboard-section-heading">
         <h2>今日经营概览</h2>

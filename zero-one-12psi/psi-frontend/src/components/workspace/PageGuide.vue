@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { QuestionFilled, Calendar, List, Plus } from '@element-plus/icons-vue'
 import LogisticsArt from './LogisticsArt.vue'
+import { pageLabel } from '@/utils/documentTasks'
 import { navigationEntries, usageGuide } from '@/utils/workspaceNavigation'
 import { useUserStore } from '@/stores/user'
 const route = useRoute()
@@ -38,7 +39,7 @@ const relatedPage = computed(() => {
 const open = ref(false)
 const guide = computed(() => usageGuide(route.path))
 const title = computed(() =>
-  route.path === '/dashboard' ? '工作台' : String(route.meta.label || guide.value.group)
+  route.path === '/dashboard' ? '工作台' : pageLabel(route.path, String(route.meta.label || guide.value.group))
 )
 watch(
   () => route.path,

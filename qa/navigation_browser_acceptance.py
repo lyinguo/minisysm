@@ -98,6 +98,7 @@ def verify_workspace_layout(page):
               view.scrollWidth <= view.clientWidth + 1 && canvas &&
               Math.abs(canvas.offsetWidth - chart.clientWidth) < 2
         }""")
+    check_document_shortcuts(page)
     for label, target in [('新建销售订单', '/sales-booking'), ('新建采购订单', '/purchase-booking')]:
         page.get_by_role('button', name=label, exact=True).click()
         page.wait_for_url(ROOT + target)
@@ -109,7 +110,7 @@ def verify_workspace_layout(page):
           const rect = button.getBoundingClientRect()
           return button.contains(document.elementFromPoint(rect.x + rect.width/2, rect.y + rect.height/2))
         }"""), target
-        page.locator('[id="tab-/dashboard"]').click()
+        page.get_by_role('button', name='返回工作台', exact=True).click()
         page.locator('.welcome').wait_for()
     page.get_by_role('button', name='展开导航').click()
     menu = page.locator('.sidebar-menu')
@@ -130,6 +131,30 @@ def verify_workspace_layout(page):
         }"""), name
     assert not errors, errors
     print('PASS dashboard links, trends, chart resizing at 1280/768/390, mobile navigation', flush=True)
+
+
+def check_document_shortcuts(page):
+    panel = page.locator('.document-shortcuts')
+    panel.wait_for()
+    for group, label in [('仓库', '调拨单'), ('资金', '收款单'), ('采购', '采购订单'), ('销售', '销售订单')]:
+        panel.get_by_role('button', name=group, exact=True).click()
+        panel.locator('.shortcuts button').filter(has_text=label).first.wait_for()
+        assert panel.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    panel.locator('.shortcuts button').filter(has_text='销售订单').first.click()
+    page.wait_for_url(ROOT + '/sales-booking-report')
+    page.get_by_role('heading', name='销售订单 · 查单', exact=True).wait_for()
+    assert '销售订单 · 查单' in page.locator('[id="tab-/sales-booking-report"]').inner_text()
+    search = page.locator('.navigation-search input').first
+    for query, name, target in [('收货', '采购订单 · 查单', '/purchase-booking-report'),
+                                ('销售单报表', '销售单 · 查单', '/sales-order-report')]:
+        search.click()
+        search.fill(query)
+        page.locator('.navigation-search__label:visible').filter(has_text=name).first.click()
+        page.wait_for_url(ROOT + target)
+        page.get_by_role('heading', name=name, exact=True).wait_for()
+    page.get_by_role('button', name='返回工作台', exact=True).click()
+    page.locator('.welcome').wait_for()
+    print('PASS task groups, order lookup, old labels, matching tabs and headings', flush=True)
 
 
 def exercise(page, on_first_visit=None):
@@ -242,6 +267,7 @@ def exercise(page, on_first_visit=None):
     menu.get_by_text('销售订单', exact=True).click()
     check('/sales-booking')
     report = menu.locator('.el-menu-item').filter(has_text='销售订单').first.locator('.report-btn')
+    assert report.inner_text().strip() == '查单'
     with page.expect_response('**/saleOrdersList*') as initial:
         report.click()
     check('/sales-booking-report')

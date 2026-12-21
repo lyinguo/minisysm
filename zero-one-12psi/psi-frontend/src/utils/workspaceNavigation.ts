@@ -1,3 +1,4 @@
+import { pageLabel, reportPath } from './documentTasks'
 import type { Menu } from '@/apis/login/type'
 
 /** 同一父级可能分批返回同名的纯分组。仅合并导航展示，不改变原菜单和授权。 */
@@ -26,13 +27,13 @@ export function navigationEntries(menus: Menu[], exists: (path: string) => boole
   const entries = new Map<string, NavigationEntry>()
   function add(path: string | undefined, label: string, group: string) {
     if (!path?.startsWith('/') || path.startsWith('//') || !exists(path)) return
-    if (!entries.has(path)) entries.set(path, { path, label, group })
+    if (!entries.has(path)) entries.set(path, { path, label: pageLabel(path, label), group })
   }
   function visit(items: Menu[], parents: string[] = []) {
     for (const item of items) {
       const group = parents.join(' / ')
       add(item.href, item.text, group)
-      if (item.hasReport) add(item.reportHref || (item.href ? item.href + '-report' : undefined), item.text + '报表', group)
+      if (item.hasReport) add(reportPath(item), item.text + '报表', group)
       if (item.children?.length) visit(item.children, [...parents, item.text])
     }
   }

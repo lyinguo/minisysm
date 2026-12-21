@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Search } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
+import { documentTask, matchingEntries } from '@/utils/documentTasks'
 import { navigationEntries } from '@/utils/workspaceNavigation'
 const emit = defineEmits<{ navigate: [path: string] }>()
 const router = useRouter()
@@ -14,6 +15,9 @@ const entries = computed(() =>
     return match.matched.length > 0 && match.name !== 'NotFound'
   })
 )
+const keyword = ref('')
+const results = computed(() => matchingEntries(entries.value, keyword.value))
+function filterMenus(value: string) { keyword.value = value }
 function navigate(path: string) {
   if (entries.value.some((entry) => entry.path === path)) emit('navigate', path)
   selected.value = undefined
@@ -26,7 +30,9 @@ function navigate(path: string) {
     filterable
     clearable
     aria-label="搜索功能"
-    placeholder="搜索功能或菜单"
+    placeholder="搜索功能，如收货、审核、查单"
+    :filter-method="filterMenus"
+    @visible-change="open => { if (!open) keyword = '' }"
     no-match-text="没有匹配的功能，请换个关键词"
     no-data-text="暂无可用菜单入口"
     @change="navigate"
@@ -35,13 +41,13 @@ function navigate(path: string) {
       ><el-icon><Search /></el-icon
     ></template>
     <el-option
-      v-for="entry in entries"
+      v-for="entry in results"
       :key="entry.path"
       :value="entry.path"
       :label="[entry.group, entry.label].filter(Boolean).join(' / ')"
     >
       <span class="navigation-search__label">{{ entry.label }}</span
-      ><span class="navigation-search__group">{{ entry.group }}</span>
+      ><span class="navigation-search__group">{{ documentTask(entry.path)?.purpose || entry.group }}</span>
     </el-option>
   </el-select>
 </template>
@@ -68,9 +74,9 @@ function navigate(path: string) {
   color: #26344a;
 }
 .navigation-search__group {
-  color: #8a95a6;
+  color: #576e7a;
   font-size: 12px;
-  margin-left: 16px;
+  margin-left: 10px;
 }
 @media (max-width: 720px) {
   .navigation-search {
