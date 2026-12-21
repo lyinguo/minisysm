@@ -15,7 +15,7 @@ class SplitSuite(BookingDraftSuite):
         row=self.order_body()['purchaseOrderInfoDTOList'][0]
         return dict(number='QASPLIT'+uuid.uuid4().hex[:18],time='2026-11-15',arrival='2026-11-16',rows=[dict(row,supplier=self.supplier),dict(row,supplier=self.other),dict(row,supplier=self.supplier)])
     def split(self,body):return self.request('POST','/purchase-order/split',body,service='purchase')
-    def count(self,body):return int(sql(self.state,'SELECT COUNT(*) FROM bor WHERE number LIKE '+literal(body['number']+'-%')+';'))
+    def count(self,body):return int(sql(self.state,'SELECT COUNT(*) FROM bor WHERE number='+literal(body['number'])+' OR number LIKE '+literal(body['number']+'-%')+';'))
     def run(self):
         def ordinary():
             self.setup();body=self.body();result=self.split(body);assert result.get('code')==10000 and len(result['data'])==2

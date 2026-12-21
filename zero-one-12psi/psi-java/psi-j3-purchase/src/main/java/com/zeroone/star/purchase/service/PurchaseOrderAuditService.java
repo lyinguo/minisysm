@@ -157,7 +157,14 @@ public class PurchaseOrderAuditService {
     }
     /** Acquire buy before bor, even when the drafts and their submissions share one transaction. */
     @Transactional(propagation=org.springframework.transaction.annotation.Propagation.MANDATORY)
-    public void lockForSubmission(){ lock(); }
+    public void lockForBatch(String number){
+        lock();
+        // Replaying a batch must not change its shape from single to split or vice versa.
+        String pattern=number.replace("!","!!").replace("%","!%").replace("_","!_")+"-___";
+        if(!db.queryForList("SELECT id FROM bor WHERE number=? OR (number LIKE ? ESCAPE '!' "
+            +"AND RIGHT(number,3) REGEXP '^[0-9]{3}$') LIMIT 1 FOR UPDATE",number,pattern).isEmpty())
+            throw new IllegalArgumentException("本次采购编号已保存，请按编号查询原订单，不要重复开单");
+    }
     private void lock(){
         for(String scope:Arrays.asList("buy","bor")) {
             db.update("INSERT INTO psi_document_write_lock(scope) VALUES(?) ON DUPLICATE KEY UPDATE scope=VALUES(scope)",scope);db.queryForObject("SELECT scope FROM psi_document_write_lock WHERE scope=? FOR UPDATE",String.class,scope);

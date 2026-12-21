@@ -23,18 +23,20 @@ public class PurchaseSplitService {
         access.authorize("/purchase-order/add");
         if(entry==null || entry.rows==null || entry.rows.isEmpty() || entry.rows.size()>200)throw new IllegalArgumentException("请填写1到200条商品明细");
         String number=entry.number==null?"":entry.number.trim();
-        if(number.isEmpty() || number.length()>28)throw new IllegalArgumentException("本次采购编号必须为1到28个字符，系统会追加拆单序号");
+        if(number.isEmpty() || number.length()>28)throw new IllegalArgumentException("本次采购编号必须为1到28个字符，多家供货商需预留分号位置");
         LocalDate date,arrival;
         try {date=LocalDate.parse(entry.time);arrival=LocalDate.parse(entry.arrival);}catch(Exception error){throw new IllegalArgumentException("请填写有效单据日期和到货日期");}
         Map<String,List<PurchaseOrderInfoDTO>> groups=new LinkedHashMap<>();
         for(Row row:entry.rows) {
             if(row==null || row.supplier==null || row.supplier.trim().isEmpty())throw new IllegalArgumentException("每行商品都必须选择供应商");
-            groups.computeIfAbsent(row.supplier,k->new ArrayList<>()).add(row);
+            groups.computeIfAbsent(row.supplier.trim(),k->new ArrayList<>()).add(row);
         }
-        if(entry.submit)orders.lockForSubmission();
+        orders.lockForBatch(number);
+        boolean canAudit = canAudit();
         List<Map<String,Object>> result=new ArrayList<>();int index=0;
         for(Map.Entry<String,List<PurchaseOrderInfoDTO>> group:groups.entrySet()) {
-            PurchaseOrderAddDTO request=new PurchaseOrderAddDTO();request.setNumber(number+String.format(java.util.Locale.ROOT,"-%03d",++index));
+            PurchaseOrderAddDTO request=new PurchaseOrderAddDTO();
+            request.setNumber(groups.size()==1 ? number : number+String.format(Locale.ROOT,"-%03d",++index));
             request.setTime(date);request.setArrival(arrival);request.setSupplier(group.getKey());request.setPeople(entry.people);request.setData(entry.data);
             request.setPurchaseOrderInfoDTOList(group.getValue());
             String id=drafts.create(request);
@@ -45,6 +47,7 @@ public class PurchaseSplitService {
         Map<String,String> versions=orders.versions(ids);
         for(Map<String,Object> item:result) {
             String id=(String)item.get("id");
+            item.put("canAudit",canAudit);
             if(entry.submit) item.putAll(orders.submission(id,versions.get(id),true));
             else {
                 item.put("version",versions.get(id));
@@ -52,5 +55,31 @@ public class PurchaseSplitService {
             }
         }
         return result;
+    }
+    // Display hint only. The audit command always checks the current permission again.
+    private boolean canAudit() {
+        try {
+            access.authorize("/purchase-order/audit");
+            return true;
+        } catch (org.springframework.web.server.ResponseStatusException e) {
+            if (e.getStatus() != org.springframework.http.HttpStatus.FORBIDDEN) throw e;
+            return false;
+        }
+    }
+
+    @Data public static class Submission { private String id,version; }
+
+    @Transactional(rollbackFor=Exception.class)
+    public Map<String,Map<String,Object>> submitBatch(List<Submission> items) {
+        if (items==null || items.isEmpty() || items.size()>200)
+            throw new IllegalArgumentException("请选择1到200张采购订单");
+        Map<String,Map<String,Object>> submitted=new LinkedHashMap<>();
+        for (Submission item:items) {
+            if (item==null || submitted.containsKey(item.id))
+                throw new IllegalArgumentException("选中的采购订单缺失或重复");
+            // Reuse the single-order owner, scope, permission, version and status checks.
+            submitted.put(item.id,orders.submission(item.id,item.version,true));
+        }
+        return submitted;
     }
 }

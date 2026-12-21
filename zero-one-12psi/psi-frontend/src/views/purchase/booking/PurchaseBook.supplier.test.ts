@@ -46,7 +46,17 @@ describe('per-row supplier purchase entry',()=>{
       await flushPromises()
       expect(wrapper.text()).toContain('合并为 1 张采购订单')
       expect(wrapper.text()).toContain('301.0000')
+      expect(wrapper.text()).toContain('QA-SPLIT · 实际供应商甲')
+      expect(wrapper.text()).not.toContain('QA-SPLIT-001')
+      api.split.mockResolvedValueOnce({code:10000,data:[{id:'order-a',number:'QA-SPLIT',supplier:'supplier-a',lineCount:2}]})
       await save(wrapper)
+      expect(wrapper.find('.entry-header').exists()).toBe(false)
+      expect(wrapper.get('.saved-row').text()).toContain('商品甲')
+      expect(wrapper.get('.saved-row').text()).toContain('商品乙')
+      expect(wrapper.get('h3').text()).toContain('QA-SPLIT')
+      await wrapper.findAll('button').find(b=>b.text()==='新建下一单')!.trigger('click')
+      expect(wrapper.find('.saved-row').exists()).toBe(false)
+      expect(wrapper.get('.entry-header input').attributes('title')).not.toBe('QA-SPLIT')
       expect(api.linkSuppliers).not.toHaveBeenCalled()
       expect(api.split).toHaveBeenCalledWith(expect.objectContaining({submit:false,rows:[
         expect.objectContaining({goods:'goods-a',supplier:'supplier-a',price:100}),

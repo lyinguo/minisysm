@@ -17,27 +17,9 @@
       </div>
       <div class="toolbar-right">
         <div class="btn-join">
-          <!-- 批量操作按钮组：当有选中项时显示 -->
-          <template v-if="selected.length > 0">
-            <el-popover
-              class="btnGroupPopover"
-              placement="bottom"
-              popper-class="blockPopover"
-              trigger="click"
-            >
-              <template #reference>
-                <el-button type="info" :disabled="batchAuditBusy" :loading="batchAuditBusy">操作</el-button>
-              </template>
-              <ul>
-                <li><el-button link :disabled="batchAuditBusy" @click="onBatchExamine(0)">审核</el-button></li>
-                <li><el-button link :disabled="batchAuditBusy" @click="onBatchExamine(1)">反审核</el-button></li>
-              </ul>
-            </el-popover>
-            <el-button @click="onBatchDelete" type="info">删除</el-button>
-          </template>
           <OperationButtons
             :show-add="false"
-            :show-batch="true"
+            :show-batch="false"
             :show-refresh="false"
             :table-columns="columns"
             :import-api="handleImportFile"
@@ -49,7 +31,6 @@
             :export-detail-report-api="handleExportDetailReport"
             export-file-name="简单报表导出"
             export-detail-file-name="详细报表导出"
-            @batch="onBatch"
             @import-data="onImportData"
           />
           <el-button :loading="refreshing" type="primary" @click="onRefresh">刷新</el-button>
@@ -57,6 +38,12 @@
       </div>
     </div>
 
+    <div v-if="selected.length" class="selected-actions">
+      <strong>已选 {{ selected.length }} 张订单</strong>
+      <el-button type="primary" :disabled="batchAuditBusy" @click="onBatchExamine(0)">批量审核</el-button>
+      <el-button :disabled="batchAuditBusy" @click="onBatchExamine(1)">批量反审核</el-button>
+      <el-button :disabled="batchAuditBusy" @click="onBatchDelete" type="danger" plain>删除草稿</el-button>
+    </div>
     <!-- 表格 + 固定横向滚动条 + 状态栏 -->
     <div class="table-section">
       <!-- 表格滚动容器 -->
@@ -361,10 +348,6 @@ const onRefresh = async () => {
   }
 }
 
-const onBatch = () => {
-  ElMessage.info('打开批量操作窗口')
-}
-
 /** 处理文件导入 - 直接上传文件到接口 */
 const handleImportFile = async (file: File) => {
   try {
@@ -458,6 +441,12 @@ const onBatchExamine = async (type: 0 | 1) => {
   let committed = false
   batchAuditBusy.value = true
   try {
+    await ElMessageBox.confirm(
+      '确认' + actionName + '选中的 ' + rows.length + ' 张采购订单？' +
+      rows.map(row => row.orderNo).slice(0, 3).join('、') + (rows.length > 3 ? ' 等。' : '。') +
+      (type === 0 ? '审核订单不会入库或付款。' : '有后续业务的订单不能反审核。'),
+      '批量' + actionName, { confirmButtonText: '确认' + actionName, cancelButtonText: '返回核对' }
+    )
     const response = await PurchaseOrderAPI.auditPurchaseOrders(orderIds, type === 0 ? 1 : 0, versions)
     if (response.code !== 10000) throw new Error(response.message || '整批审核失败')
     committed = true
@@ -466,6 +455,7 @@ const onBatchExamine = async (type: 0 | 1) => {
     await purchaseSearchRef.value?.search?.()
     ElMessage.success(`${actionName}成功！共处理 ${orderIds.length} 条单据`)
   } catch (error: any) {
+    if (error === 'cancel' || error === 'close') return
     batchAuditError.value = committed ? '操作已提交，但列表刷新失败，请手动刷新核对' : error?.message || '操作失败，请刷新列表核对后重试'
     ElMessage.error(batchAuditError.value)
   } finally { batchAuditBusy.value = false }
@@ -654,6 +644,15 @@ onBeforeUnmount(() => {
   padding: 10px;
 }
 
+.selected-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  background: var(--el-color-primary-light-9);
+}
+.selected-actions .el-button { margin: 0; }
 /* 主体布局 */
 .table-section {
   flex: 1 1 auto;

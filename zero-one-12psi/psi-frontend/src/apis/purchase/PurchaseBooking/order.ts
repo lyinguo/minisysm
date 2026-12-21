@@ -365,6 +365,11 @@ export class PurchaseOrderAPI {
   static submission(id: string, version: string, submit: boolean) {
     return this.http.post<{submitted:boolean; version:string}>(`${currBaseUrl}/submission`, {id, version, submit}, {upType:DataUpType.json})
   }
+  static submitBatch(items: Array<{id: string; version: string}>) {
+    return this.http.post<Record<string, {submitted: boolean; version: string}>>(
+      `${currBaseUrl}/submit-batch`, items, {upType: DataUpType.json}
+    )
+  }
   static supplyCatalog(goods: string[]) {
     return this.http.post<{
       canManage: boolean
@@ -390,7 +395,7 @@ export class PurchaseOrderAPI {
     return this.http.post<string>(`${currBaseUrl}/supply`, {goods, supplier, enabled}, {upType:DataUpType.json})
   }
   static split(data: {submit?:boolean;number:string;time:string;arrival:string;people?:string;data?:string;rows:Array<PurchaseOrderInfoDTO & {supplier:string}>}) {
-    return this.http.post<Array<{id:string;number:string;supplier:string;lineCount:number;version:string;submitted:boolean}>>(`${currBaseUrl}/split`, data, {upType:DataUpType.json})
+    return this.http.post<Array<{id:string;number:string;supplier:string;lineCount:number;version:string;submitted:boolean;canAudit:boolean}>>(`${currBaseUrl}/split`, data, {upType:DataUpType.json})
   }
 
   /**

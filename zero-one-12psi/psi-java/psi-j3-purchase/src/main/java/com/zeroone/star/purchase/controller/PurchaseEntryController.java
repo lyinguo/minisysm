@@ -46,6 +46,10 @@ public class PurchaseEntryController {
         if(request==null || request.submit==null)throw new IllegalArgumentException("请选择提交或撤回");
         return JsonVO.success(audit.submission(request.id,request.version,request.submit));
     }
+    @PostMapping("/submit-batch")
+    public JsonVO<Map<String,Map<String,Object>>> submitBatch(@RequestBody List<PurchaseSplitService.Submission> items) {
+        return JsonVO.success(split.submitBatch(items));
+    }
     @Data public static class SupplyRequest {private String goods,supplier;private Boolean enabled;}
     @PostMapping("/supply") public JsonVO<String> set(@RequestBody SupplyRequest request) {
         if(request==null || request.enabled==null)throw new IllegalArgumentException("请选择供货关系状态");

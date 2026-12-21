@@ -108,6 +108,8 @@ class SubmissionSuite(SplitSuite, ReceiveSuite):
         success,=[reply for reply in replies if reply['code']==10000]
         order,=success['data']
         assert order['submitted'] and order['lineCount']==2 and self.count(body)==1
+        assert order['number']==body['number'] and order['canAudit'] is True
+        assert self.split(dict(self.body(),number=body['number']))['code']!=10000 and self.count(body)==1
         self.source=order['id']
         pending,=self.select(body['number'],'待审核')
         assert pending['id']==self.source and pending['version']==order['version']
@@ -134,6 +136,27 @@ class SubmissionSuite(SplitSuite, ReceiveSuite):
         assert self.send(orders[1],False)['code']==10000 and len(self.select(batch['number'],'待审核'))==1
         self.unchanged()
         print('PASS two suppliers, second submission fault rolls back entire save, retry submits both, independent withdrawal')
+
+    def batch_actions(self):
+        self.setup()
+        body=self.body()
+        orders=self.split(body)['data']
+        assert [o['number'] for o in orders]==[body['number']+'-001',body['number']+'-002']
+        assert self.split(dict(body,rows=body['rows'][:1]))['code']!=10000 and self.count(body)==2
+        command=[dict(id=o['id'],version=o['version']) for o in orders]
+        for invalid in [[],[command[0]]*2,[command[0],dict(command[1],version='0'*64)]]:
+            assert self.call('POST','submit-batch',invalid)['code']!=10000
+            assert not self.select(body['number'],'待审核')
+        result=self.call('POST','submit-batch',command)
+        assert result['code']==10000,result.get('message')
+        versions={key:value['version'] for key,value in result['data'].items() if value['submitted']}
+        ids=[o['id'] for o in orders]
+        assert set(versions)==set(ids) and len(self.select(body['number'],'待审核'))==2
+        assert self.call('POST','submit-batch',command)['code']!=10000
+        assert self.audit(ids,versions=versions)['code']==10000
+        assert len(self.select(body['number'],'已审核'))==2
+        self.unchanged()
+        print('PASS one number per supplier, cross-shape replay blocked, atomic submit rollback and approval without stock or payable')
 
     def lifecycle(self):
         self.setup()
@@ -206,6 +229,7 @@ class SubmissionSuite(SplitSuite, ReceiveSuite):
                 assert not catalog['canManage'] and {r['id'] for r in catalog['options']}=={self.supplier,self.other}
                 assert self.call('POST','supply/link-batch',dict(supplier=self.other,goods=[self.goods]))['code']==403
                 own = self.split(self.body())['data'][0]
+                assert own['canAudit'] is False
                 reply = self.send(own)
                 assert reply['code'] == 10000
                 own.update(reply['data'])
@@ -329,18 +353,69 @@ def browser_flow(page, suite):
             supplier_y, warehouse_y = [row.locator('.'+field+' .el-select__wrapper').bounding_box()['y']
                                        for field in ('supplier', 'warehouse')]
             assert abs(supplier_y - warehouse_y) < 2
+    number_input = entry.locator('.entry-header input[readonly][title]').first
+    master = number_input.input_value()
     with page.expect_response('**/purchase-order/split') as saved:
         entry.get_by_text('保存草稿',exact=True).click()
     orders = saved.value.json()['data']
-    assert len(orders) == 2
+    assert [order['number'] for order in orders]==[master+'-001',master+'-002']
     rows = entry.locator('.saved-row')
     expect(rows).to_have_count(2)
+    expect(entry.locator('.entry-header')).to_have_count(0)
+    expect(entry.locator('h3')).to_contain_text(master)
+    for width in (390,1280):
+        page.set_viewport_size(dict(width=width,height=900))
+        page.wait_for_timeout(250)
+        assert entry.evaluate('el => el.scrollWidth <= el.clientWidth + 1'),width
+    entry.get_by_role('button',name='批量提交审批（2 张）').click()
+    with page.expect_response('**/purchase-order/submit-batch') as batch:
+        page.locator('.el-message-box:visible').get_by_role('button',name='确认提交审批').click()
+    assert batch.value.json()['code']==10000
+    expect(entry.get_by_role('button',name='批量审核（2 张）')).to_be_enabled()
+    assert len(suite.select(master,'待审核'))==2
     selected = rows.filter(has_text=supplier+'B')
     untouched = rows.filter(has_text=supplier+'A')
     def confirm(row, action):
         row.get_by_role('button', name=action, exact=True).click()
         page.locator('.el-message-box:visible').get_by_role('button', name=action, exact=True).click()
-    confirm(selected, '提交审批')
+    entry.get_by_role('button',name='批量审核（2 张）').click()
+    with page.expect_response('**/purchase-order/audit') as approved:
+        page.locator('.el-message-box:visible').get_by_role('button',name='确认审核').click()
+    assert approved.value.json()['code']==10000
+    expect(rows.get_by_text('收货及入库进度',exact=True)).to_have_count(2)
+    assert len(suite.select(master,'已审核'))==2
+    suite.unchanged()
+    selected.get_by_text('收货及入库进度',exact=True).click()
+    receiving=page.locator('.el-dialog:visible').filter(has_text='本次数量').last
+    expect(receiving).to_contain_text(supplier+'B')
+    expect(receiving).to_contain_text(goods+'B')
+    with page.expect_response('**/purchase-order/receive') as draft:
+        receiving.get_by_role('button',name='生成采购草稿',exact=True).click()
+    receipt_b=draft.value.json()['data']
+    assert receipt_b['source']==next(o['id'] for o in orders if o['supplier']==suite.other)
+    expect(selected).to_contain_text(receipt_b['number'])
+    expect(selected.get_by_text('打开采购单',exact=True)).to_be_enabled()
+    expect(untouched.get_by_text('打开采购单',exact=True)).to_have_count(0)
+    suite.unchanged()
+    entry.get_by_text('新建下一单',exact=True).click()
+    expect(rows).to_have_count(0)
+    assert number_input.input_value() and number_input.input_value()!=master
+    print('PASS visible master number, two suppliers, one batch submit and approval, B only receipt, explicit fresh entry')
+
+    entry.get_by_text('添加商品',exact=True).click()
+    search.fill(goods)
+    search.press('Enter')
+    for letter in 'AB':
+        page.locator('.el-table__row:visible').filter(has_text=goods+letter).first.locator('.el-checkbox').first.click()
+    page.get_by_text('确认选择（2）').click()
+    entry.locator('.bulk-warehouse input').fill(warehouse)
+    page.locator('.el-select-dropdown__item:visible').filter(has_text=warehouse).first.click()
+    entry.get_by_role('button',name='保存并提交审批',exact=True).click()
+    with page.expect_response('**/purchase-order/split') as sent_again:
+        page.locator('.el-message-box:visible').get_by_role('button',name='确认提交',exact=True).click()
+    orders=sent_again.value.json()['data']
+    assert len(orders)==2
+    confirm(untouched, '撤回提交')
     expect(selected).to_contain_text('待审核')
     expect(untouched).to_contain_text('提交审批')
     confirm(selected, '撤回提交')
@@ -355,6 +430,13 @@ def browser_flow(page, suite):
     other_number = next(item['number'] for item in orders if item['supplier'] == suite.supplier)
     other_row = report.locator('.el-table__row').filter(has_text=other_number).first
     expect(other_row).to_contain_text('未审核')
+    expect(report.locator('.el-table__row')).to_have_count(2)
+    for line in report.locator('.el-table__row').all():
+        line.locator('.el-checkbox').first.click()
+    expect(report.locator('.selected-actions')).to_contain_text('已选 2 张订单')
+    report.get_by_role('button',name='批量审核',exact=True).click()
+    page.locator('.el-message-box:visible').get_by_role('button',name='返回核对').click()
+    assert len(suite.select(number[:-4],'待审核'))==1
     confirm(other_row, '提交审批')
     expect(other_row).to_contain_text('待审核')
     confirm(other_row, '撤回提交')
@@ -414,7 +496,9 @@ def browser_flow(page, suite):
         page.set_viewport_size(dict(width=width,height=900))
         page.wait_for_timeout(250)
         assert entry.evaluate('el => el.scrollWidth <= el.clientWidth + 1'),width
+    expected=number_input.input_value()
     submit.click()
+    expect(box).to_contain_text(expected)
     expect(box).to_contain_text('生成 1 张采购订单')
     box.get_by_role('button',name='返回核对').click()
     expect(entry.locator('.line')).to_have_count(2)
@@ -425,6 +509,12 @@ def browser_flow(page, suite):
     assert response['code']==10000,response.get('message')
     merged,=response['data']
     assert merged['submitted'] and merged['lineCount']==2 and merged['supplier']==suite.supplier
+    assert merged['number']==expected
+    expect(entry.locator('.entry-header')).to_have_count(0)
+    expect(entry.locator('h3')).to_contain_text(expected)
+    expect(entry.get_by_role('button',name='审核本单')).to_be_enabled()
+    expect(rows).to_contain_text(goods+'A')
+    expect(rows).to_contain_text(goods+'B')
     expect(rows).to_have_count(1)
     expect(rows).to_contain_text('待审核')
     assert sql(suite.state,'SELECT COUNT(DISTINCT goods) FROM bor_info WHERE warehouse='+literal(suite.warehouse)+' AND pid='+literal(merged['id']))=='2'
@@ -556,5 +646,6 @@ if __name__ == '__main__':
         run_browser(suite)
     else:
         suite.unified()
+        suite.batch_actions()
         suite.lifecycle()
         suite.rollback_and_roles()

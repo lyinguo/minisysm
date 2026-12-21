@@ -1,54 +1,18 @@
 <template>
   <section class="purchase-entry" aria-label="统一采购">
-    <section ref="savedPanel" v-if="saved.length" class="panel" aria-label="已生成采购订单">
-      <div class="bar">
-        <h3>{{ allSubmitted ? '已提交审批' : '本次已保存' }} · {{ saved.length }} 张采购订单</h3>
-        <el-button link type="primary" @click="router.push('/purchase-booking-report')"
-          >查看全部订单</el-button
-        >
-      </div>
-      <p class="saved-help" role="status">
-        {{
-          allSubmitted
-            ? '点击“查看本单”核对明细。审核人通过后，收货时点击“收货及入库进度”。'
-            : '未审核的订单请点击“提交审批”。已送审的订单可以查看进度或撤回。'
-        }}
-      </p>
-      <div v-for="order in saved" :key="order.id" class="saved-row">
-        <div>
-          <strong>{{ order.supplierName }}</strong
-          ><small>{{ order.number }}</small>
-        </div>
-        <span>{{ order.lineCount }} 行 · 含税 {{ order.total.toFixed(4) }} 元</span>
-        <el-tag :type="order.submitted ? 'warning' : 'info'">{{
-          order.submitted ? '待审核' : '未审核'
-        }}</el-tag>
-        <el-button
-          link
-          type="primary"
-          @click="router.push({ path: '/purchase-booking-report', query: { order: order.id } })"
-          >查看本单</el-button
-        >
-        <OrderSubmission
-          :id="order.id"
-          :number="order.number"
-          :supplier="order.supplierName"
-          :version="order.version"
-          :submitted="order.submitted"
-          @changed="(value) => Object.assign(order, value)"
-        />
-      </div>
+    <section v-if="saved.length" ref="savedPanel" class="panel" aria-label="已生成采购订单">
+      <PurchaseBatchResult :batch-number="savedNumber" :orders="saved" @new-order="startNext" />
     </section>
-
-    <section class="panel">
+    <section v-else class="panel">
       <div class="bar order-heading">
-        <h3>订单信息</h3>
+        <h3>采购计划</h3>
         <el-button :disabled="saving" @click="router.push('/purchase-booking-report')"
           >查询采购订单</el-button
         >
       </div>
+      <p class="flow-help">同一家供货商的多种商品合成一张订单，整单审核。到货后按实收数量开采购单，核对并审核后才入库。</p>
       <el-form class="entry-header" label-position="top" :disabled="saving">
-        <el-form-item label="本次采购编号">
+        <el-form-item :label="groups.length > 1 ? '本次采购主编号' : '采购订单编号'">
           <el-input readonly :title="header.documentNumber" :model-value="header.documentNumber" maxlength="28" placeholder="自动生成" />
         </el-form-item>
         <el-form-item label="单据日期">
@@ -257,8 +221,9 @@
             : '按 ' + groups.length + ' 家供货商生成 ' + groups.length + ' 张订单'
         }}
       </h3>
+      <p v-if="groups.length > 1">共用上方主编号，按供货商加尾号，方便分别收货和对账。可以一次送审、批量审核。</p>
       <p v-for="(group, index) in groups" :key="group.id">
-        {{ header.documentNumber }}-{{ String(index + 1).padStart(3, '0') }} · {{ group.name }} ·
+        {{ orderNumber(index) }} · {{ group.name }} ·
         {{ group.rows.length }} 行 · 含税 {{ group.total.toFixed(4) }} 元
       </p>
     </section>
@@ -315,7 +280,8 @@ import { PurchaseOrderAPI } from '@/apis/purchase/PurchaseBooking/order'
 import { purchaseSelectionRows } from '@/utils/purchaseEntry'
 import OperationPopTable from '@/components/operationpoptable/OperationPopTable.vue'
 import { takeOrder } from '@/views/sales/orderCopy'
-import OrderSubmission from './OrderSubmission.vue'
+import PurchaseBatchResult from './PurchaseBatchResult.vue'
+import type { BatchOrder } from '@/utils/purchaseEntry'
 import SupplyLinks from '@/views/basicdata/SupplyLinks.vue'
 type Row = Record<string, any>
 type Candidate = { id: string; name: string; number: string }
@@ -356,18 +322,17 @@ const loadingSupply = ref(false)
 const candidates = ref<Candidate[]>([])
 const canManage = ref(false)
 const supplyRow = ref<Row | null>(null)
-const saved = ref<
-  Array<{
-    id: string
-    number: string
-    lineCount: number
-    supplierName: string
-    total: number
-    version: string
-    submitted: boolean
-  }>
->([])
-const allSubmitted = computed(() => saved.value.every((order) => order.submitted))
+const saved = ref<BatchOrder[]>([])
+const savedNumber = ref('')
+function orderNumber(index: number) {
+  return header.documentNumber + (groups.value.length > 1 ? '-' + String(index + 1).padStart(3, '0') : '')
+}
+function startNext() {
+  saved.value = []
+  savedNumber.value = ''
+  Object.assign(header, { documentNumber: newNumber(), documentDate: today(), arrivalDate: today(), remarks: '' })
+  persist()
+}
 const goodsId = (row: Row) => String(row.goodsId || row.key || '')
 const round = (value: number) => Number(value.toFixed(4))
 function amounts(row: Row) {
@@ -650,8 +615,8 @@ async function save(submit: boolean) {
     writing.value = true
     submitting.value = submit
     if (submit) {
-      const details = groups.value.map((group) =>
-        h('li', group.name + ' · ' + group.rows.length + ' 行 · ' + group.total.toFixed(4) + ' 元')
+      const details = groups.value.map((group, index) =>
+        h('li', orderNumber(index) + ' · ' + group.name + ' · ' + group.rows.length + ' 行 · ' + group.total.toFixed(4) + ' 元')
       )
       await ElMessageBox.confirm(
         h('div', [
@@ -704,14 +669,22 @@ async function save(submit: boolean) {
     })
     if (result.code !== 10000 || !Array.isArray(result.data) || !result.data.length)
       throw new Error(result.message || '整批保存失败，输入已保留')
+    savedNumber.value = header.documentNumber
     saved.value = result.data.map((order) => ({
       ...order,
       supplierName: preview.get(order.supplier)?.name || order.supplier,
       total: preview.get(order.supplier)?.total ?? 0,
+      lines: (preview.get(order.supplier)?.rows || []).map(row => ({
+        product: row.productName,
+        quantity: Number(row.quantity),
+        unit: row.unit,
+        warehouse: warehouseOptions.value.find(w => w.value === row.warehouseId)?.label || '',
+        amount: amounts(row).total
+      })),
       submitted: order.submitted === true
     }))
     rows.value = []
-    header.documentNumber = newNumber()
+    header.documentNumber = ''
     header.remarks = ''
     persist()
     await nextTick()
@@ -727,6 +700,7 @@ async function save(submit: boolean) {
 function copySaleProducts() {
   const source = takeOrder('purchase', rows.value.length > 0 || !!header.remarks || saving.value)
   if (!source) return
+  if (saved.value.length) startNext()
   header.remarks = '参考销售订单 ' + source.number
   addProducts(
     source.items.map((item) => ({
@@ -749,8 +723,6 @@ onMounted(() => {
   copySaleProducts()
 })
 usePageRevisit(() => {
-  // A reviewer may already have processed this batch in the order list.
-  saved.value = []
   refreshOptions()
   copySaleProducts()
 })
@@ -789,7 +761,7 @@ usePageRevisit(() => {
 }
 .entry-header {
   display: grid;
-  grid-template-columns: 1.25fr 1fr 1fr;
+  grid-template-columns: minmax(300px, 1.25fr) 1fr 1fr;
   gap: 20px;
 }
 .entry-header :deep(.el-form-item) {
@@ -801,14 +773,12 @@ usePageRevisit(() => {
   min-width: 0;
 }
 .bar,
-.saved-row,
 .supplier-tools {
   display: flex;
   align-items: center;
   gap: 10px;
 }
-.bar,
-.saved-row {
+.bar {
   flex-wrap: wrap;
 }
 .bar .el-button {
@@ -854,17 +824,14 @@ h3 small {
 .line-grid > :nth-child(-n + 3) {
   text-align: left;
 }
-.line,
-.saved-row {
+.line {
   border-bottom: 1px solid var(--el-border-color-lighter);
 }
-.line small,
-.saved-row small {
+.line small {
   display: block;
   margin-top: 4px;
 }
-.line strong,
-.saved-row strong {
+.line strong {
   color: var(--el-text-color-primary);
   font-weight: 500;
 }
@@ -901,22 +868,10 @@ h3 small {
 .warning {
   color: var(--el-color-warning-dark-2);
 }
-.split-preview p,
-.saved-row {
+.split-preview p {
   margin: 12px 0 0;
   line-height: 1.6;
   overflow-wrap: anywhere;
-}
-.saved-row {
-  padding: 0 0 12px;
-  gap: 16px;
-}
-.saved-row:last-child {
-  border: 0;
-  padding-bottom: 0;
-}
-.saved-row > div {
-  margin-right: auto;
 }
 @container (max-width: 1170px) {
   .entry-header {
@@ -1051,14 +1006,15 @@ h3 small {
   color: var(--el-text-color-primary);
 }
 .next-action,
-.checkout-info .error,
-.saved-help {
+.checkout-info .error {
   font-size: 13px;
   line-height: 1.55;
   margin: 4px 0 0;
 }
-.saved-help {
-  color: var(--el-text-color-regular);
+.flow-help {
+  margin: -6px 0 16px;
+  font-size: 13px;
+  line-height: 1.6;
 }
 @container (max-width:810px) {
   .bulk-settings {

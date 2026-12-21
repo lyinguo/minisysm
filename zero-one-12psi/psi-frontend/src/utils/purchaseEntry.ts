@@ -1,4 +1,15 @@
 import type { PurchaseNoteAddDTO } from '@/apis/purchase/purchaseOrder/type'
+export interface BatchOrder {
+  id: string
+  number: string
+  supplierName: string
+  total: number
+  version: string
+  submitted: boolean
+  canAudit: boolean
+  lines: Array<{ product: string; quantity: number; unit: string; warehouse: string; amount: number }>
+}
+
 const round = (value: number) => Number(value.toFixed(4))
 function numeric(value: any, field: string, optional = false) {
   if (optional && (value == null || value === '')) return 0
