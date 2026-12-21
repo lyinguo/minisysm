@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { plannedItems } from '../orderCopy'
-import { describePlan } from './stockPlan'
+import { availability, describePlan, previewBatches, stockReason } from './stockPlan'
 
 vi.mock('@/plugins/http', () => ({ useHttp: vi.fn() }))
 const a = {warehouse:'A', name:'甲仓', nums:6}
@@ -12,6 +12,26 @@ const item = {
 }
 
 describe('stock-aware order fulfillment', () => {
+  it('separates requested quantity, zero, loading, errors and non-stock services', () => {
+    const empty = {available:0, picks:[], moves:[], shortage:1}
+    expect(availability(undefined,'件')).toBe('待查询')
+    expect(availability(empty,'件')).toBe('0 件')
+    expect(availability({...empty,warning:'异常'},'件')).toBe('需核对')
+    expect(availability({...empty,service:true},'件')).toBe('服务商品')
+    expect(describePlan({...empty,shortageReason:'RESERVED'},'件')).toBe('已被待出库单占用 · 还缺 1 件')
+    expect(stockReason({...empty,shortageReason:'IN_ORDER'})).toContain('本单')
+    expect(stockReason({...empty,shortageReason:'OTHER_ORG'})).toContain('其他组织')
+    expect(stockReason({...empty,shortageReason:'MISSING_WAREHOUSE'})).toContain('有效仓库')
+    expect(stockReason({...empty,moves:[a]})).toContain('调入')
+  })
+  it('counts prior lines once per candidate and splits large previews without splitting a SKU', () => {
+    const row = {goodsId:'a',attr:'',unit:'件',quantity:1,warehouse:''}
+    const other = {...row,goodsId:'b'}
+    const batches = previewBatches([other,row], Array(199).fill(row))
+    expect(batches.map(b=>b.indices)).toEqual([[0],[199]])
+    expect(batches.map(b=>b.rows.length)).toEqual([1,200])
+    expect(previewBatches([row,other],[other])).toEqual([{rows:[row,other,other],indices:[0,2]}])
+  })
   it('preserves order line, prices and attributes while splitting only the ready quantity', () => {
     const sale = plannedItems([item], 'sale')
     expect(sale).toEqual([a,b].map(p => ({...item, warehouse:p.warehouse, available:p.nums, nums:p.nums})))

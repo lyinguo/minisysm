@@ -66,36 +66,24 @@
       <div class="section-title goods-tools">
         <h3>商品明细</h3>
         <span v-if="approved" class="hint"
-          >{{ lines.length }} 行商品 · 含税合计 {{ actual.toFixed(4) }} 元</span
+          >{{ lines.length }} 行商品 · 含税合计 {{ money(actual) }} 元</span
         >
         <el-button
-          v-if="!locked && lines.length"
+          v-if="!locked && lines.length" :disabled="lines.length >= 200"
           type="primary"
           :icon="Plus"
           @click="showProducts = true"
           >添加商品</el-button
         >
         <template v-if="lines.length && !approved">
-          <label class="bulk"
-            >指定发货仓（可选）
-            <el-select-v2
-              :model-value="commonWarehouse"
-              filterable
-              :options="warehouseOptions"
-              clearable
-              placeholder="默认按库存自动配货"
-              aria-label="统一出库仓库"
-              :disabled="locked"
-              :loading="choiceLoading"
-              @change="applyWarehouse"
-              style="width: 220px"
-            />
-          </label>
-          <el-button :disabled="locked" @click="showTax = true">批量设税率</el-button>
+          <el-button link type="primary" :loading="planning" @click="refreshPlan()">刷新库存</el-button>
+          <el-button link type="primary" :aria-expanded="bulkOpen" @click="bulkOpen = !bulkOpen">
+            {{ bulkOpen ? '收起批量设置' : '批量设置仓库和税率' }}
+          </el-button>
         </template>
         <el-popover v-if="lines.length" trigger="click" placement="bottom-end" width="200">
           <template #reference
-            ><el-button link type="primary" class="view-options">显示设置</el-button></template
+            ><el-button link type="primary" class="view-options">更多列</el-button></template
           >
           <el-checkbox-group v-model="columns">
             <el-checkbox v-for="label in optionalColumns" :key="label" :value="label">{{
@@ -104,12 +92,25 @@
           </el-checkbox-group>
         </el-popover>
       </div>
-      <div v-if="lines.length && !approved" class="allocation-help">
-        <span>默认优先从能发齐的仓库发货，单仓不够可分仓发。指定仓库后只从该仓发货，可调拨补足。</span>
-        <el-button link type="primary" :loading="planning" @click="refreshPlan()">刷新库存</el-button>
-        <el-button v-if="lines.some(l => l.warehouse)" link type="primary" :disabled="locked" @click="applyWarehouse('')">全部恢复自动</el-button>
-        <span v-if="planError" role="alert">{{ planError }}，暂时无法预估库存，订单仍可保存。</span>
+      <div v-if="lines.length && !approved && bulkOpen" class="bulk-tools">
+        <label class="bulk"
+          >统一发货仓
+          <el-select-v2
+            :model-value="commonWarehouse"
+            filterable
+            :options="warehouseOptions"
+            clearable
+            placeholder="自动配货"
+            aria-label="统一出库仓库"
+            :disabled="locked"
+            :loading="choiceLoading"
+            @change="applyWarehouse"
+            style="width: 220px"
+          />
+        </label>
+        <el-button :disabled="locked" @click="showTax = true">批量设税率</el-button>
       </div>
+      <div v-if="planError" class="allocation-help error" role="alert">{{ planError }}，请刷新库存后核对。</div>
       <OrderItemsEmpty
         v-if="!lines.length"
         :loading="loading"
@@ -147,24 +148,24 @@
               :readonly="locked"
               :min="0"
               :max="99999999.9999"
-              :precision="4"
               :controls="false"
               aria-label="单价"
+              @change="value => { if (value) line.price = Number(value.toFixed(4)) }"
             />
           </label>
           <label
-            >数量
+            >订购数量
             <el-input-number
               v-model="line.quantity"
               :readonly="locked"
               :min="0"
               :max="99999999.9999"
-              :precision="4"
               :controls="false"
-              aria-label="数量"
+              aria-label="订购数量"
+              @change="value => { if (value) line.quantity = Number(value.toFixed(4)) }"
             />
           </label>
-          <label
+          <label v-if="columns.includes('税率') || line.taxRate" class="line-tax"
             >税率 %
             <el-input-number
               v-model="line.taxRate"
@@ -177,7 +178,7 @@
             />
           </label>
           <div class="line-total">
-            价税合计（元）<strong>{{ totals[i].total.toFixed(4) }}</strong>
+            价税合计（元）<strong>{{ money(totals[i].total) }}</strong>
           </div>
           <el-button
             v-if="!approved"
@@ -187,16 +188,17 @@
             @click="lines.splice(i, 1)"
             >移除</el-button
           >
-          <div v-if="!approved && plans[i]" class="allocation" :class="{short: plans[i].warning || plans[i].shortage || plans[i].moves.length}">
-            <strong v-if="!plans[i].warning && !plans[i].service">{{ line.warehouse ? '指定仓可发' : '各仓可发' }} {{ plans[i].available }} {{ line.unit }}</strong>
+          <div v-if="!approved && planning" class="allocation">正在核对库存…</div>
+          <div v-else-if="!approved && plans[i]" class="allocation" :class="{short: plans[i].warning || plans[i].shortage || plans[i].moves.length}">
+            <strong v-if="!plans[i].warning && !plans[i].service">{{ line.warehouse ? '指定仓可发' : '可发库存' }} {{ availability(plans[i], line.unit) }}</strong>
             {{ describePlan(plans[i], line.unit) }}
           </div>
           <div
             class="line-extras"
             v-if="columns.some((c) => !approved || c !== '行备注') || line.discount || line.remark"
           >
-            <span v-if="columns.includes('未税金额')">未税 {{ totals[i].amount.toFixed(4) }}</span>
-            <span v-if="columns.includes('税额')">税额 {{ totals[i].taxAmount.toFixed(4) }}</span>
+            <span v-if="columns.includes('未税金额')">未税 {{ money(totals[i].amount) }}</span>
+            <span v-if="columns.includes('税额')">税额 {{ money(totals[i].taxAmount) }}</span>
             <label v-if="columns.includes('折扣率') || line.discount"
               >折扣率 %
               <el-input-number
@@ -220,8 +222,8 @@
         </article>
       </div>
     </div>
-    <section class="panel order-details">
-      <h3>金额与交付信息</h3>
+    <details v-show="lines.length" class="panel order-details" :open="footer.arrival.slice(0, 10) < date">
+      <summary>交货日期、物流与备注<span>{{ footer.arrival.slice(0, 10) }}</span></summary>
       <DocumentForm
         ref="documentFormRef"
         :key="footerKey"
@@ -238,10 +240,10 @@
           'remarks'
         ]"
       />
-    </section>
+    </details>
     <footer class="panel next" v-if="!approved || error">
       <div role="status" aria-live="polite">
-        <strong>{{ lines.length }} 行商品 · 含税合计 {{ actual.toFixed(4) }} 元</strong>
+        <strong>{{ lines.length }} 行商品 · 含税合计 {{ money(actual) }} 元</strong>
         <div class="hint" :class="{ error: !!error }">{{ error || hint }}</div>
       </div>
       <el-button
@@ -276,7 +278,8 @@
         @search="selectCustomer"
       />
     </el-dialog>
-    <OperationPopTable v-if="showProducts" @confirm="addProducts" @close="showProducts = false" />
+    <OperationPopTable v-if="showProducts" sales booking :warehouse="commonWarehouse" :existing="lines"
+      @confirm="addProducts" @close="showProducts = false" />
     <el-dialog v-model="showTax" title="批量设置税率" width="min(360px,96vw)">
       <el-input-number v-model="tax" :min="0" :max="100" :precision="2" aria-label="全部商品税率" />
       %
@@ -302,7 +305,7 @@ import OperationPopTable from '@/components/operationpoptable/OperationPopTable.
 import SalesCustomerPicker from '../SalesCustomerPicker.vue'
 import OrderFulfillment from './OrderFulfillment.vue'
 import { usePageRevisit } from '@/composables/usePageRevisit'
-import { useStockPlan, describePlan } from './stockPlan'
+import { availability, useStockPlan, describePlan } from './stockPlan'
 import { orderAmounts, orderFooter, restoreOrderFooter, reviewedLines } from './orderEditor'
 import { useSalesChoices, orderItems, type Choice } from '../salesChoices'
 import salesBookApi from '@/apis/sales/booking/salesBookApi'
@@ -353,8 +356,9 @@ const fields = [
   'documentAttachment',
   'remarks'
 ]
-const optionalColumns = ['折扣率', '未税金额', '税额', '行备注']
-const columns = ref<string[]>(['行备注'])
+const bulkOpen = ref(false)
+const optionalColumns = ['税率', '折扣率', '未税金额', '税额', '行备注']
+const columns = ref<string[]>([])
 const documentFormRef = ref<InstanceType<typeof DocumentForm>>()
 const orderHeader = ref<HTMLElement>()
 const footerKey = ref(0)
@@ -386,6 +390,9 @@ const saving = ref(false),
 const error = ref(''),
   loadError = ref(''),
   saved = ref('')
+const money = new Intl.NumberFormat('zh-CN', {
+  useGrouping: false, minimumFractionDigits: 2, maximumFractionDigits: 4
+}).format
 const busy = computed(() => loading.value || saving.value || auditing.value)
 const locked = computed(() => busy.value || approved.value || !!loadError.value)
 const totals = computed(() =>
@@ -447,7 +454,7 @@ const issue = computed(() => {
   if (choiceLoading.value) return '正在读取客户和仓库…'
   if (choiceError.value) return '请先重新加载客户和仓库。'
   if (!customer.value || !customers.value.some((c) => c.id === customer.value))
-    return '请先选择客户，再添加要销售的商品。'
+    return lines.value.length ? '商品已添加，请选择客户后保存。' : '请先选择客户，再添加要销售的商品。'
   if (!lines.value.length) return '点击“添加商品”，可以一次选择多种商品。'
   if (!date.value || !number.value.trim()) return '请填写单据日期和订单编号。'
   if (footer.value.arrival.slice(0, 10) < date.value) return '交货日期不能早于订单日期。'
@@ -469,6 +476,9 @@ const issue = computed(() => {
 })
 const hint = computed(() => {
   if (loading.value) return '正在读取订单…'
+  if (!issue.value && plans.value.some(p => p.shortage > 0 && !p.warning)) {
+    return id.value && !dirty.value ? '审核后点“缺货转采购订单”补货，有货的商品可先发。' : '缺货也能保存，审核后可点“缺货转采购订单”补货。'
+  }
   if (id.value && !dirty.value) return '核实订单后点击“审核订单”。审核后才能开销售单，库存暂不变。'
   return (
     issue.value ||
@@ -752,9 +762,11 @@ small,
   border: 0;
   box-shadow: none;
 }
-.order-details h3 {
-  margin-bottom: 18px;
-}
+.order-details { padding-block: 14px; }
+.order-details summary { cursor: pointer; font-size: 14px; font-weight: 600; }
+.order-details summary span { margin-left: 12px; font-size:13px; font-weight:400; color:var(--el-text-color-regular); }
+.order-details[open] summary { margin-bottom: 14px; }
+.bulk-tools { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 .next strong {
   font-size: 16px;
   font-weight: 600;
@@ -768,12 +780,17 @@ small,
 }
 .sale-line {
   display: grid;
-  grid-template-columns: minmax(140px, 1.3fr) minmax(150px, 1.3fr) 1fr 1fr 0.72fr 1fr 44px;
+  grid-template-columns: minmax(165px, 1.65fr) minmax(150px, 1.25fr) 1fr 1fr 1fr 44px;
   gap: 12px;
   align-items: center;
   border: 1px solid var(--el-border-color-light);
   border-radius: 8px;
-  padding: 14px;
+  padding: 12px 14px;
+}
+@container (min-width:951px) {
+  .sale-line:has(.line-tax) {
+    grid-template-columns: minmax(140px, 1.3fr) minmax(150px, 1.3fr) 1fr 1fr .72fr 1fr 44px;
+  }
 }
 .sale-line :deep(.el-input-number),
 .sale-line :deep(.el-select-v2) {
@@ -809,7 +826,7 @@ small,
 .allocation-help .el-button { margin: 0; }
 .allocation {
   grid-column: 1/-1;
-  padding: 8px 12px;
+  padding: 5px 10px;
   background: var(--el-color-primary-light-9);
   color: var(--el-color-primary-dark-2);
   border-radius: 6px;

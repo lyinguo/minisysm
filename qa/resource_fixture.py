@@ -51,7 +51,7 @@ def qa_database_resource_grants(state,paths,roles):
     """Explicit disposable DB catalog/role fixtures; does not claim a role-UI lifecycle."""
     from acceptance import sql,literal
     assert re.fullmatch('psi_qa_[0-9a-f]{12}',state['database'])
-    assert paths and all(path.startswith(('/fund/receipt/','/payment-order/','/j3-purchase/','/sale/form/','/sale/return/')) for path in paths)
+    assert paths and all(path=='/sale/order/saleOrdersAdd' or path.startswith(('/fund/receipt/','/payment-order/','/j3-purchase/','/sale/form/','/sale/return/')) for path in paths)
     identifiers=[];previous={};menu=uuid.uuid4().hex;menu_created=False
     try:
         sql(state,'INSERT INTO menu(id,pid,name,`key`,model,type,resource,sort) VALUES('+','.join(literal(value) for value in [menu,'0','QA business permission fixture','qa-business-'+menu[:8],0,0,'',0])+');')

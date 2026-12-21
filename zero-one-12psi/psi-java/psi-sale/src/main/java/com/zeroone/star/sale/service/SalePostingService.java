@@ -213,7 +213,7 @@ public class SalePostingService {
             return;
         }
         String warehouse=s(line.get("warehouse"));
-        if(count("SELECT COUNT(*) FROM warehouse WHERE id=? AND frame IN ('0',?)",warehouse,head.get("frame"))!=1) throw new IllegalArgumentException("仓库不存在或与单据组织不一致");
+        if(count("SELECT COUNT(*) FROM warehouse WHERE id=? AND frame IN ('0',?) AND TRIM(name)<>''",warehouse,head.get("frame"))!=1) throw new IllegalArgumentException("仓库不存在或与单据组织不一致");
         List<Map<String,Object>> rooms=db.queryForList("SELECT * FROM room WHERE goods=? AND warehouse=? AND COALESCE(attr,'')=? FOR UPDATE",goods,warehouse,attr);
         if(rooms.size()!=1 || d(rooms.get(0).get("nums")).compareTo(qty)<0) throw new IllegalStateException("仓库库存不足或记录重复");
         String room=s(rooms.get(0).get("id")),batch="";

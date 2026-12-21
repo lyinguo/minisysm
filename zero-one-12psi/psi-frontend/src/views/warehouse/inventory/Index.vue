@@ -9,8 +9,8 @@
     </div>
     <p v-if="loadError" class="notice error" role="alert">库存加载失败，请点击刷新重试。</p>
     <p v-else class="notice">
-      <strong>虚拟待入库仓</strong> 表示库存为零，尚无分仓记录。
-      <strong>虚拟仓</strong> 表示原仓库资料缺失，仅供核对，不能用于出入库。
+      <strong>账面库存</strong> 包含待出库数量。销售可发量只算本组织和公共仓的剩余现货。
+      虚拟待入库仓表示尚无分仓记录，虚拟仓表示原仓资料缺失，均不能直接发货。
     </p>
 
     <NormalTable
@@ -31,7 +31,7 @@
           </template>
         </el-table-column>
         <el-table-column v-else prop="name" label="商品名称" width="180" fixed="left" />
-        <el-table-column v-if="!compact" prop="totalStock" label="库存数量" width="110" />
+        <el-table-column v-if="!compact" prop="totalStock" label="账面库存" width="110" />
         <el-table-column v-if="!compact" label="仓库分布" min-width="310" align="left">
           <template #default="{ row }">
             <StockLocations :warehouses="row.goodsWarehouses" :total="row.totalStock" :unit="row.unit" />

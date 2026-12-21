@@ -1,6 +1,6 @@
 <template>
   <!-- 主弹窗 -->
-  <el-dialog v-model="visible" :title="sales ? '添加销售商品' : '选择商品'" :width="sales ? 'min(940px, 96vw)' : '92%'"
+  <el-dialog v-model="visible" :title="booking ? '选择订单商品' : sales ? '添加销售商品' : '选择商品'" :width="sales ? 'min(940px, 96vw)' : '92%'"
     :top="sales ? '5vh' : undefined" :class="['operation-pop-dialog', { 'sale-picker': sales }]"
     :close-on-click-modal="!sales" @closed="emit('close')" @opened="focusSearch">
     <div v-if="sales" class="sale-search">
@@ -9,7 +9,11 @@
       <el-button type="primary" @click="search">查询商品</el-button>
       <el-button v-if="showSearchButton" @click="toggleSearchPopup">更多筛选</el-button>
       <el-button link type="primary" @click="addItem">去商品管理新增</el-button>
-      <p>点击商品行即可选中，可跨页多选。修改数量会自动选中该商品。</p>
+      <p v-if="booking">订购数量默认 1，修改即选中。可发库存已扣除占用，缺货也可接单。</p>
+      <p v-else>点击商品行即可选中，可跨页多选。修改数量会自动选中该商品。</p>
+      <div v-if="booking && stockError" class="stock-error" role="alert">{{ stockError }}
+        <el-button link type="primary" @click="retryStock()">重新查库存</el-button>
+      </div>
     </div>
     <div v-else class="product-search-row"><el-input v-model="keyword" placeholder="名称 / 编号 / 条码" clearable @keyup.enter="search" /><el-button type="primary" @click="search">查询商品</el-button><span>选择实际商品，数量可在开单前调整</span></div>
     <!-- 表格 -->
@@ -66,22 +70,32 @@
             </template>
           </el-table-column>
           <el-table-column label="商品 / 编号" min-width="129">
-            <template #default="{row}">
+            <template #default="{row, $index}">
               <strong class="sale-product">{{ row.name }}</strong>
               <small>{{ [row.code, row.model, row.unit].filter(Boolean).join(' · ') }}</small>
               <small class="mobile-price">单价 ¥{{ row.salePrice }}</small>
+              <template v-if="booking && compact">
+                <strong class="picker-stock" :class="{empty: !stock[$index]?.available}">{{ warehouse ? '指定仓可发' : '可发' }} {{ stockText($index, row.unit) }}</strong>
+                <small v-if="stock[$index]">{{ stockReason(stock[$index]) }}</small>
+              </template>
             </template>
           </el-table-column>
           <el-table-column v-if="!compact" label="销售单价（元）" align="right" width="134">
-            <template #default="{row}">{{ Number(row.salePrice).toFixed(4) }}</template>
+            <template #default="{row}">{{ booking ? Number(row.salePrice) : Number(row.salePrice).toFixed(4) }}</template>
           </el-table-column>
-          <el-table-column label="销售数量" :width="compact ? 106 : 146" align="center">
-            <template #default="{row}">
-              <el-input-number v-model="row.quantity" :min="0.0001" :max="99999999.9999" :precision="4"
-                :controls="false" :aria-label="row.name + ' 的销售数量'" @change="changeQuantity(row)" />
+          <el-table-column v-if="booking && !compact" :label="warehouse ? '指定仓可发' : '可发库存'" width="192" align="center">
+            <template #default="{row, $index}">
+              <strong class="picker-stock" :class="{empty: !stock[$index]?.available}">{{ stockText($index, row.unit) }}</strong>
+              <small v-if="stock[$index]">{{ stockReason(stock[$index]) }}</small>
             </template>
           </el-table-column>
-          <el-table-column v-if="!compact" label="小计（元）" align="right" width="142">
+          <el-table-column :label="booking ? '订购数量' : '销售数量'" :width="compact ? 106 : 146" align="center">
+            <template #default="{row}">
+              <el-input-number v-model="row.quantity" :min="0.0001" :max="99999999.9999" :precision="booking ? undefined : 4"
+                :controls="false" :aria-label="row.name + (booking ? ' 的订购数量' : ' 的销售数量')" @change="changeQuantity(row)" />
+            </template>
+          </el-table-column>
+          <el-table-column v-if="!compact && !booking" label="小计（元）" align="right" width="142">
             <template #default="{row}">{{ (row.salePrice * row.quantity).toFixed(4) }}</template>
           </el-table-column>
         </template>
@@ -144,10 +158,10 @@
           <el-button link @click="clearSelection">清空已选</el-button>
         </div>
         <div class="confirm-sale">
-          <strong>已选 {{ mainSelectedItems.length }} 种 · 未税 {{ selectionTotal }} 元</strong>
+          <strong>已选 {{ mainSelectedItems.length }} 种 · 未税 {{ booking ? Number(selectionTotal) : selectionTotal }} 元</strong>
           <el-button @click="cancel">取消</el-button>
           <el-button type="primary" :disabled="loading || !mainSelectedItems.length" @click="handleConfirm">
-            加入销售单（{{ mainSelectedItems.length }}）
+            {{ booking ? '加入订单' : '加入销售单' }}（{{ mainSelectedItems.length }}）
           </el-button>
         </div>
       </div>
@@ -183,7 +197,14 @@ import { Filter, Search } from '@element-plus/icons-vue'
 import { useHttp } from '@/plugins/http'
 import { extractErrorMessage } from '@/apis/utils/jsonResponse'
 import SearchPopup from './SearchPopup.vue'
-const props = defineProps({ sales: Boolean, showSearchButton: { type: Boolean, default: true } })
+import { availability, stockReason, useStockPlan, type StockRow } from '@/views/sales/booking/stockPlan'
+const props = withDefaults(defineProps<{
+  sales?: boolean
+  booking?: boolean
+  warehouse?: string
+  existing?: StockRow[]
+  showSearchButton?: boolean
+}>(), { existing: () => [], showSearchButton: true })
 const emit = defineEmits(['confirm', 'close'])
 const http = useHttp()
 const visible = ref(true)
@@ -191,6 +212,16 @@ const loading = ref(false)
 const keyword = ref('')
 const filters = ref<Record<string, any>>({})
 const filteredData = ref<any[]>([])
+const candidates = computed(() => props.booking ? filteredData.value.map(row => ({
+  goodsId: String(row.id), attr: row.selectedAttr || '', unit: row.unit,
+  warehouse: props.warehouse || '', quantity: row.quantity || 1
+})) : [])
+const {plans: stock, error: stockError, refresh: retryStock, loading: checkingStock} =
+  useStockPlan(candidates, computed(() => !props.booking), computed(() => props.existing))
+function stockText(index: number, unit: string) {
+  if (checkingStock.value) return '查询中…'
+  return stockError.value ? '查询失败' : availability(stock.value[index], unit)
+}
 const total = ref(0)
 const pagination = ref({ page: 1, pageSize: 30 })
 const mainTable = ref()
@@ -217,6 +248,7 @@ function toggleSaleLine(row: any, _column: unknown, event: MouseEvent) {
 }
 function changeQuantity(row: any) {
   if (!row.quantity) row.quantity = 1
+  if (props.booking) row.quantity = Number(row.quantity.toFixed(4))
   row._checked = true
   handleSingleSelect(row)
   const index = mainSelectedItems.value.findIndex(item => item.id === row.id)
@@ -374,6 +406,9 @@ onMounted(loadProducts)
 .sale-product, small { display:block; overflow-wrap:anywhere; }
 small { color:var(--el-text-color-regular); font-size:12px; }
 .mobile-price { display:none; }
+.picker-stock { color:var(--el-color-success-dark-2); font-variant-numeric:tabular-nums; }
+.picker-stock.empty { color:var(--el-text-color-regular); }
+.stock-error { flex-basis:100%; color:var(--el-color-danger); margin-bottom:10px; }
 .selection { max-height:74px; overflow:auto; margin-bottom:12px; }
 .selection .el-tag { max-width:100%; }
 .selection :deep(.el-tag__content) { overflow:hidden; text-overflow:ellipsis; }

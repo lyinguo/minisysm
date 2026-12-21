@@ -183,6 +183,42 @@ def two_bins(s):
     return a,b
 
 
+def stock_scope(s):
+    from resource_fixture import qa_database_permission_switches
+    s.fixture(0)
+    foreign,blank,other=[uuid4().hex for _ in range(3)]
+    sql(s.state,"INSERT INTO frame(id,pid,name) VALUES("+literal(foreign)+",'0','QA Other');")
+    def bin_row(warehouse,name,frame,qty):
+        sql(s.state,'INSERT INTO warehouse(id,name,number,frame) VALUES('+
+            ','.join(literal(v) for v in (warehouse,name,'QW'+warehouse[:10],frame))+');'
+            'INSERT INTO room(id,warehouse,goods,attr,nums) VALUES('+
+            ','.join(literal(v) for v in (uuid4().hex,warehouse.upper(),s.goods.upper(),'',qty))+');')
+    def check(expected):
+        p,=s.sale('POST','/sale/order/stock-plan',[dict(goods=s.goods,unit='unit',nums=1)])
+        assert p['available']==0 and not p['picks'] and p['shortage']==1 and p['shortageReason']==expected,p
+    check('NO_STOCK')
+    bin_row(other,'QA Other',foreign,5)
+    check('OTHER_ORG')
+    bin_row(blank,' ',s.state['frame_id'],3)
+    check('MISSING_WAREHOUSE')
+    assert all(w['id'] not in (blank,other) for w in s.sale('GET','/sale/order/choices?kind=order')['warehouses'])
+    # Change only this run's newly created test user's role, never an existing account.
+    role=s.success('POST','/role/add-role',dict(name='QA Sales Stock '+uuid4().hex[:7],data='',root='[]',auth='{}'))
+    keyword=s.scalar('SELECT keyword FROM role WHERE id='+literal(role))
+    path='/sale/order/saleOrdersAdd'
+    with qa_database_permission_switches(s.state,[path],[keyword]) as switch:
+        switch(path,True)
+        sql(s.state,'UPDATE `user` SET role='+literal(role)+' WHERE id='+literal(s.actor))
+        try:
+            check('NO_STOCK')
+        finally:
+            sql(s.state,"UPDATE `user` SET role='0' WHERE id="+literal(s.actor))
+    sql(s.state,"UPDATE warehouse SET name='QA Available' WHERE id="+literal(blank))
+    p,=s.sale('POST','/sale/order/stock-plan',[dict(goods=s.goods,unit='unit',nums=1)])
+    assert p['available']==3 and p['picks'][0]['warehouse']==blank
+    print('PASS organization boundaries, missing warehouse, role-limited diagnostics and case-insensitive inventory references')
+
+
 def allocation(s):
     from decimal import Decimal
     s.fixture(0)
@@ -309,6 +345,65 @@ def ui_posting(page,s,order,number,sale,second):
     print('PASS browser check, audit and reverse restore both product stocks, source quantities, order state and receivable')
 
 
+def single_unit_ui(page, s):
+    """Compare on-hand stock, picker quantity, order preview and saved shipment holds."""
+    s.fixture(0)
+    product='QA-SINGLE-'+s.goods[:10]
+    sql(s.state,'UPDATE goods SET name='+literal(product)+',stock=99 WHERE id='+literal(s.goods))
+    page.goto(ROOT+'/sales-booking',wait_until='domcontentloaded')
+    entry=page.locator('.sales-entry')
+    dialog=page.locator('.sale-picker:visible')
+    def choose(available):
+        entry.get_by_text('添加商品',exact=True).first.click()
+        search=dialog.get_by_placeholder('名称 / 编号 / 条码')
+        search.fill(product)
+        search.press('Enter')
+        row=dialog.locator('.el-table__row').filter(has_text=product)
+        expect(row).to_have_count(1)
+        expect(row.locator('.picker-stock')).to_have_text(str(available)+' unit')
+        expect(row.get_by_role('spinbutton')).to_have_value('1')
+        expect(dialog).to_contain_text('订购数量')
+        row.locator('.sale-product').click()
+        dialog.get_by_role('button', name='加入订单（1）').click()
+        expect(entry.locator('.allocation').last).to_contain_text('可发库存 '+str(available)+' unit')
+        expect(entry.locator('input[aria-label="订购数量"]').last).to_have_value('1')
+    choose(0)
+    page.route('**/api/sale/order/stock-plan',lambda route:route.fulfill(json={'code':500,'message':'QA disconnected'}),times=1)
+    with page.expect_response('**/api/sale/order/stock-plan') as interrupted:
+        entry.get_by_text('刷新库存',exact=True).click()
+    assert interrupted.value.json()['code']==500
+    expect(entry.locator('.allocation-help')).to_contain_text('请刷新库存后核对')
+    expect(entry.locator('.allocation')).to_have_count(0)
+    entry.get_by_text('刷新库存',exact=True).click()
+    expect(entry.locator('.allocation')).to_contain_text('还缺 1 unit')
+    expect(entry.locator('.allocation')).to_contain_text('本组织暂无现货')
+    entry.get_by_text('移除',exact=True).click()
+    inbound,_=s.create_inbound(1)
+    s.audit(inbound,1)
+    def on_hand():
+        report=s.store('GET','/inventory/query/list/select?goodsName='+product+'&pageIndex=1&pageSize=20')
+        assert report['total']==1 and report['rows'][0]['totalStock']==1
+        assert s.inventory()==1
+    on_hand()
+    choose(1)
+    expect(entry.locator('.allocation')).not_to_contain_text('还缺')
+    choose(0)
+    expect(entry.locator('.allocation').last).to_contain_text('已分给本单其他行')
+    entry.get_by_text('移除',exact=True).first.click()
+    expect(entry.locator('.allocation')).to_contain_text('可发库存 1 unit')
+    doc=s.draft(1)
+    entry.get_by_text('刷新库存',exact=True).click()
+    expect(entry.locator('.allocation')).to_contain_text('已被待出库单占用')
+    on_hand()
+    s.sale('POST','/sale/form/check?check=false',[doc])
+    s.sale('DELETE','/sale/form/deleteSales',[doc])
+    entry.get_by_text('刷新库存',exact=True).click()
+    expect(entry.locator('.allocation')).to_contain_text('可发库存 1 unit')
+    on_hand()
+    entry.get_by_text('移除',exact=True).click()
+    print('PASS picker quantity 1 with stock 0/1, stock register, repeat selection, checked draft holds and release')
+
+
 def allocation_ui(page,s):
     s.fixture(0)
     a,b=two_bins(s)
@@ -328,8 +423,10 @@ def allocation_ui(page,s):
     search.fill(product)
     search.press('Enter')
     page.locator('.el-table__row:visible').filter(has_text=product).first.locator('.el-checkbox').first.click()
-    page.get_by_text('确认选择（1）').click()
-    qty=entry.locator('.sale-line input[aria-label="数量"]')
+    expect(page.locator('.sale-picker .picker-stock')).to_have_text('9 unit')
+    page.get_by_text('加入订单（1）').click()
+    expect(entry.locator('.allocation')).to_contain_text('可发库存 9 unit')
+    qty=entry.locator('.sale-line input[aria-label="订购数量"]')
     qty.fill('10')
     qty.press('Tab')
     expect(entry.locator('.allocation')).to_contain_text('还缺 1 unit')
@@ -563,6 +660,7 @@ def ui(page,s,allocation_only=False,direct_only=False):
     if allocation_only:
         from sale_posting_acceptance import SalePostingSuite
         try:
+            single_unit_ui(page,SalePostingSuite(s.state))
             allocation_ui(page,SalePostingSuite(s.state))
             assert not errors,errors
         except Exception:
@@ -584,12 +682,14 @@ def ui(page,s,allocation_only=False,direct_only=False):
         query.press('Enter')
         for suffix in 'AB':
             page.locator('.el-table__row:visible').filter(has_text=goods+suffix).first.locator('.el-checkbox').first.click()
-        page.get_by_text('确认选择（2）').click()
+        expect(page.locator('.sale-picker .picker-stock')).to_have_text(['4 unit','4 unit'])
+        page.get_by_text('加入订单（2）').click()
         entry=page.locator('.sales-entry')
         expect(entry.locator('.sale-line')).to_have_count(2)
         expect(entry.get_by_role('button',name='保存订单')).to_be_enabled()
         expect(entry.locator('.allocation')).to_have_count(2)
         expect(entry.locator('.allocation').first).to_contain_text(warehouse)
+        entry.get_by_text('批量设置仓库和税率').click()
         entry.locator('input[aria-label="统一出库仓库"]').fill(warehouse)
         page.locator('.el-select-dropdown__item:visible').filter(has_text=warehouse).first.click()
         for suffix in 'AB':
@@ -609,13 +709,14 @@ def ui(page,s,allocation_only=False,direct_only=False):
         assert sql(s.state,'SELECT COUNT(*) FROM sor_info WHERE pid='+literal(order)+' AND warehouse='+literal(s.warehouse))=='2'
         assert float(sql(s.state,'SELECT actual FROM sor WHERE id='+literal(order)))==55
         editor_note=page.get_by_placeholder('请输入备注信息')
-        qty_input=entry.locator('.sale-line').filter(has_text=goods+'A').locator('input[aria-label="数量"]')
+        qty_input=entry.locator('.sale-line').filter(has_text=goods+'A').locator('input[aria-label="订购数量"]')
         qty_input.fill('2')
         qty_input.press('Tab')
-        expect(entry.locator('.next')).to_contain_text('85.0000')
+        expect(entry.locator('.next')).to_contain_text('85.00 元')
         entry.get_by_role('button',name='销售订单列表').click()
         page.locator('.el-message-box:visible').get_by_role('button',name='继续编辑').click()
-        expect(qty_input).to_have_value('2.0000')
+        expect(qty_input).to_have_value('2')
+        entry.locator('.order-details summary').click()
         editor_note.fill('unsaved change')
         expect(entry.get_by_role('button',name='审核订单')).to_have_count(0)
         expect(entry.get_by_role('button',name='保存修改')).to_be_enabled()
@@ -625,7 +726,7 @@ def ui(page,s,allocation_only=False,direct_only=False):
         assert update.value.json()['data']['id']==order
         page.reload(wait_until='domcontentloaded')
         expect(editor_note).to_have_value('unsaved change')
-        expect(qty_input).to_have_value('2.0000')
+        expect(qty_input).to_have_value('2')
         assert float(sql(s.state,'SELECT actual FROM sor WHERE id='+literal(order)))==85
         qty_input.fill('1')
         qty_input.press('Tab')
@@ -716,6 +817,7 @@ if __name__=='__main__':
     suite=SaleDraftSuite(read_state())
     if '--allocation' in sys.argv:
         from sale_posting_acceptance import SalePostingSuite
+        stock_scope(SalePostingSuite(read_state()))
         allocation(SalePostingSuite(read_state()))
     elif '--shipments' in sys.argv:
         from sale_posting_acceptance import SalePostingSuite

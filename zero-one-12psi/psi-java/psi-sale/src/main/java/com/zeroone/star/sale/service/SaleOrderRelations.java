@@ -44,7 +44,7 @@ public class SaleOrderRelations {
         Map<String,Object> result=new LinkedHashMap<>();
         result.put("frame",frame);
         result.put("customers",db.queryForList("SELECT id,name,number FROM customer WHERE frame=? OR frame='0' ORDER BY number,id",frame));
-        result.put("warehouses",db.queryForList("SELECT id,name,number FROM warehouse WHERE frame=? OR frame='0' ORDER BY number,id",frame));
+        result.put("warehouses",db.queryForList("SELECT id,name,number FROM warehouse WHERE (frame=? OR frame='0') AND TRIM(name)<>'' ORDER BY number,id",frame));
         return result;
     }
 
@@ -54,7 +54,7 @@ public class SaleOrderRelations {
         requireFrame(actor.getFrameId());
         if (needs==null || needs.isEmpty() || needs.size()>200)
             throw new IllegalArgumentException("请选择1到200行商品");
-        return stock.plan(actor.getFrameId(),needs,null);
+        return stock.preview(actor.getFrameId(),needs,access.frame(actor)==null);
     }
 
     private static String text(Object value) { return value==null ? "" : value.toString(); }
@@ -205,7 +205,7 @@ public class SaleOrderRelations {
             throw new IllegalArgumentException("商品或单位不存在，请重新选择商品");
         // An empty order warehouse defers allocation until the user creates the shipment.
         if(blank(line.getWarehouse())) line.setWarehouse("");
-        else if(db.queryForList("SELECT id FROM warehouse WHERE id=? AND (frame=? OR frame='0') FOR UPDATE",line.getWarehouse(),frame).size()!=1)
+        else if(db.queryForList("SELECT id FROM warehouse WHERE id=? AND (frame=? OR frame='0') AND TRIM(name)<>'' FOR UPDATE",line.getWarehouse(),frame).size()!=1)
             throw new IllegalArgumentException("请选择本组织或公共仓库");
         BigDecimal price=amount(line.getPrice(),4,"销售单价");
         BigDecimal nums=amount(line.getNums(),4,"销售数量");

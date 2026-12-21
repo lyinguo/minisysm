@@ -3,7 +3,7 @@ import json
 import uuid
 from decimal import Decimal
 from sale_posting_acceptance import SalePostingSuite
-from acceptance import QA, read_state, sql, literal
+from acceptance import read_state, sql, literal
 
 
 class ExtendedPostingSuite(SalePostingSuite):
@@ -287,23 +287,10 @@ class ExtendedPostingSuite(SalePostingSuite):
         self.case('sale.posting_preserves_closed_period_costs', closed_costs)
 
         def costing():
-            rows=sql(self.state,"SELECT CONCAT(id,':',HEX(info)) FROM sys WHERE name='fun';")
-            assert not rows, 'Use a fresh QA configuration for isolated cost-mode acceptance'
-            setting=uuid.uuid4().hex
-            # The existing function-settings write API is still pending: its readonly
-            # guards are not the subject of this costing fixture. Preserve exact QA
-            # definitions and restore them even when a cost assertion fails.
-            raw=sql(self.state,"SELECT JSON_OBJECT('name',TRIGGER_NAME,'event',EVENT_MANIPULATION,'body',ACTION_STATEMENT) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=DATABASE() AND TRIGGER_NAME IN ('psi_guard_fun_update','psi_guard_fun_delete');")
-            guards=[json.loads(line) for line in raw.splitlines() if line]
-            assert len(guards)==2, 'Expected both known QA-only function-setting guards'
-            (QA / 'runtime/cost-setting-guard-recovery.json').write_text(json.dumps(guards),encoding='utf-8')
-            try:
-                for guard in guards:
-                    sql(self.state,'DROP TRIGGER `'+guard['name']+'`;')
-                for mode,cost,value in [('base','2','8'),('ma','4.4','17.6'),('fifo','3.5','14')]:
+            from sale_return_cost_acceptance import owned_cost_mode
+            for mode,cost,value in [('base','2','8'),('ma','4.4','17.6'),('fifo','3.5','14')]:
+                with owned_cost_mode(self.state, mode):
                     self.fixture(stock=0)
-                    config=json.dumps(dict(valuation=mode,rule='def',branch=True))
-                    sql(self.state,"DELETE FROM sys WHERE id="+literal(setting)+";INSERT INTO sys(id,name,info) VALUES("+','.join(literal(v) for v in [setting,'fun',config])+');')
                     for qty,price in [(3,2),(2,8)]:
                         incoming=self.inbound(qty); incoming['total']=qty*price
                         incoming['otherInListDetailInfoDTOList'][0].update(price=price,total=qty*price)
@@ -315,12 +302,6 @@ class ExtendedPostingSuite(SalePostingSuite):
                     assert self.inventory() == 1
                     assert self.post([identifier],False).get('code') == 10000 and self.inventory() == 5
                     assert self.scalar('SELECT COUNT(*) FROM fifo WHERE `out` NOT IN (SELECT id FROM summary) OR `in` NOT IN (SELECT id FROM summary);') == '0'
-            finally:
-                try:
-                    sql(self.state,'DELETE FROM sys WHERE id='+literal(setting)+';')
-                finally:
-                    for guard in guards:
-                        sql(self.state,'DELIMITER $$\nCREATE TRIGGER `'+guard['name']+'` BEFORE '+guard['event']+' ON sys FOR EACH ROW '+guard['body']+'$$\nDELIMITER ;\n')
             return ['Actual differently priced inbound lots; base, moving average and FIFO cost assertions plus reversal and no orphan FIFO relations']
         self.case('sale.posting_real_cost_modes', costing)
         self.write_report()
