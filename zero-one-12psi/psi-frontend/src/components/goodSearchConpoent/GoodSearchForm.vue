@@ -21,7 +21,7 @@
       </template>
 
       <el-form class="searchFrom" label-position="top" @submit.prevent @keydown.enter="onEnter">
-        <div class="filter-grid">
+        <div class="filter-grid" :class="{ 'compact-filters': collapsible && !expanded }">
           <el-form-item label="商品名称" v-if="config.showGoods !== false">
             <el-input placeholder="请输入商品名称" v-model="formData.goods" clearable></el-input>
           </el-form-item>
@@ -35,7 +35,7 @@
               v-model="formData.supplier"
               placeholder="请选择供应商"
               @open="handleSupplierInputFocus"
-              @clear="onPickerClear"
+              @clear="onPickerClear('supplier')"
             />
           </el-form-item>
 
@@ -44,7 +44,7 @@
               v-model="formData.customer"
               placeholder="请选择客户"
               @open="handleCustomerInputFocus"
-              @clear="onPickerClear"
+              @clear="onPickerClear('customer')"
             />
           </el-form-item>
 
@@ -53,7 +53,7 @@
               v-model="formData.warehouse"
               placeholder="请选择仓库"
               @open="handleWarehouseInputFocus"
-              @clear="onPickerClear"
+              @clear="onPickerClear('warehouse')"
             />
           </el-form-item>
 
@@ -66,6 +66,7 @@
             />
           </el-form-item>
 
+          <span v-if="collapsible" hidden class="advanced-start" />
           <el-form-item label="关联人员" v-if="config.showPeople !== false">
             <PickerFilter
               v-model="formData.people"
@@ -234,6 +235,10 @@
           </template>
         </div>
         <div class="filter-actions">
+          <el-button v-if="collapsible" link type="primary" :aria-expanded="expanded"
+            @click="expanded = !expanded">
+            {{ expanded ? '收起筛选' : '更多筛选' }}{{ advancedCount ? '（已选 ' + advancedCount + ' 项）' : '' }}
+          </el-button>
           <el-button type="primary" :icon="Search" @click="handleSearch">搜索</el-button>
           <el-button :icon="RefreshLeft" @click="resetAndSearch">重置</el-button>
           <el-button v-if="!config.inline" class="closeBtn" @click.stop="handleClosePopover">关闭</el-button>
@@ -423,6 +428,8 @@ interface Props {
   config?: GoodSearchConfig
   /** 默认日期范围（天数） */
   defaultDays?: number
+  /** Keep names on screen, submit unique references on reports that accept IDs. */
+  trackPickerIds?: boolean
 }
 
 /**
@@ -485,6 +492,31 @@ const formData = reactive<SearchFormData>({
   state: '',
   data: ''
 })
+
+// Collapsing extra conditions must never clear active filters.
+const expanded = ref(false)
+const advancedKeys = computed(() => {
+  const c = props.config
+  const keys: string[] = (c.customFields || []).map(field => field.key)
+  if (c.showBillDate !== false) keys.push('startTime', 'endTime')
+  if (c.showArrivalDate !== false) keys.push('startArrival', 'endArrival')
+  if (c.showPeople !== false) keys.push('people')
+  if (c.showUser !== false) keys.push('user')
+  if (c.showExamine !== false) keys.push('examine')
+  if (c.showState !== false) keys.push('state')
+  if (c.showRemark !== false) keys.push('data')
+  return keys
+})
+const collapsible = computed(() => {
+  const c = props.config
+  const primary = [c.showGoods !== false, c.showNumber !== false, c.showSupplier !== false,
+    c.showCustomer, c.showWarehouse, c.showAccount].filter(Boolean).length
+  return !!c.inline && primary >= 3 && advancedKeys.value.length >= 2
+})
+const advancedCount = computed(() => advancedKeys.value.filter(key => {
+  const value = formData[key]
+  return Array.isArray(value) ? value.length > 0 : value != null && value !== ''
+}).length)
 
 // Popover 显示控制
 const popoverVisible = ref(false)
@@ -580,7 +612,8 @@ const handleSearch = () => {
 }
 
 // 内联报表直接更新列表，更多筛选允许用户调整完多项再统一搜索。
-function onPickerClear() {
+function onPickerClear(key?: 'supplier' | 'customer' | 'warehouse') {
+  if (props.trackPickerIds && key) formData[key + 'Id'] = undefined
   if (props.config.inline) handleSearch()
 }
 
@@ -1064,6 +1097,7 @@ function handleSupplierDialogSearch(params: any) {
     // 优先使用 name，其次尝试 supplierName
     const name = params.name || params.supplierName || ''
     formData.supplier = name
+    if (props.trackPickerIds) formData.supplierId = params.id ?? params.supplierId
   }
   showSupplierDialog.value = false
 }
@@ -1262,6 +1296,7 @@ function handleCustomerDialogSearch(params: any) {
     // 优先使用 name，其次尝试 customerName
     const name = params.name || params.customerName || ''
     formData.customer = name
+    if (props.trackPickerIds) formData.customerId = params.id ?? params.customerId
   }
   showCustomerDialog.value = false
 }
@@ -1328,6 +1363,7 @@ function handleWarehouseDialogSearch(params: any) {
     // 优先使用 name，其次尝试 warehouseName
     const name = params.name || params.warehouseName || ''
     formData.warehouse = name
+    if (props.trackPickerIds) formData.warehouseId = params.id ?? params.warehouseId
   }
   showWarehouseDialog.value = false
 }
@@ -1418,3 +1454,7 @@ function handleAccountDialogClosed() {
   }
 }
 </script>
+
+<style scoped>
+.compact-filters .advanced-start ~ .el-form-item { display: none !important; }
+</style>

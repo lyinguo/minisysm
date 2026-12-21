@@ -67,6 +67,7 @@ public class SalesDetailFormController implements SalesDetailReportApi {
         List<SalesDetailFormExcel> excelList = list.stream().map(dto -> {
             SalesDetailFormExcel excel = new SalesDetailFormExcel();
             BeanUtils.copyProperties(dto, excel);
+            excel.setDocumentType(dto.getType() == 0 ? "销售退货单" : "销售单");
             return excel;
         }).collect(Collectors.toList());
 

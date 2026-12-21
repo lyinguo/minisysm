@@ -25,7 +25,7 @@ public interface ProcurementDetailFormMapper {
      */
     Page<ProcurementDetailFromDTO> selectProcurementDetailForm(
             Page<ProcurementDetailFromDTO> page,
-            @Param("query") ProcurementDetailFormQuery query
+            @Param("query") ProcurementDetailFormQuery query, @Param("actor") String actor
     );
 
     /**
@@ -33,5 +33,5 @@ public interface ProcurementDetailFormMapper {
      * @param query 查询条件
      * @return
      */
-    List<ProcurementDetailFromDTO> selectAllForExport(@Param("query")ProcurementDetailFormQuery query);
+    List<ProcurementDetailFromDTO> selectAllForExport(@Param("query")ProcurementDetailFormQuery query, @Param("actor") String actor);
 }

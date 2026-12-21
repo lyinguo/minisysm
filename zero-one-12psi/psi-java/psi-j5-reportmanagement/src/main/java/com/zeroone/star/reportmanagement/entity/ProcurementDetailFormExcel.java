@@ -16,7 +16,9 @@ import java.math.BigDecimal;
 @Data
 @ColumnWidth(20)
 public class ProcurementDetailFormExcel {
-    @ExcelProperty("所属组织ID")
+    @ExcelProperty("单据类型")
+    private String documentType;
+    @ExcelProperty("所属组织")
     @ColumnWidth(15)
     private String frame;
     @ExcelProperty("供应商")

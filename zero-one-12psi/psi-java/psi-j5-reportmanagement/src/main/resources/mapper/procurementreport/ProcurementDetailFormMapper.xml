@@ -2,194 +2,62 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.zeroone.star.reportmanagement.mapper.procurementreport.ProcurementDetailFormMapper">
-    <select id="selectProcurementDetailForm"
-            resultType="com.zeroone.star.project.dto.j5.procurementreport.ProcurementDetailFromDTO">
-        SELECT
-        t.attr as attr,
-        t.data as data,
-        t.dsc as dsc,
-        t.nums as nums,
-        t.price as price,
-        t.tat as tat,
-        t.total as total,
-        t.tpt as tpt,
-        t.unit as unit,
-        t.warehouse as warehouse,
-        t.name as name,
-        t.supplier as supplier,
-        t.time as time,
-        t.number as number,
-        t.type as type
+    <!-- 订单只记录计划。明细页和导出共用已审核的实际出入库行。 -->
+    <sql id="postedLines">
+        SELECT t.type, f.name AS `frame`, COALESCE(p.name, t.partner) AS supplier,
+               t.time, t.number, g.name, t.attr, COALESCE(w.name, t.warehouse) AS warehouse,
+               t.unit, t.price, t.nums, t.dsc, t.total, t.tat, t.tpt, t.data
         FROM (
-        -- 1. 采购出库（type = 1）
-        SELECT
-        bi.attr, bi.data, bi.dsc, bi.nums, bi.price, bi.tat,
-        bi.total, bi.tpt, bi.unit, bi.warehouse,
-        g.name AS name,
-        bor.supplier, bor.time, bor.number,
-        1 AS type
-        FROM bor_info bi
-        LEFT JOIN goods g ON bi.goods = g.id
-        LEFT JOIN bor ON bi.pid = bor.id
-        <where>
-            <if test="query.startTime != null">
-                AND bor.time <![CDATA[ >= ]]> #{query.startTime}
-            </if>
-            <if test="query.endTime != null">
-                AND bor.time <![CDATA[ <= ]]> #{query.endTime}
-            </if>
-            <if test="query.supplier != null and query.supplier != ''">
-                AND bor.supplier = #{query.supplier}
-            </if>
-            <if test="query.number != null and query.number != ''">
-                AND bor.number LIKE CONCAT('%', #{query.number}, '%')
-            </if>
-            <if test="query.warehouse != null and query.warehouse != ''">
-                AND bi.warehouse = #{query.warehouse}
-            </if>
-            <if test="query.name != null and query.name != ''">
-                AND g.name LIKE CONCAT('%', #{query.name}, '%')
-            </if>
-            <if test="query.data != null and query.data != ''">
-                AND bi.data LIKE CONCAT('%', #{query.data}, '%')
-            </if>
-        </where>
-        UNION ALL
-        -- 2. 采购退货（type = 0）
-        SELECT
-        brei.attr, brei.data, brei.dsc, brei.nums, brei.price, brei.tat,
-        brei.total, brei.tpt, brei.unit, brei.warehouse,
-        g.name AS name,
-        bre.supplier, bre.time, bre.number,
-        0 AS type
-        FROM bre_info brei
-        LEFT JOIN goods g ON brei.goods = g.id
-        LEFT JOIN bre ON brei.pid = bre.id
-        <where>
-            <if test="query.startTime != null">
-                AND bre.time <![CDATA[ >= ]]> #{query.startTime}
-            </if>
-            <if test="query.endTime != null">
-                AND bre.time <![CDATA[ <= ]]> #{query.endTime}
-            </if>
-            <if test="query.supplier != null and query.supplier != ''">
-                AND bre.supplier = #{query.supplier}
-            </if>
-            <if test="query.number != null and query.number != ''">
-                AND bre.number LIKE CONCAT('%', #{query.number}, '%')
-            </if>
-            <if test="query.warehouse != null and query.warehouse != ''">
-                AND brei.warehouse = #{query.warehouse}
-            </if>
-            <if test="query.name != null and query.name != ''">
-                AND g.name LIKE CONCAT('%', #{query.name}, '%')
-            </if>
-            <if test="query.data != null and query.data != ''">
-                AND brei.data LIKE CONCAT('%', #{query.data}, '%')
-            </if>
-        </where>
+            SELECT 1 AS type, h.frame, h.supplier AS partner, h.time, h.number,
+                   d.id, d.goods, d.attr, d.warehouse, d.unit, d.price, d.nums,
+                   d.dsc, d.total, d.tat, d.tpt, d.data
+            FROM buy h JOIN buy_info d ON d.pid = h.id
+            WHERE h.examine = 1
+            UNION ALL
+            SELECT 0 AS type, h.frame, h.supplier AS partner, h.time, h.number,
+                   d.id, d.goods, d.attr, d.warehouse, d.unit, d.price, d.nums,
+                   d.dsc, d.total, d.tat, d.tpt, d.data
+            FROM bre h JOIN bre_info d ON d.pid = h.id
+            WHERE h.examine = 1
         ) t
-        <where>
-            <if test="query.type != null">
-                AND t.type = #{query.type}
-            </if>
-        </where>
-        ORDER BY t.time DESC
-    </select>
+        JOIN `user` u ON u.id = #{actor}
+        LEFT JOIN frame f ON f.id = t.frame
+        LEFT JOIN supplier p ON p.id = t.partner
+        LEFT JOIN warehouse w ON w.id = t.warehouse
+        LEFT JOIN goods g ON g.id = t.goods
+        WHERE (u.role = '0' OR (u.frame = t.frame AND u.frame NOT IN ('', '0')
+               AND EXISTS (SELECT 1 FROM role r WHERE r.id = u.role)))
+        <if test="query.type != null">
+            AND t.type = #{query.type}
+        </if>
+        <if test="query.startTime != null and query.startTime != ''">
+            AND t.time &gt;= #{query.startTime}
+        </if>
+        <if test="query.endTime != null and query.endTime != ''">
+            AND t.time &lt; DATE_ADD(#{query.endTime}, INTERVAL 1 DAY)
+        </if>
+        <if test="query.supplier != null and query.supplier != ''">
+            AND (t.partner = #{query.supplier} OR p.name = #{query.supplier})
+        </if>
+        <if test="query.warehouse != null and query.warehouse != ''">
+            AND (t.warehouse = #{query.warehouse} OR w.name = #{query.warehouse})
+        </if>
+        <if test="query.number != null and query.number != ''">
+            AND t.number LIKE CONCAT('%', #{query.number}, '%')
+        </if>
+        <if test="query.name != null and query.name != ''">
+            AND g.name LIKE CONCAT('%', #{query.name}, '%')
+        </if>
+        <if test="query.data != null and query.data != ''">
+            AND t.data LIKE CONCAT('%', #{query.data}, '%')
+        </if>
+        ORDER BY t.time DESC, t.number DESC, t.type DESC, t.id
+    </sql>
 
-    <!-- Excel 导出查询 -->
-    <select id="selectAllForExport"
-            resultType="com.zeroone.star.project.dto.j5.procurementreport.ProcurementDetailFromDTO">
-        SELECT
-        t.attr as attr,
-        t.data as data,
-        t.dsc as dsc,
-        t.nums as nums,
-        t.price as price,
-        t.tat as tat,
-        t.total as total,
-        t.tpt as tpt,
-        t.unit as unit,
-        t.warehouse as warehouse,
-        t.name as name,
-        t.supplier as supplier,
-        t.time as time,
-        t.number as number,
-        t.type as type
-        FROM (
-        -- 1. 采购出库（type = 1）
-        SELECT
-        bi.attr, bi.data, bi.dsc, bi.nums, bi.price, bi.tat,
-        bi.total, bi.tpt, bi.unit, bi.warehouse,
-        g.name AS name,
-        bor.supplier, bor.time, bor.number,
-        1 AS type
-        FROM bor_info bi
-        LEFT JOIN goods g ON bi.goods = g.id
-        LEFT JOIN bor ON bi.pid = bor.id
-        <where>
-            <if test="query.startTime != null">
-                AND bor.time <![CDATA[ >= ]]> #{query.startTime}
-            </if>
-            <if test="query.endTime != null">
-                AND bor.time <![CDATA[ <= ]]> #{query.endTime}
-            </if>
-            <if test="query.supplier != null and query.supplier != ''">
-                AND bor.supplier = #{query.supplier}
-            </if>
-            <if test="query.number != null and query.number != ''">
-                AND bor.number LIKE CONCAT('%', #{query.number}, '%')
-            </if>
-            <if test="query.warehouse != null and query.warehouse != ''">
-                AND bi.warehouse = #{query.warehouse}
-            </if>
-            <if test="query.name != null and query.name != ''">
-                AND g.name LIKE CONCAT('%', #{query.name}, '%')
-            </if>
-            <if test="query.data != null and query.data != ''">
-                AND bi.data LIKE CONCAT('%', #{query.data}, '%')
-            </if>
-        </where>
-        UNION ALL
-        -- 2. 采购退货（type = 0）
-        SELECT
-        brei.attr, brei.data, brei.dsc, brei.nums, brei.price, brei.tat,
-        brei.total, brei.tpt, brei.unit, brei.warehouse,
-        g.name AS name,
-        bre.supplier, bre.time, bre.number,
-        0 AS type
-        FROM bre_info brei
-        LEFT JOIN goods g ON brei.goods = g.id
-        LEFT JOIN bre ON brei.pid = bre.id
-        <where>
-            <if test="query.startTime != null">
-                AND bre.time <![CDATA[ >= ]]> #{query.startTime}
-            </if>
-            <if test="query.endTime != null">
-                AND bre.time <![CDATA[ <= ]]> #{query.endTime}
-            </if>
-            <if test="query.supplier != null and query.supplier != ''">
-                AND bre.supplier = #{query.supplier}
-            </if>
-            <if test="query.number != null and query.number != ''">
-                AND bre.number LIKE CONCAT('%', #{query.number}, '%')
-            </if>
-            <if test="query.warehouse != null and query.warehouse != ''">
-                AND brei.warehouse = #{query.warehouse}
-            </if>
-            <if test="query.name != null and query.name != ''">
-                AND g.name LIKE CONCAT('%', #{query.name}, '%')
-            </if>
-            <if test="query.data != null and query.data != ''">
-                AND brei.data LIKE CONCAT('%', #{query.data}, '%')
-            </if>
-        </where>
-        ) t
-        <where>
-            <if test="query.type != null">
-                AND t.type = #{query.type}
-            </if>
-        </where>
-        ORDER BY t.time DESC
+    <select id="selectProcurementDetailForm" resultType="com.zeroone.star.project.dto.j5.procurementreport.ProcurementDetailFromDTO">
+        <include refid="postedLines"/>
+    </select>
+    <select id="selectAllForExport" resultType="com.zeroone.star.project.dto.j5.procurementreport.ProcurementDetailFromDTO">
+        <include refid="postedLines"/>
     </select>
 </mapper>

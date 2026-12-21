@@ -246,16 +246,25 @@ class OutboundDocumentSuite(WarehouseCostFlowSuite):
     def interoperability(self):
         def report_number_race():
             self.fixture(stock=0);ids=[self.create_out()[0] for _ in range(2)];docs=[self.read_out(identifier) for identifier in ids];number='QARN'+uuid.uuid4().hex[:24]
-            for doc in docs:doc['header']['number']=number;doc['items'][0]['nums']=3
-            trigger='qa_out_number_'+uuid.uuid4().hex[:12]
-            sql(self.state,'DELIMITER $$\nCREATE TRIGGER `'+trigger+'` BEFORE UPDATE ON extry FOR EACH ROW BEGIN IF NEW.id IN ('+','.join(literal(x) for x in ids)+') AND NEW.number='+literal(number)+' THEN DO SLEEP(1); END IF; END$$\nDELIMITER ;\n')
-            try:
-                with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:results=list(pool.map(lambda pair:self.request('PUT','/transfer/report-documents/extry/'+pair[0],pair[1],service='store'),zip(ids,docs)))
-            finally:sql(self.state,'DROP TRIGGER IF EXISTS `'+trigger+'`;')
-            assert sum(result.get('code')==10000 for result in results)==1 and self.document_count(number)==1,'Concurrent report edits allowed duplicate document numbers'
-            documents=[self.read_out(identifier) for identifier in ids];assert sorted(float(doc['items'][0]['nums']) for doc in documents)==[2,3]
-            assert sorted(float(doc['header']['total']) for doc in documents)==[4,6] and self.inventory()==0
-            return ['Real MySQL delayed concurrent report edits compete for one number: one succeeds, loser rolls prior line update back; same locking path as workbench writes, quantities2/3 and totals4/6, no stock change']
+            original = [doc['header']['number'] for doc in docs]
+            assert len(set(original)) == 2
+            barrier=threading.Barrier(2)
+            def rename(pair):
+                identifier, doc=pair
+                doc['header']['number']=number
+                doc['items'][0]['nums']=3
+                barrier.wait(timeout=10)
+                return self.request('PUT','/transfer/report-documents/extry/'+identifier,doc,service='store')
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                results=list(pool.map(rename,zip(ids,docs)))
+            assert all(result.get('code')!=10000 for result in results) and self.document_count(number)==0
+            documents=[self.read_out(identifier) for identifier in ids]
+            assert [doc['header']['number'] for doc in documents]==original
+            assert all(float(doc['items'][0]['nums'])==2 and float(doc['header']['total'])==4 for doc in documents)
+            documents[0]['items'][0]['nums']=3
+            assert self.request('PUT','/transfer/report-documents/extry/'+ids[0],documents[0],service='store').get('code')==10000
+            assert float(self.read_out(ids[0])['header']['total'])==6 and self.inventory()==0
+            return ['Both renumber attempts are rejected with unchanged lines; original number permits a quantity change without posting.']
         self.case('outbound.report_concurrent_number_and_late_line_rollback',report_number_race)
         def different_numbers():
             self.fixture(stock=0)

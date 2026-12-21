@@ -74,6 +74,7 @@ public class ProcurementDetailFormController implements ProcurementDetailReportA
         List<ProcurementDetailFormExcel> excelList = list.stream().map(dto -> {
             ProcurementDetailFormExcel excel = new ProcurementDetailFormExcel();
             BeanUtils.copyProperties(dto, excel);
+            excel.setDocumentType(dto.getType() == 0 ? "采购退货单" : "采购单");
             return excel;
         }).collect(Collectors.toList());
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {

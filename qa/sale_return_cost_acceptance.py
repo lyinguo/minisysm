@@ -11,18 +11,32 @@ from purchase_posting_acceptance import PurchasePostingSuite
 
 @contextmanager
 def owned_cost_mode(state, mode, *, branch=True, rule='def'):
-    assert not sql(state, "SELECT id FROM sys WHERE name='fun';"), 'Cost-mode acceptance requires no existing QA function setting'
+    previous = sql(state, "SELECT JSON_OBJECT('id',id,'info',HEX(info),'data',data) FROM sys WHERE name='fun';")
+    baseline = json.loads(previous) if previous else None
+    if baseline:
+        # Only the exact QA fixture created by system_settings_acceptance can be borrowed.
+        old_info = bytes.fromhex(baseline['info']).decode('utf-8')
+        assert baseline['data'] == 'fun' and json.loads(old_info) == {'examine': True}, 'Unexpected QA function setting'
     raw = sql(state, "SELECT JSON_OBJECT('name',TRIGGER_NAME,'event',EVENT_MANIPULATION,'body',ACTION_STATEMENT) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=DATABASE() AND TRIGGER_NAME IN ('psi_guard_fun_update','psi_guard_fun_delete');")
     guards = [json.loads(line) for line in raw.splitlines() if line]
     assert len(guards) == 2
     (QA/'runtime/sale-return-cost-guard-recovery.json').write_text(json.dumps(guards), encoding='utf-8')
-    setting = uuid.uuid4().hex
+    setting = baseline['id'] if baseline else uuid.uuid4().hex
     try:
         for guard in guards: sql(state, 'DROP TRIGGER `'+guard['name']+'`;')
-        sql(state, 'INSERT INTO sys(id,name,info) VALUES('+','.join(literal(v) for v in [setting,'fun',json.dumps(dict(valuation=mode,rule=rule,branch=branch))])+');')
+        info = json.dumps(dict(valuation=mode, rule=rule, branch=branch))
+        if baseline:
+            sql(state, 'UPDATE sys SET info='+literal(info)+' WHERE id='+literal(setting))
+        else:
+            sql(state, 'INSERT INTO sys(id,name,info) VALUES('+','.join(literal(v) for v in [setting,'fun',info])+');')
         yield
     finally:
-        try: sql(state, 'DELETE FROM sys WHERE id='+literal(setting)+';')
+        try:
+            if baseline:
+                sql(state, 'UPDATE sys SET info='+literal(old_info)+' WHERE id='+literal(setting))
+                assert sql(state, "SELECT HEX(info) FROM sys WHERE name='fun'") == baseline['info']
+            else:
+                sql(state, 'DELETE FROM sys WHERE id='+literal(setting)+';')
         finally:
             for guard in guards:
                 sql(state, 'DELIMITER $$\nCREATE TRIGGER `'+guard['name']+'` BEFORE '+guard['event']+' ON sys FOR EACH ROW '+guard['body']+'$$\nDELIMITER ;\n')

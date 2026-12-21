@@ -1,4 +1,5 @@
 """Read-only browser checks using the full navigation tree and local dev services."""
+from decimal import Decimal
 from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
@@ -182,8 +183,21 @@ def check_warehouse(page, content, path):
     detail = path in DETAILS
     if not detail:
         content.get_by_text('更多筛选', exact=True).first.click()
+    if detail:
+        remark = content.get_by_placeholder('请输入备注信息')
+        expect(remark).to_be_hidden()
+        content.get_by_text('更多筛选', exact=True).click()
+        remark.fill(MARKER)
+        content.get_by_text('收起筛选', exact=False).click()
+        expect(remark).to_be_hidden()
+        expect(content.get_by_text('更多筛选（已选 1 项）', exact=True)).to_be_visible()
     field = content.get_by_placeholder('请选择仓库', exact=True)
-    field.click()
+    if detail:
+        with page.expect_response('**/basic_information/warehouse/query-list*') as choices:
+            field.click()
+        warehouse_id = str(choices.value.json()['data']['rows'][0]['id'])
+    else:
+        field.click()
     dialog = page.locator('.el-dialog:visible .warehouse-search-container')
     dialog.locator('.el-table__body tr:visible').first.click()
     expect(dialog).to_have_count(0)
@@ -198,9 +212,12 @@ def check_warehouse(page, content, path):
     selected = parse_qs(urlsplit(query(page, endpoint, search.click).url).query)
     key = SUMMARIES.get(path, 'warehouse')
     assert selected.get(key), path
-    if key == 'warehouse':
+    if detail:
+        assert selected[key] == [warehouse_id], path
+    elif key == 'warehouse':
         assert selected[key] == [warehouse], path
     if detail:
+        assert selected.get('data') == [MARKER]
         request = query(page, endpoint, clear.click)
     else:
         clear.click()
@@ -215,8 +232,27 @@ def check_warehouse(page, content, path):
     if detail:
         query(page, endpoint, content.get_by_text('刷新', exact=True).first.click)
         expect(other).to_have_value(MARKER)
-    query(page, endpoint, content.get_by_text('重置', exact=True).first.click, reset=True)
+    reset = query(page, endpoint, content.get_by_text('重置', exact=True).first.click, reset=True)
     expect(other).to_have_value('')
+    if detail:
+        expect(content.get_by_text('更多筛选', exact=True)).to_be_visible()
+        rows = reset.response().json()['data'].get('rows', [])
+        expect(content.locator('.grid-table .el-table__body .el-table__row')).to_have_count(len(rows))
+        totals = content.locator('.amount-summary .amount-value')
+        for index, flag in enumerate([1, 0]):
+            expected = sum(Decimal(str(row.get('tpt') or 0)) for row in rows if row['type'] == flag)
+            visible = totals.nth(index).inner_text().replace('¥', '').replace(',', '')
+            assert Decimal(visible) == abs(expected), (path, 'incorrect tax-inclusive subtotal', flag)
+        if rows:
+            with page.expect_download(timeout=15000) as file:
+                content.get_by_role('button', name='导出全部结果').click()
+            download = file.value
+            try:
+                assert download.suggested_filename.endswith('.xlsx')
+                with download.path().open('rb') as stream:
+                    assert stream.read(4) == b'PK\x03\x04'
+            finally:
+                download.delete()
 
 
 def main():
@@ -242,7 +278,7 @@ def main():
                     check_warehouse(page, content, path)
             print('SEARCH OK', path, flush=True)
         except Exception as error:
-            failures.append((path, type(error).__name__, str(error).splitlines()[0][:180]))
+            failures.append((path, type(error).__name__, (str(error).splitlines() or ['assertion failed'])[0][:180]))
             print('SEARCH FAILED', failures[-1], flush=True)
             page.keyboard.press('Escape')
             page.mouse.click(2, 2)

@@ -4,198 +4,62 @@
 <mapper namespace="com.zeroone.star.reportmanagement.mapper.salesreport.SalesDetailFormMapper">
 
     <!-- 分页查询 -->
-    <select id="selectSalesDetailForm"
-            resultType="com.zeroone.star.project.dto.j5.salesreport.SalesDetailFormDTO">
-        SELECT t.attr as attr,
-        t.data as data,
-        t.dsc as dsc,
-        t.nums as nums,
-        t.price as price,
-        t.tat as tat,
-        t.total as total,
-        t.tpt as tpt,
-        t.unit as unit,
-        t.warehouse as warehouse,
-        t.name as name,
-        t.customer as customer,
-        t.time as time,
-        t.number as number,
-        t.type as type
+    <!-- 订单只记录计划。明细页和导出共用已审核的实际出入库行。 -->
+    <sql id="postedLines">
+        SELECT t.type, f.name AS `frame`, COALESCE(p.name, t.partner) AS customer,
+               t.time, t.number, g.name, t.attr, COALESCE(w.name, t.warehouse) AS warehouse,
+               t.unit, t.price, t.nums, t.dsc, t.total, t.tat, t.tpt, t.data
         FROM (
-        -- 1. 销售出库（type = 1）
-        SELECT
-        sori.attr, sori.data, sori.dsc, sori.nums, sori.price, sori.tat,
-        sori.total, sori.tpt, sori.unit, sori.warehouse,
-        g.name AS name,
-        sor.customer, sor.time, sor.number,
-        1 AS type
-        FROM sor_info sori
-        LEFT JOIN goods g ON sori.goods = g.id
-        LEFT JOIN sor ON sori.pid = sor.id
-        <where>
-            <if test="query.startTime != null">
-                AND sor.time <![CDATA[ >= ]]> #{query.startTime}
-            </if>
-            <if test="query.endTime != null">
-                AND sor.time <![CDATA[ <= ]]> #{query.endTime}
-            </if>
-            <if test="query.customer != null and query.customer != ''">
-                AND sor.customer = #{query.customer}
-            </if>
-            <if test="query.number != null and query.number != ''">
-                AND sor.number LIKE CONCAT('%', #{query.number}, '%')
-            </if>
-            <if test="query.warehouse != null and query.warehouse != ''">
-                AND sori.warehouse = #{query.warehouse}
-            </if>
-            <if test="query.name != null and query.name != ''">
-                AND g.name LIKE CONCAT('%', #{query.name}, '%')
-            </if>
-            <if test="query.data != null and query.data != ''">
-                AND sori.data LIKE CONCAT('%', #{query.data}, '%')
-            </if>
-        </where>
-
-        UNION ALL
-
-        -- 2. 销售退货（type = 0）
-        SELECT
-        srei.attr, srei.data, srei.dsc, srei.nums, srei.price, srei.tat,
-        srei.total, srei.tpt, srei.unit, srei.warehouse,
-        g.name AS name,
-        sre.customer, sre.time, sre.number,
-        0 AS type
-        FROM sre_info srei
-        LEFT JOIN goods g ON srei.goods = g.id
-        LEFT JOIN sre ON srei.pid = sre.id
-        <where>
-            <if test="query.startTime != null">
-                AND sre.time <![CDATA[ >= ]]> #{query.startTime}
-            </if>
-            <if test="query.endTime != null">
-                AND sre.time <![CDATA[ <= ]]> #{query.endTime}
-            </if>
-            <if test="query.customer != null and query.customer != ''">
-                AND sre.customer = #{query.customer}
-            </if>
-            <if test="query.number != null and query.number != ''">
-                AND sre.number LIKE CONCAT('%', #{query.number}, '%')
-            </if>
-            <if test="query.warehouse != null and query.warehouse != ''">
-                AND srei.warehouse = #{query.warehouse}
-            </if>
-            <if test="query.name != null and query.name != ''">
-                AND g.name LIKE CONCAT('%', #{query.name}, '%')
-            </if>
-            <if test="query.data != null and query.data != ''">
-                AND srei.data LIKE CONCAT('%', #{query.data}, '%')
-            </if>
-        </where>
+            SELECT 1 AS type, h.frame, h.customer AS partner, h.time, h.number,
+                   d.id, d.goods, d.attr, d.warehouse, d.unit, d.price, d.nums,
+                   d.dsc, d.total, d.tat, d.tpt, d.data
+            FROM sell h JOIN sell_info d ON d.pid = h.id
+            WHERE h.examine = 1
+            UNION ALL
+            SELECT 0 AS type, h.frame, h.customer AS partner, h.time, h.number,
+                   d.id, d.goods, d.attr, d.warehouse, d.unit, d.price, d.nums,
+                   d.dsc, d.total, d.tat, d.tpt, d.data
+            FROM sre h JOIN sre_info d ON d.pid = h.id
+            WHERE h.examine = 1
         ) t
-        <where>
-            <if test="query.type != null">
-                AND t.type = #{query.type}
-            </if>
-        </where>
-        ORDER BY t.time DESC
+        JOIN `user` u ON u.id = #{actor}
+        LEFT JOIN frame f ON f.id = t.frame
+        LEFT JOIN customer p ON p.id = t.partner
+        LEFT JOIN warehouse w ON w.id = t.warehouse
+        LEFT JOIN goods g ON g.id = t.goods
+        WHERE (u.role = '0' OR (u.frame = t.frame AND u.frame NOT IN ('', '0')
+               AND EXISTS (SELECT 1 FROM role r WHERE r.id = u.role)))
+        <if test="query.type != null">
+            AND t.type = #{query.type}
+        </if>
+        <if test="query.startTime != null and query.startTime != ''">
+            AND t.time &gt;= #{query.startTime}
+        </if>
+        <if test="query.endTime != null and query.endTime != ''">
+            AND t.time &lt; DATE_ADD(#{query.endTime}, INTERVAL 1 DAY)
+        </if>
+        <if test="query.customer != null and query.customer != ''">
+            AND (t.partner = #{query.customer} OR p.name = #{query.customer})
+        </if>
+        <if test="query.warehouse != null and query.warehouse != ''">
+            AND (t.warehouse = #{query.warehouse} OR w.name = #{query.warehouse})
+        </if>
+        <if test="query.number != null and query.number != ''">
+            AND t.number LIKE CONCAT('%', #{query.number}, '%')
+        </if>
+        <if test="query.name != null and query.name != ''">
+            AND g.name LIKE CONCAT('%', #{query.name}, '%')
+        </if>
+        <if test="query.data != null and query.data != ''">
+            AND t.data LIKE CONCAT('%', #{query.data}, '%')
+        </if>
+        ORDER BY t.time DESC, t.number DESC, t.type DESC, t.id
+    </sql>
+
+    <select id="selectSalesDetailForm" resultType="com.zeroone.star.project.dto.j5.salesreport.SalesDetailFormDTO">
+        <include refid="postedLines"/>
     </select>
-
-
-    <!-- Excel 导出查询 -->
-    <select id="selectAllForExcel"
-            resultType="com.zeroone.star.project.dto.j5.salesreport.SalesDetailFormDTO">
-        SELECT t.attr as attr,
-        t.data as data,
-        t.dsc as dsc,
-        t.nums as nums,
-        t.price as price,
-        t.tat as tat,
-        t.total as total,
-        t.tpt as tpt,
-        t.unit as unit,
-        t.warehouse as warehouse,
-        t.name as name,
-        t.customer as customer,
-        t.time as time,
-        t.number as number,
-        t.type as type
-        FROM (
-        -- 1. 销售出库（type = 1）
-        SELECT
-        sori.attr, sori.data, sori.dsc, sori.nums, sori.price, sori.tat,
-        sori.total, sori.tpt, sori.unit, sori.warehouse,
-        g.name AS name,
-        sor.customer, sor.time, sor.number,
-        1 AS type
-        FROM sor_info sori
-        LEFT JOIN goods g ON sori.goods = g.id
-        LEFT JOIN sor ON sori.pid = sor.id
-        <where>
-            <if test="query.startTime != null">
-                AND sor.time <![CDATA[ >= ]]> #{query.startTime}
-            </if>
-            <if test="query.endTime != null">
-                AND sor.time <![CDATA[ <= ]]> #{query.endTime}
-            </if>
-            <if test="query.customer != null and query.customer != ''">
-                AND sor.customer = #{query.customer}
-            </if>
-            <if test="query.number != null and query.number != ''">
-                AND sor.number LIKE CONCAT('%', #{query.number}, '%')
-            </if>
-            <if test="query.warehouse != null and query.warehouse != ''">
-                AND sori.warehouse = #{query.warehouse}
-            </if>
-            <if test="query.name != null and query.name != ''">
-                AND g.name LIKE CONCAT('%', #{query.name}, '%')
-            </if>
-            <if test="query.data != null and query.data != ''">
-                AND sori.data LIKE CONCAT('%', #{query.data}, '%')
-            </if>
-        </where>
-
-        UNION ALL
-
-        -- 2. 销售退货（type = 0）
-        SELECT
-        srei.attr, srei.data, srei.dsc, srei.nums, srei.price, srei.tat,
-        srei.total, srei.tpt, srei.unit, srei.warehouse,
-        g.name AS name,
-        sre.customer, sre.time, sre.number,
-        0 AS type
-        FROM sre_info srei
-        LEFT JOIN goods g ON srei.goods = g.id
-        LEFT JOIN sre ON srei.pid = sre.id
-        <where>
-            <if test="query.startTime != null">
-                AND sre.time <![CDATA[ >= ]]> #{query.startTime}
-            </if>
-            <if test="query.endTime != null">
-                AND sre.time <![CDATA[ <= ]]> #{query.endTime}
-            </if>
-            <if test="query.customer != null and query.customer != ''">
-                AND sre.customer = #{query.customer}
-            </if>
-            <if test="query.number != null and query.number != ''">
-                AND sre.number LIKE CONCAT('%', #{query.number}, '%')
-            </if>
-            <if test="query.warehouse != null and query.warehouse != ''">
-                AND srei.warehouse = #{query.warehouse}
-            </if>
-            <if test="query.name != null and query.name != ''">
-                AND g.name LIKE CONCAT('%', #{query.name}, '%')
-            </if>
-            <if test="query.data != null and query.data != ''">
-                AND srei.data LIKE CONCAT('%', #{query.data}, '%')
-            </if>
-        </where>
-        ) t
-        <where>
-            <if test="query.type != null">
-                AND t.type = #{query.type}
-            </if>
-        </where>
-        ORDER BY t.time DESC
+    <select id="selectAllForExcel" resultType="com.zeroone.star.project.dto.j5.salesreport.SalesDetailFormDTO">
+        <include refid="postedLines"/>
     </select>
-
 </mapper>

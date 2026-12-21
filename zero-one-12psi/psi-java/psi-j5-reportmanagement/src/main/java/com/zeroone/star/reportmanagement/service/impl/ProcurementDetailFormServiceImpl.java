@@ -26,17 +26,20 @@ import java.util.List;
 public class ProcurementDetailFormServiceImpl implements ProcurementDetailFormService {
 
     @Resource
+    private DetailReader reader;
+
+    @Resource
     ProcurementDetailFormMapper mapper;
     @Override
     public PageDTO<ProcurementDetailFromDTO> listProcurementDetailForm(ProcurementDetailFormQuery query) {
         Page<ProcurementDetailFromDTO> page = new Page<>(query.getPageIndex(), query.getPageSize());
-        mapper.selectProcurementDetailForm(page,query);
+        mapper.selectProcurementDetailForm(page, query, reader.accountId());
         return PageDTO.create(page);
     }
 
     @Override
     public List<ProcurementDetailFromDTO> listAllForExport(ProcurementDetailFormQuery query) {
-        return mapper.selectAllForExport(query);
+        return mapper.selectAllForExport(query, reader.accountId());
     }
 
 }

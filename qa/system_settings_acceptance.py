@@ -7,8 +7,14 @@ from acceptance import Suite, read_state, sql, literal
 from master_number_acceptance import login, ROOT
 
 
-def exercise(page, suite):
+def exercise(page, suite, goods):
     problems = login(page, suite)
+    def sale_lookup(route):
+        req = route.request
+        if req.method != 'GET':
+            return route.abort()
+        route.fulfill(json=suite.request('GET', req.url[len(ROOT + '/api'):], service='sale'))
+    page.route('**/api/sale/**', sale_lookup)
     settings = page.locator('.settings-page')
     def open_settings():
         page.goto(ROOT + '/system-settings', wait_until='domcontentloaded')
@@ -74,6 +80,15 @@ def exercise(page, suite):
     assert any(c['key'] == 'qa' + key for c in save('物流公司', 'logistics'))
     settings.locator('.heading button').click()
     page.wait_for_url(ROOT + '/sales-order')
+    # An empty sale has no shipping information. Add a real item without saving a document.
+    page.locator('.sales-issue').get_by_role('button', name='添加商品', exact=True).click()
+    picker = page.locator('.sale-picker:visible')
+    field = picker.get_by_placeholder('名称 / 编号 / 条码')
+    field.fill(goods)
+    field.press('Enter')
+    picker.locator('.sale-product').filter(has_text=goods).click()
+    picker.get_by_text('加入销售单（1）').click()
+    expect(page.locator('.sale-lines')).to_contain_text(goods)
     page.locator('.logistics .carrier').first.click()
     expect(page.locator('.el-dropdown-menu:visible')).to_contain_text('物流' + key)
     print('PASS sales document carrier dropdown')
@@ -97,6 +112,8 @@ def run():
                     fun=dict(examine=True), notice='', name='QA', company='QA', icp='',
                     logistics=[dict(key='auto', name='自动识别', enable=True)])
     created = []
+    product = uuid4().hex
+    goods = 'QA-Carrier-' + product[:10]
     try:
         for key, value in fixtures.items():
             if key not in existing:
@@ -110,13 +127,16 @@ def run():
             created.remove(rule['id'])
             original.append(rule)
         assert set(created).issubset({row['id'] for row in suite.success('GET', '/sys/get-msg')})
+        sql(state, 'INSERT INTO goods(id,name,py,number,category,unit,buy,sell,stock,type,more) VALUES(' +
+            ','.join(literal(x) for x in (product, goods, 'qa', goods, '0', 'unit', 10, 25, 0, 0, '{}')) + ')')
         with sync_playwright() as pw:
             browser = pw.chromium.launch(headless=True)
             try:
-                exercise(browser.new_page(viewport={'width': 1440, 'height': 900}), suite)
+                exercise(browser.new_page(viewport={'width': 1440, 'height': 900}), suite, goods)
             finally:
                 browser.close()
     finally:
+        sql(state, 'DELETE FROM goods WHERE id=' + literal(product))
         if created:
             sql(state, 'DELETE FROM sys WHERE id IN (' + ','.join(map(literal, created)) + ')')
         current = {r['id']: r for r in suite.success('GET', '/sys/get-msg')}

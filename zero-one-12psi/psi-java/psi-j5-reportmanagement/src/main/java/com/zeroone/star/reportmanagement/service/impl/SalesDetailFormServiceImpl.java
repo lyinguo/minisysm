@@ -21,16 +21,19 @@ import java.util.List;
 @Transactional
 public class SalesDetailFormServiceImpl implements SalesDetailFormService {
     @Resource
+    private DetailReader reader;
+
+    @Resource
     SalesDetailFormMapper salesDetailFormMapper;
     @Override
     public PageDTO<SalesDetailFormDTO> listSalesDetailForm(SalesDetailFormQuery query) {
         Page<SalesDetailFormDTO> page = new Page<>(query.getPageIndex(), query.getPageSize());
-        salesDetailFormMapper.selectSalesDetailForm(page,query);
+        salesDetailFormMapper.selectSalesDetailForm(page, query, reader.accountId());
         return PageDTO.create(page);
     }
 
     @Override
     public List<SalesDetailFormDTO> listAllForExcel(SalesDetailFormQuery query){
-        return salesDetailFormMapper.selectAllForExcel(query);
+        return salesDetailFormMapper.selectAllForExcel(query, reader.accountId());
     }
 }

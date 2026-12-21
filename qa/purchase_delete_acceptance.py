@@ -3,7 +3,6 @@ import concurrent.futures
 import threading
 import uuid
 import json
-import subprocess
 import urllib.parse
 import urllib.request
 import argparse
@@ -146,29 +145,25 @@ class PurchaseDeleteSuite(PurchasePostingExtended):
             request=urllib.request.Request('http://127.0.0.1:18002/oauth/token',data=urllib.parse.urlencode(dict(grant_type='password',client_id=client['mgr-id'],client_secret=client['mgr-password'],username=user['user'],password=user['pwd'])).encode())
             with self.opener.open(request,timeout=20) as response:login=json.load(response)
             token=login.get('access_token') or login.get('token');assert token
-            container='psi-qa-redis-'+self.state['database'][len('psi_qa_'):]
-            actual=subprocess.run(['docker','ps','--filter','publish=18379','--format','{{.Names}}'],capture_output=True,text=True,check=True).stdout.strip()
-            assert actual==container,'Refusing to alter unverified Redis'
-            def redis(*args):return subprocess.run(['docker','exec',container,'redis-cli','--raw']+list(args),capture_output=True,text=True,check=True).stdout.rstrip('\r\n')
-            resource='/purchase-note/delete';existed,value=redis('HEXISTS','AUTH:RESOURCE_ROLES',resource),redis('HGET','AUTH:RESOURCE_ROLES',resource)
+            from resource_fixture import qa_purchase_permission_switches, authority
+            resource='/purchase-note/delete'
             admin=self.token
-            try:
-                self.token=token;redis('HDEL','AUTH:RESOURCE_ROLES',resource)
-                assert self.delete([first]).get('code')==403 and self.exists(first)==1
-                grant=json.dumps(['java.util.ArrayList',[keyword]]);redis('HSET','AUTH:RESOURCE_ROLES',resource,grant)
-                assert self.delete([first]).get('code')==10000 and self.exists(first)==0 and self.details(first)==0
-                assert int(sql(self.state,"SELECT COUNT(*) FROM record WHERE type='buy' AND source="+literal(first)+' AND `user`='+literal(user_id)+';'))==1
-                redis('HDEL','AUTH:RESOURCE_ROLES',resource)
-                assert self.delete([second]).get('code')==403 and self.exists(second)==1
-                redis('HSET','AUTH:RESOURCE_ROLES',resource,grant)
-                other=uuid.uuid4().hex
-                sql(self.state,'INSERT INTO frame(id,name,pid) VALUES('+literal(other)+",'QA Foreign Granted Delete','0');"+'UPDATE `user` SET frame='+literal(other)+' WHERE id='+literal(user_id)+';')
-                assert self.delete([second]).get('code')==403 and self.exists(second)==1
-            finally:
-                self.token=admin
-                if existed=='1':redis('HSET','AUTH:RESOURCE_ROLES',resource,value)
-                else:redis('HDEL','AUTH:RESOURCE_ROLES',resource)
-            return ['Actual new role/user OAuth login: ungranted denied, granted delete persists with real actor, revoked and foreign-organization operations denied', 'Only verified QA Redis touched, original resource grant restored']
+            with qa_purchase_permission_switches(self.state,[resource],[authority(role,keyword)]) as toggle:
+                try:
+                    self.token=token
+                    assert self.delete([first]).get('code')==403 and self.exists(first)==1
+                    toggle(resource,True)
+                    assert self.delete([first]).get('code')==10000 and self.exists(first)==0 and self.details(first)==0
+                    assert int(sql(self.state,"SELECT COUNT(*) FROM record WHERE type='buy' AND source="+literal(first)+' AND `user`='+literal(user_id)+';'))==1
+                    toggle(resource,False)
+                    assert self.delete([second]).get('code')==403 and self.exists(second)==1
+                    toggle(resource,True)
+                    other=uuid.uuid4().hex
+                    sql(self.state,'INSERT INTO frame(id,name,pid) VALUES('+literal(other)+",'QA Foreign Granted Delete','0');"+'UPDATE `user` SET frame='+literal(other)+' WHERE id='+literal(user_id)+';')
+                    assert self.delete([second]).get('code')==403 and self.exists(second)==1
+                finally:
+                    self.token=admin
+            return ['Denied without a grant, deletion logged with actual actor after granting, revoked and other organization refused. QA role grants restored.']
         self.case('purchase.delete_actual_role_and_scope',permissions)
         self.write_report()
 

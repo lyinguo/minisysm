@@ -3,7 +3,7 @@
     <!-- 操作按钮 -->
     <div class="operation-bar">
       <div class="operation-left">
-        <GoodSearch
+        <GoodSearch track-picker-ids
           :model-value="searchFormData"
           @update:model-value="(val) => Object.assign(searchFormData, val)"
           :config="searchConfig"
@@ -15,7 +15,7 @@
       <div class="operation-right">
         <el-button type="primary" @click="handleExport" class="action-btn">
           <el-icon><Download /></el-icon>
-          导出
+          导出全部结果
         </el-button>
         <el-button type="info" @click="handleRefresh" class="action-btn">
           <el-icon><Refresh /></el-icon>
@@ -29,10 +29,6 @@
     <!-- 表格区域 - 占据主要空间 -->
     <div class="table-container">
       <el-table :data="tableData" style="width: 100%" v-loading="loading" border class="grid-table">
-        <!-- 表格列保持不�?-->
-        <!-- ... 原有的表格列定义 ... -->
-
-        <!-- 单据类型列（由后�?type=0/1 映射�?-->
         <el-table-column prop="orderType" label="单据类型" width="120" align="center">
           <template #default="scope">
             {{ scope.row.orderType }}
@@ -74,7 +70,6 @@
           </template>
         </el-table-column>
 
-        <!-- 辅助属�?-->
         <el-table-column prop="auxiliaryAttr" label="辅助属性" width="120">
           <template #default="scope">
             {{ scope.row.auxiliaryAttr }}
@@ -109,7 +104,6 @@
           </template>
         </el-table-column>
 
-        <!-- 折扣�?-->
         <el-table-column prop="discountAmount" label="折扣额" width="100" align="right">
           <template #default="scope">
             {{ formatCurrency(scope.row.discountAmount) }}
@@ -164,13 +158,13 @@
         </div>
         <div class="amount-summary">
           <div class="amount-item">
-            <span class="amount-label">采购总金额：</span>
+            <span class="amount-label">本页采购含税额：</span>
             <span class="amount-value purchase-amount">{{
               formatCurrency(purchaseTotalAmount)
             }}</span>
           </div>
           <div class="amount-item">
-            <span class="amount-label">退货总金额：</span>
+            <span class="amount-label">本页退货含税额：</span>
             <span class="amount-value return-amount">{{ formatCurrency(returnTotalAmount) }}</span>
           </div>
         </div>
@@ -246,10 +240,8 @@ const searchFormData = reactive<SearchFormData>({
   orderType: ''
 })
 
-// ===================== 2. 表格行类�?& 状�?=====================
 type PurchaseDetailRow = {
   id?: number | string
-  unitType?: string
   orgName?: string
   supplierName?: string
   orderDate?: string
@@ -268,8 +260,8 @@ type PurchaseDetailRow = {
   remark?: string
 }
 
-const tableData = ref<PurchaseDetailRow[]>([]) //  当前页数�
-const total = ref(0) // 总条�?
+const tableData = ref<PurchaseDetailRow[]>([])
+const total = ref(0)
 // 分页
 const currentPage = ref(1)
 const pageSize = ref(10)
@@ -282,7 +274,7 @@ const formatCurrency = (value: number | string | null | undefined) => {
     '¥' +
     num.toLocaleString('zh-CN', {
       minimumFractionDigits: 2,
-      maximumFractionDigits: 2
+      maximumFractionDigits: 4
     })
   )
 }
@@ -301,7 +293,7 @@ const buildSearchParams = (): Partial<ProcurementDetailFormQueryUsingGetParams> 
 
   // 供应商名称
   if (searchFormData.supplier) {
-    params.supplier = searchFormData.supplier as string
+    params.supplier = searchFormData.supplierId || searchFormData.supplier as string
   }
 
   // 商品名称 -> name
@@ -316,7 +308,7 @@ const buildSearchParams = (): Partial<ProcurementDetailFormQueryUsingGetParams> 
 
   // 仓库 -> warehouse
   if (searchFormData.warehouse) {
-    params.warehouse = searchFormData.warehouse as string
+    params.warehouse = searchFormData.warehouseId || searchFormData.warehouse as string
   }
 
   // 备注信息 -> data
@@ -368,19 +360,14 @@ const fetchTableData = async () => {
 
     tableData.value = list.map((item: any) => {
       const row: PurchaseDetailRow = {
-        // 这些后端没有给，就先留空或以后按需要补
-        id: undefined,
-        // TODO 后端字段占位
-        unitType: '采购单位', // 如果后端以后给了再改
-        orgName: '', //所属组织，后端没有�?
-        // ====== 一一对应后端字段 ======
-        supplierName: item.supplier,
+        orgName: item.frame || '—',
+        supplierName: item.supplier || '—',
         // 单据时间
         orderDate: item.time,
         // 单据编号
         orderNo: item.number,
         // 单据类型（文本）
-        orderType: item.type === 0 ? '采购退货单' : '采购单', // 如果你们约定相反，就把这行反过来
+        orderType: item.type === 0 ? '采购退货单' : '采购单',
 
         // 商品名称
         productName: item.name,
@@ -394,7 +381,7 @@ const fetchTableData = async () => {
         unitPrice: item.price,
         // 数量
         quantity: item.nums,
-        // 折扣�?        discountAmount: item.dsc,
+        discountAmount: item.dsc,
         // 金额
         amount: item.total,
         // 税额
@@ -437,20 +424,19 @@ const handleExport = async () => {
     // 公共查询条件（备注、日期、供应商、商品、编号、仓库、单据类型）
     const commonParams = buildSearchParams()
 
-    // �?这里决定导出范围�?    // 如果你希望导出“当前页”，就用 currentPage / pageSize
-    // 如果你希望导出“当前条件下的所有数据”，可以改成 pageIndex:1, pageSize:99999
     const params: ProcurementDetailFormOpenApiExportUsingGetParams = {
       pageIndex: 1,
       pageSize: 99999,
       ...(commonParams as any)
     }
 
-    // 调用后端导出接口（返�?Blob �?JsonVO<Blob> 之类的）
     const res = await procurementDetailFormOpenApiExportUsingGet({ params })
     const anyRes: any = res
     const blob: Blob = anyRes?.data ?? anyRes
 
-    // 生成下载链接，触发浏览器下载
+    if (!(blob instanceof Blob) || !blob.size || /json|text/.test(blob.type)) {
+      throw new Error('未能导出明细，请检查筛选条件后重试')
+    }
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
@@ -460,65 +446,13 @@ const handleExport = async () => {
     document.body.removeChild(link)
     URL.revokeObjectURL(url)
 
-    ElMessage.success('数据已刷新')
+    ElMessage.success('已导出符合条件的全部明细')
   } catch (error: any) {
     console.error('导出采购明细失败', error)
     ElMessage.error(error?.message || '导出采购明细失败')
   }
 }
 
-const prepareExportData = () => {
-  const flatData: any[] = []
-
-  tableData.value.forEach((item) => {
-    flatData.push({
-      单据类型: item.orderType,
-      所属组织: item.orgName,
-      供应商: item.supplierName,
-      单据时间: item.orderDate,
-      单据编号: item.orderNo,
-      商品名称: item.productName,
-      辅助属性: item.auxiliaryAttr,
-      仓库: item.warehouse,
-      单位: item.unit,
-      单价: item.unitPrice,
-      数量: item.quantity,
-      折扣额: item.discountAmount,
-      金额: item.amount,
-      税额: item.taxAmount,
-      价税合计: item.totalAmount,
-      备注信息: item.remark
-    })
-  })
-
-  return flatData
-}
-
-const downloadCSV = (data: any[]) => {
-  if (!data.length) return
-
-  const headers = Object.keys(data[0]).join(',')
-  const rows = data.map((row) =>
-    Object.values(row)
-      .map((value) => `"${value ?? ''}"`)
-      .join(',')
-  )
-
-  const csvContent = [headers, ...rows].join('\n')
-  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
-  const link = document.createElement('a')
-  const url = URL.createObjectURL(blob)
-
-  link.setAttribute('href', url)
-  link.setAttribute('download', `采购明细表_${new Date().toISOString().split('T')[0]}.csv`)
-  link.style.visibility = 'hidden'
-
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
-}
-
-// ===================== 7. 金额统计（按当前页数据） =====================
 const purchaseTotalAmount = computed(() => {
   return tableData.value
     .filter((item) => item.orderType === '采购单')
@@ -528,7 +462,7 @@ const purchaseTotalAmount = computed(() => {
 const returnTotalAmount = computed(() => {
   return Math.abs(
     tableData.value
-      .filter((item) => item.orderType === '采购单')
+      .filter((item) => item.orderType === '采购退货单')
       .reduce((sum, item) => sum + (Number(item.totalAmount) || 0), 0)
   )
 })
@@ -563,7 +497,7 @@ onMounted(() => {
   box-sizing: border-box;
 }
 
-/* 操作栏样�?*/
+
 .operation-bar {
   display: flex;
   justify-content: space-between;
@@ -603,7 +537,7 @@ onMounted(() => {
   }
 }
 
-/* 分割线样�?*/
+
 .custom-divider {
   margin: 8px 0;
   border-color: #e4e7ed;
@@ -698,7 +632,7 @@ onMounted(() => {
   border-color: #c0c4cc;
 }
 
-/* 响应式设�?*/
+
 @media (max-width: 1200px) {
   .pagination-container {
     flex-direction: column;
@@ -768,7 +702,7 @@ onMounted(() => {
   }
 }
 
-/* 美化滚动�?*/
+
 :deep(.el-table__body-wrapper)::-webkit-scrollbar {
   width: 6px;
   height: 6px;

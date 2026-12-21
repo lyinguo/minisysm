@@ -104,8 +104,15 @@ class PurchaseSnapshotSuite(PurchasePostingSuite):
 
     def read_race(self):
         from read_gate import list_read_gate
-        first=self.fresh();second=self.create_document();ids=[first,second];prefix='QASNAPSHOT'+uuid.uuid4().hex[:12]
-        for index,id in enumerate(ids):sql(self.state,'UPDATE buy SET number='+literal(prefix+str(index))+' WHERE id='+literal(id)+';')
+        self.fixture()
+        prefix='QASNAPSHOT'+uuid.uuid4().hex[:12]
+        ids=[]
+        for index in range(2):
+            body=self.body()
+            body['purchaseNoteBuyDTO'].update(number=prefix+str(index))
+            body['purchaseNoteInfoDTOS'][0].update(discount=0,tax=13,batch='',mfd=None,serial='[]')
+            ids.append(self.create(body))
+        first,second=ids
         old=self.versions(ids)
         with list_read_gate(self.state,'purchase') as gate:
             (gate/'armed').write_text('armed')

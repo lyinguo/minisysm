@@ -107,9 +107,50 @@ def authenticate_isolated(state,registered=False):
     return opener,token,claims
 
 
+# The large regression job otherwise starts a Docker client for each individual
+# assertion. Reuse a batch client only for stateless, single-statement QA calls.
+# Concurrent checks, locks, transaction scripts and DDL keep separate clients.
+def batch_query(state, statement):
+    import atexit
+    import subprocess
+
+    key = (state['container'], state['database'])
+    proc = clients.get(key)
+    if not proc or proc.poll() is not None:
+        args = integrity.command(*key) + ['--unbuffered']
+        proc = subprocess.Popen(args, text=True, encoding='utf-8', stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        clients[key] = proc
+
+        def stop():
+            proc.stdin.close()
+            proc.wait(timeout=10)
+
+        atexit.register(stop)
+    marker = uuid.uuid4().hex
+    proc.stdin.write(statement + ";\nSELECT '" + marker + "';\n")
+    proc.stdin.flush()
+    lines = []
+    for line in proc.stdout:
+        if line.rstrip('\r\n') == marker:
+            return ''.join(lines).strip()
+        lines.append(line)
+    # Never retry a failed query automatically: it might already have committed.
+    clients.pop(key, None)
+    raise RuntimeError('QA MySQL stopped: ' + ''.join(lines)[-400:])
+
+
+clients = {}
+
+
 def sql(state, statement):
     if not re.fullmatch(r'psi_qa_[0-9a-f]{12}', state['database']):
         raise RuntimeError('Refusing a non-QA database')
+    simple = statement.strip().rstrip(';')
+    if (os.environ.get('PSI_QA_BATCH') == '1' and threading.current_thread() is threading.main_thread()
+            and re.match(r'^(SELECT|INSERT|UPDATE|DELETE)\s', simple, re.I)
+            and not re.search(r"[;@\\]|--|/\*|\b(GET_LOCK|RELEASE_LOCK|LAST_INSERT_ID|FOR UPDATE|SLEEP)\b", simple, re.I)):
+        return batch_query(state, simple)
     return integrity.query(state['container'], state['database'], statement).stdout.strip()
 
 
@@ -152,7 +193,7 @@ class Suite:
 
     def request(self, method, path, body=None, service='c1'):
         port = self.state[service + '_port']
-        dedicated_ports = {'c1': 18091, 'supportinfo': 18007, 'store': 18020, 'basic': 18021, 'sale': 18022, 'purchase': 18023, 'payment': 18024, 'homepage': 18025, 'fund': 18026, 'finance': 18028, 'gateway': 18001}
+        dedicated_ports = {'c1': 18091, 'supportinfo': 18007, 'store': 18020, 'basic': 18021, 'sale': 18022, 'purchase': 18023, 'payment': 18024, 'homepage': 18025, 'fund': 18026, 'finance': 18028, 'report': 18029, 'gateway': 18001}
         if dedicated_ports.get(service) != port or not path.startswith('/'):
             raise RuntimeError('Refusing writes outside isolated service ports')
         request = urllib.request.Request('http://127.0.0.1:' + str(port) + path, method=method,

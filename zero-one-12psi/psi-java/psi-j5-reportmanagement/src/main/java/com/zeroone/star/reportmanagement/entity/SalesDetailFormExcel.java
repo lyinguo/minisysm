@@ -13,6 +13,8 @@ import lombok.Data;
 @ColumnWidth(20)
 public class SalesDetailFormExcel {
 
+    @ExcelProperty("单据类型")
+    private String documentType;
     @ExcelProperty("所属组织")
     @ColumnWidth(15)
     private String frame;

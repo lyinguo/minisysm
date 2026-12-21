@@ -60,9 +60,14 @@ def qa_database_resource_grants(state,paths,roles):
             identifier=uuid.uuid4().hex;identifiers.append(identifier)
             sql(state,'INSERT INTO func_perm(id,mid,name,url,sort,is_enable) VALUES('+','.join(literal(value) for value in [identifier,menu,'QA business permission fixture',path,0,'1'])+');')
         for keyword in roles:
-            rows=json.loads(sql(state,'SELECT COALESCE(JSON_ARRAYAGG(JSON_OBJECT(\'id\',id,\'root_hex\',HEX(COALESCE(root,\'[]\')),\'name\',name)),JSON_ARRAY()) FROM role WHERE keyword='+literal(keyword)+';'))
+            # The isolated default QA role uses a generated authority and has no keyword.
+            default_role = keyword == authority(state['role_id'], '')
+            selector = ('id='+literal(state['role_id'])+" AND COALESCE(keyword,'')='' AND name='QA Role'"
+                        if default_role else 'keyword='+literal(keyword))
+            rows=json.loads(sql(state,'SELECT COALESCE(JSON_ARRAYAGG(JSON_OBJECT(\'id\',id,\'root_hex\',HEX(COALESCE(root,\'[]\')),\'name\',name)),JSON_ARRAY()) FROM role WHERE '+selector+';'))
             assert len(rows)==1 and rows[0]['name'].startswith('QA'),'Refusing to change a non-fixture role'
             row=rows[0];original=bytes.fromhex(row['root_hex']).decode('utf-8');previous[row['id']]=original;root=json.loads(original or '[]')
+            if default_role and root == {}: root = []
             assert isinstance(root,list)
             root.append(dict(id=menu,fun=[dict(id=identifier) for identifier in identifiers]))
             sql(state,'UPDATE role SET root='+literal(json.dumps(root))+' WHERE id='+literal(row['id'])+';')

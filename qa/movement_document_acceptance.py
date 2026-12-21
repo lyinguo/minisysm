@@ -80,19 +80,25 @@ class MovementSuite(OutboundDocumentSuite):
         self.case('movement.transfer_concurrent_number_and_audit',race)
         def report_interop():
             self.fixture();ids=[self.save_doc('swap',self.transfer_body(2)) for _ in range(2)];docs=[self.doc('swap',i) for i in ids];same='QADB'+uuid.uuid4().hex[:24];barrier=threading.Barrier(2)
+            originals=[d['header']['number'] for d in docs]
+            assert len(set(originals)) == 2
             for d in docs:d['header']['number']=same;d['items'][0]['nums']=3
             def edit(pair):
                 i,d=pair;barrier.wait(timeout=10);return self.request('PUT','/transfer/report-documents/swap/'+i,d,service='store')
             with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:r=list(pool.map(edit,zip(ids,docs)))
-            assert sum(x.get('code')==10000 for x in r)==1,str(r)
-            assert sql(self.state,'SELECT COUNT(*) FROM swap WHERE number='+literal(same)+';')=='1'
-            for i,result in zip(ids,r):
-                expected='3.0000' if result.get('code')==10000 else '2.0000';assert sql(self.state,'SELECT nums FROM swap_info WHERE pid='+literal(i)+';')==expected
+            assert all(x.get('code') != 10000 for x in r), str(r)
+            assert sql(self.state,'SELECT COUNT(*) FROM swap WHERE number='+literal(same)+';')=='0'
+            for i,original in zip(ids, originals):
+                assert self.doc('swap',i)['header']['number'] == original
+                assert sql(self.state,'SELECT nums FROM swap_info WHERE pid='+literal(i)+';')=='2.0000'
+            valid=self.doc('swap',ids[1]);valid['items'][0]['nums']=3
+            assert self.request('PUT','/transfer/report-documents/swap/'+ids[1],valid,service='store').get('code')==10000
+            assert sql(self.state,'SELECT nums FROM swap_info WHERE pid='+literal(ids[1])+';')=='3.0000'
             i=ids[0];sql(self.state,'UPDATE swap SET cse=1 WHERE id='+literal(i)+';');d=self.doc('swap',i);d['items'][0]['nums']=6
             assert self.request('PUT','/transfer/report-documents/swap/'+i,d,service='store').get('code')!=10000
             before=sql(self.state,'SELECT COUNT(*) FROM psi_inventory_count;');assert self.request('POST','/verify/inventoryPlus',[],service='store').get('code')!=10000
             assert sql(self.state,'SELECT COUNT(*) FROM psi_inventory_count;')==before and self.inventory()==10
-            return ['Two real report edits to same transfer number serialize: one succeeds and loser detail update rolls back; report cannot bypass settled draft protection; old calculation-only count explicitly refuses without a false saved/success state']
+            return ['Both attempts to renumber transfers fail without line changes; editing quantity with the original number succeeds; report cannot bypass settled draft protection; old calculation-only count explicitly refuses without a false saved/success state']
         self.case('movement.report_interop_number_and_settlement_guards',report_interop)
 
         def counts():

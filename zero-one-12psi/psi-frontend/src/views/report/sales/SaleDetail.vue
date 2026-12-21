@@ -4,7 +4,7 @@
     <div class="operation-bar">
       <div class="operation-left">
         <!-- 搜索按钮 - 使用GoodSearch组件 -->
-        <GoodSearch
+        <GoodSearch track-picker-ids
           :model-value="searchFormData"
           @update:model-value="(val) => Object.assign(searchFormData, val)"
           :config="searchConfig"
@@ -16,7 +16,7 @@
       <div class="operation-right">
         <el-button type="primary" @click="handleExport" class="action-btn">
           <el-icon><Download /></el-icon>
-          导出
+          导出全部结果
         </el-button>
         <el-button type="info" @click="handleRefresh" class="action-btn">
           <el-icon><Refresh /></el-icon>
@@ -30,7 +30,6 @@
     <!-- 表格区域 - 占据主要空间 -->
     <div class="table-container">
       <el-table :data="tableData" style="width: 100%" v-loading="loading" border class="grid-table">
-        <!-- 单据类型列（由后�?type=0/1 映射�?-->
         <el-table-column prop="orderType" label="单据类型" width="120" align="center">
           <template #default="scope">
             {{ scope.row.orderType }}
@@ -44,7 +43,6 @@
           </template>
         </el-table-column>
 
-        <!-- 客户�?-->
         <el-table-column prop="customerName" label="客户" width="150">
           <template #default="scope">
             {{ scope.row.customerName }}
@@ -72,7 +70,6 @@
           </template>
         </el-table-column>
 
-        <!-- 辅助属�?-->
         <el-table-column prop="auxiliaryAttr" label="辅助属性" width="120">
           <template #default="scope">
             {{ scope.row.auxiliaryAttr }}
@@ -107,7 +104,6 @@
           </template>
         </el-table-column>
 
-        <!-- 折扣�?-->
         <el-table-column prop="discountAmount" label="折扣额" width="100" align="right">
           <template #default="scope">
             {{ formatCurrency(scope.row.discountAmount) }}
@@ -162,11 +158,11 @@
         </div>
         <div class="amount-summary">
           <div class="amount-item">
-            <span class="amount-label">销售总金额：</span>
+            <span class="amount-label">本页销售含税额：</span>
             <span class="amount-value sale-amount">{{ formatCurrency(saleTotalAmount) }}</span>
           </div>
           <div class="amount-item">
-            <span class="amount-label">退货总金额：</span>
+            <span class="amount-label">本页退货含税额：</span>
             <span class="amount-value return-amount">{{ formatCurrency(returnTotalAmount) }}</span>
           </div>
         </div>
@@ -224,7 +220,6 @@ const mapTypeToOrderType = (type: number | null | undefined): '销售单' | '销
   return '销售单'
 }
 
-// 前端搜索里的“单据类型”下拉（销售单/销售退货单�?-> 后端�?0/1
 const mapOrderTypeToType = (orderType?: string): 0 | 1 | undefined => {
   if (orderType === '销售退货单') return 0
   if (orderType === '销售单') return 1
@@ -300,7 +295,7 @@ const buildQueryParams = (): Partial<SalesDetailFormQueryUsingGetParams> => {
   // 客户：GoodSearch 可能给字符串或对象，这里做个兜底
   if (searchFormData.customer) {
     if (typeof searchFormData.customer === 'string') {
-      params.customer = searchFormData.customer
+      params.customer = searchFormData.customerId || searchFormData.customer
     } else {
       const obj = searchFormData.customer as any
       params.customer = obj.name || obj.customerName || ''
@@ -312,7 +307,7 @@ const buildQueryParams = (): Partial<SalesDetailFormQueryUsingGetParams> => {
   if (searchFormData.endTime) params.endTime = searchFormData.endTime as string
   if (searchFormData.goods) params.name = searchFormData.goods as string
   if (searchFormData.number) params.number = searchFormData.number as string
-  if (searchFormData.warehouse) params.warehouse = searchFormData.warehouse as string
+  if (searchFormData.warehouse) params.warehouse = searchFormData.warehouseId || searchFormData.warehouse as string
 
   const t = mapOrderTypeToType(searchFormData.orderType as string)
   if (t !== undefined) params.type = t
@@ -371,7 +366,7 @@ const fetchTableData = async () => {
     } else if (anyRes?.rows || anyRes?.total != null) {
       pageWrapper = anyRes as PageDTO14
     } else {
-      console.warn('�?未识别的分页结构', anyRes)
+      throw new Error('销售明细返回格式异常，请刷新重试')
     }
 
     const rows = pageWrapper?.rows ?? []
@@ -416,6 +411,9 @@ const handleExport = async () => {
     const exportRes: any = res
     const blob: Blob = exportRes?.data ?? exportRes
 
+    if (!(blob instanceof Blob) || !blob.size || /json|text/.test(blob.type)) {
+      throw new Error('未能导出明细，请检查筛选条件后重试')
+    }
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
@@ -425,7 +423,7 @@ const handleExport = async () => {
     document.body.removeChild(link)
     URL.revokeObjectURL(url)
 
-    ElMessage.success('数据已刷新')
+    ElMessage.success('已导出符合条件的全部明细')
   } catch (error: any) {
     console.error('导出销售明细表失败', error)
     ElMessage.error(error?.message || '导出销售明细表失败')
@@ -440,7 +438,7 @@ const formatCurrency = (value: number | string | null | undefined) => {
     '¥' +
     num.toLocaleString('zh-CN', {
       minimumFractionDigits: 2,
-      maximumFractionDigits: 2
+      maximumFractionDigits: 4
     })
   )
 }
@@ -453,7 +451,6 @@ const getTotalAmountClass = (row: SalesDetailRow) => {
   return row.orderType === '销售退货单' ? 'negative-amount' : 'positive-amount'
 }
 
-// 这里的合计是“当前页”的销�?退货总金额（跟你之前一样）
 const saleTotalAmount = computed(() =>
   tableData.value
     .filter((item) => item.orderType === '销售单')
@@ -498,7 +495,7 @@ onMounted(() => {
   background: #f5f7fa;
 }
 
-/* 操作栏样�?*/
+
 .operation-bar {
   display: flex;
   justify-content: space-between;
@@ -538,7 +535,7 @@ onMounted(() => {
   }
 }
 
-/* 分割线样�?*/
+
 .custom-divider {
   margin: 8px 0;
   border-color: #e4e7ed;
@@ -633,7 +630,7 @@ onMounted(() => {
   border-color: #c0c4cc;
 }
 
-/* 响应式设�?*/
+
 @media (max-width: 1200px) {
   .pagination-container {
     flex-direction: column;
@@ -703,7 +700,7 @@ onMounted(() => {
   }
 }
 
-/* 美化滚动�?*/
+
 :deep(.el-table__body-wrapper)::-webkit-scrollbar {
   width: 6px;
   height: 6px;
