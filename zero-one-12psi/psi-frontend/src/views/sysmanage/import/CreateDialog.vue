@@ -12,7 +12,11 @@
           <el-option v-for="item in templates" :key="item.type" :label="item.name + '管理'" :value="item.type" />
           <el-option label="仅存档，暂不关联" value="archive" />
         </el-select>
-        <div v-if="target" class="tip">使用位置　{{ target.name }}管理 → {{ target.entry }} → 导入数据</div>
+        <div v-if="target" class="tip">
+          <div>保存后　{{ importLocation(target) }} {{ enabled ? '可选用此模板' : '不显示此模板' }}</div>
+          <div>导入后　{{ target.effect }}</div>
+        </div>
+        <div v-else-if="business === 'archive'" class="tip">仅保存在模板管理，不会出现在任何业务页。</div>
       </el-form-item>
       <el-form-item label="模板名称" required>
         <el-input v-model="name" placeholder="例如：门店客户导入模板" maxlength="80" clearable />
@@ -68,7 +72,7 @@ import { computed, ref, watch } from 'vue'
 import { read, utils, write } from 'xlsx'
 import { templateContents } from '@/apis/sysmanage/import'
 import type { ImportTemplateForm, ImportTemplateList } from '@/apis/sysmanage/import/type'
-import { downloadWorkbook, importWorkbook, linkedBusiness, templates, type BusinessTemplate } from './businessTemplates'
+import { downloadWorkbook, importWorkbook, importLocation, linkedBusiness, templates, type BusinessTemplate } from './businessTemplates'
 import TemplateDownload from './TemplateDownload.vue'
 
 const props = defineProps<{

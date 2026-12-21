@@ -7,7 +7,7 @@
         />
       </el-tab-pane>
       <el-tab-pane name="uploaded" label="已上传的模板" lazy>
-        <p class="archive-info">点击“编辑”选择关联业务。启用后，对应业务的导入窗口可下载这份模板。仅存档的文件不会在业务页面显示。</p>
+        <p class="archive-info">“仅存档”的文件不会出现在导入窗口。点“编辑”选择关联业务并启用，业务人员才能下载使用。</p>
         <div class="layout">
           <SearchPopover v-model="searchFrom" @search="handleSearch(1)" />
           <el-button-group>
@@ -44,15 +44,11 @@
               </el-button-group>
             </template>
             <template v-else-if="prop === 'business'">
-              {{ linkedBusiness(row.templateCode)?.name ?? '仅存档' }}
-            </template>
-            <template v-else-if="prop === 'saveType'">
-              {{ getStorageTypeText(row.saveType) }}
+              <span class="usage-path">{{ templateUsage(row).location }}</span>
             </template>
             <template v-else-if="prop === 'status'">
-              <el-tag :type="row.status === 1 ? 'success' : 'info'">
-                {{ getDataStatusText(row.status) }}
-              </el-tag>
+              <el-tag :type="templateUsage(row).active ? 'success' : 'info'">{{ templateUsage(row).label }}</el-tag>
+              <span class="usage-effect">{{ templateUsage(row).effect }}</span>
             </template>
             <template v-else>
               {{ row[prop] }}
@@ -88,7 +84,7 @@
 
 <script lang="ts" setup>
 import { ref, shallowRef } from 'vue'
-import { type BusinessTemplate, linkedBusiness } from './businessTemplates'
+import { type BusinessTemplate, linkedBusiness, templateUsage } from './businessTemplates'
 import { usePageRevisit } from '@/composables/usePageRevisit'
 import BusinessTemplates from './BusinessTemplates.vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -149,8 +145,8 @@ const tablePageData = ref<PageDTO<ImportTemplateList>>({
 // 表格列配置 - 使用接口字段名
 const tableColumns = ref<MyTableColumn[]>([
   { prop: 'templateName', label: '模板名称', 'min-width': '120px', align: 'center' },
-  { prop: 'business', label: '关联业务', 'min-width': '116px', align: 'center' },
-  { prop: 'status', label: '状态', 'min-width': '100px', align: 'center' },
+  { prop: 'business', label: '使用位置', 'min-width': '178px', align: 'left' },
+  { prop: 'status', label: '业务页是否可用', 'min-width': '205px', align: 'left' },
   { prop: 'operate', label: '操作', width: 286, align: 'center', fixed: 'right' }
 ])
 
@@ -165,6 +161,7 @@ const tableOperBtns = ref<MyTableOperationsBtn[]>([
 const fetchMenuData = async () => {
   const params: PageRequest = {
     ...searchFrom.value,
+    businessType: searchFrom.value.businessType || (searchFrom.value.status != null ? 'linked' : undefined),
     pageIndex: tablePageData.value.pageIndex,
     pageSize: tablePageData.value.pageSize
   }
@@ -228,33 +225,15 @@ const handleTableOperClick = (index: number, row: ImportTemplateList, evtname: s
   }
 }
 
-// 存储方式文本转换
-const getStorageTypeText = (saveType: string): string => {
-  const storageTypeMap: { [key: string]: string } = {
-    local: '本地存储',
-    cloud: '云存储',
-    database: '数据库存储',
-    filesystem: '文件系统'
-  }
-  return storageTypeMap[saveType] || '历史记录'
-}
-
-// 数据状态文本转换
-const getDataStatusText = (status: number): string => {
-  const dataStatusMap: { [key: number]: string } = {
-    0: '已停用',
-    1: '已启用'
-  }
-  return dataStatusMap[status] || '未知'
-}
-
 // 启用/停用模板 - 直接构建 FormData
 const handleToggleStatus = (row: ImportTemplateList) => {
   if (!row.id) return
   const newStatus = row.status === 1 ? 0 : 1
   const confirmText = newStatus === 1 ? '启用' : '停用'
 
-  ElMessageBox.confirm(`确定要${confirmText}“${row.templateName}”吗？${newStatus ? '业务页面将可选择下载。' : '业务页面将不再提供此模板。'}`, '提示', {
+  const location = templateUsage(row).location
+  const impact = newStatus ? '将提供这份模板。' : '将隐藏这份模板，已导入的资料不受影响。'
+  ElMessageBox.confirm(`确定要${confirmText}“${row.templateName}”吗？${location} ${impact}`, '提示', {
     confirmButtonText: '确定',
     cancelButtonText: '取消',
     type: 'warning'
@@ -401,5 +380,7 @@ const handleDialogCancel = (): void => {
 .template-page :deep(.tabs > .el-tabs__header .el-tabs__nav-wrap::after) { height: 1px; }
 .layout { gap: 12px; align-items: center; flex-wrap: wrap; }
 .template-page .el-divider { margin: 14px 0; }
+.usage-path, .usage-effect { white-space: normal; line-height: 1.55; overflow-wrap: anywhere; }
+.usage-effect { display: block; font-size: 12px; color: var(--psi-muted); margin-top: 4px; }
 .archive-info { margin: 0 0 14px; line-height: 1.75; color: #52657c; }
 </style>

@@ -1,6 +1,12 @@
 <template>
   <section class="catalog" aria-label="业务模板">
-    <p class="intro">可从标准模板编辑一份新模板，也可上传自己的 Excel。启用后，在对应业务的“导入数据”窗口选择下载。</p>
+    <div class="intro" role="status">
+      <b v-if="loading">正在核对业务模板…</b>
+      <b v-else-if="failed">暂时无法核对自定义模板</b>
+      <b v-else-if="enabledCount">业务页可选 {{ templates.length }} 份标准模板和 {{ enabledCount }} 份自定义模板</b>
+      <b v-else>业务页目前只提供 {{ templates.length }} 份标准模板</b>
+      <span>启停模板只改变下载选项，不会修改已有客户、单据、库存或余额。</span>
+    </div>
     <div class="catalog-search" role="search" aria-label="业务模板查询">
       <el-input v-model="keyword" clearable aria-label="搜索业务模板" :prefix-icon="Search"
         placeholder="按名称或用途搜索，如供应商、销售" />
@@ -16,8 +22,16 @@
           <h3><el-icon><Document /></el-icon>{{ item.name }}导入模板</h3>
           <el-button link type="primary" @click="preview = item">查看填写示例</el-button>
         </header>
-        <p>{{ item.effect }}</p>
-        <div class="destination">导入位置　{{ item.name }}管理 → {{ item.entry }} → 导入数据</div>
+        <dl class="impact">
+          <dt>在哪使用</dt><dd>{{ importLocation(item) }}</dd>
+          <dt>当前可选</dt>
+          <dd class="live-options">
+            <span>标准模板</span>
+            <span v-for="row in activeFor(item)" :key="row.id" class="custom">{{ row.templateName }}</span>
+            <small v-if="loading || failed">自定义模板{{ loading ? '加载中' : '待核实' }}</small>
+          </dd>
+          <dt>导入成功后</dt><dd>{{ item.effect }}</dd>
+        </dl>
         <footer>
           <el-button type="primary" :icon="Download" @click="downloadWorkbook(item)">下载模板</el-button>
           <el-button @click="emit('add', item)">编辑模板</el-button>
@@ -31,6 +45,7 @@
               {{ row.status === 1 ? '已启用' : '已停用' }}
             </el-tag>
           </div>
+          <p>{{ templateUsage(row).effect }}</p>
           <p v-if="row.remark">{{ row.remark }}</p>
           <div class="actions">
             <el-button link type="primary" @click="download(row)">下载</el-button>
@@ -74,7 +89,7 @@ import { navigationEntries } from '@/utils/workspaceNavigation'
 import { ElMessage } from 'element-plus'
 import { downloadTemplateFile, linkedTemplates } from '@/apis/sysmanage/import'
 import type { ImportTemplateList } from '@/apis/sysmanage/import/type'
-import { templates, downloadWorkbook, linkedBusiness, type BusinessTemplate } from './businessTemplates'
+import { templates, downloadWorkbook, linkedBusiness, importLocation, templateUsage, type BusinessTemplate } from './businessTemplates'
 
 const emit = defineEmits<{
   add: [template?: BusinessTemplate]
@@ -84,9 +99,12 @@ const emit = defineEmits<{
 }>()
 const linked = ref<ImportTemplateList[]>([])
 const failed = ref(false)
+const loading = ref(true)
+const enabledCount = computed(() => linked.value.filter(row => templateUsage(row).active).length)
 let request = 0
 async function reload() {
   const version = ++request
+  loading.value = true
   try {
     const rows = await linkedTemplates('linked')
     if (version !== request) return
@@ -96,12 +114,17 @@ async function reload() {
     if (version !== request) return
     linked.value = []
     failed.value = true
+  } finally {
+    if (version === request) loading.value = false
   }
 }
 onMounted(reload)
 defineExpose({ reload })
 function forBusiness(item: BusinessTemplate) {
   return linked.value.filter(row => linkedBusiness(row.templateCode)?.type === item.type)
+}
+function activeFor(item: BusinessTemplate) {
+  return forBusiness(item).filter(row => row.status === 1)
 }
 async function download(row: ImportTemplateList) {
   try {
@@ -144,9 +167,16 @@ header { justify-content: space-between; }
 h3 { margin: 0; font-size: 16px; color: #20334f; }
 h3 .el-icon { color: var(--el-color-primary); font-size: 20px; }
 p { margin: 0; color: #3f536f; line-height: 1.65; font-size: 14px; }
-.intro { padding: 10px 14px; border-radius: 7px; margin-bottom: 16px; background: #edf8f5; color: #225f56; }
-.destination, .footnote, span { font-size: 13px; color: #61738d; line-height: 1.6; }
-.destination { margin-top: auto; }
+.intro { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 16px; padding: 12px 14px; border-radius: 8px; margin-bottom: 16px; background: #edf8f5; color: #175e55; }
+.intro b { font-weight: 600; font-size: 14px; }
+.footnote, span { font-size: 13px; color: #536b78; line-height: 1.6; }
+.impact { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 8px 16px; margin: 4px 0 auto; font-size: 13px; line-height: 1.6; }
+.impact dt { color: var(--psi-muted); }
+.impact dd { margin: 0; color: var(--psi-ink); overflow-wrap: anywhere; }
+.live-options { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.live-options span { padding: 1px 8px; border-radius: 5px; background: var(--psi-canvas); }
+.live-options .custom { color: #126454; background: #e5f7f0; }
+.live-options small { color: var(--psi-muted); }
 .footnote { margin-top: 14px; }
 footer { margin-top: 4px; }
 footer .el-button { margin: 0; }
@@ -156,7 +186,8 @@ th, td { text-align: left; border-bottom: 1px solid #e6ebf1; padding: 8px; overf
 th { background: #f5f7fc; }
 strong { color: #a14e09; }
 @container (max-width: 760px) {
-  .cards { grid-template-columns: 1fr; gap: 10px; }
+  .cards { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .impact { grid-template-columns: auto minmax(0, 1fr); gap: 7px 10px; }
   article { padding: 14px; }
   footer .el-button { padding-inline: 8px; }
   footer { gap: 6px; }

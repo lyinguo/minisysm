@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { read, utils, write } from 'xlsx'
 import { parseCustomerWorkbook } from '@/utils/customerWorkbook'
 import { parseWarehouseWorkbook } from '@/utils/masterWorkbook'
-import { importWorkbook, linkedBusiness, templates } from './businessTemplates'
+import { importWorkbook, linkedBusiness, templates, templateUsage } from './businessTemplates'
 
 describe('业务模板和填写示例', () => {
   it('仅通过保留的业务编码识别关联，历史同名模板不自动绑定', () => {
@@ -11,6 +11,18 @@ describe('业务模板和填写示例', () => {
     for (const template of templates) {
       expect(linkedBusiness('psi:import:' + template.type + ':abc')).toBe(template)
     }
+  })
+  it('旧存档即使登记为启用，也不会显示为业务页可选', () => {
+    expect(templateUsage({ templateCode: 'legacy', status: 1 })).toMatchObject({
+      active: false, location: '未关联业务', label: '仅存档'
+    })
+  })
+  it.each(templates)('$name 的使用位置和启停状态一致', item => {
+    const templateCode = 'psi:import:' + item.type + ':sample'
+    const usage = templateUsage({ templateCode, status: 1 })
+    expect(usage.active).toBe(true)
+    expect(usage.location).toBe(item.name + '管理 → ' + item.entry + ' → 导入数据')
+    expect(templateUsage({ templateCode, status: 0 }).effect).toContain('已隐藏')
   })
   it.each(templates)('$name 的第一张表留空，第二张表覆盖必填项', template => {
     const bytes = write(importWorkbook(template), { type: 'array', bookType: 'xlsx' })

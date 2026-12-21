@@ -6,17 +6,19 @@
         {{ currentFormData.templateName || '' }}
       </el-descriptions-item>
 
-      <el-descriptions-item label="关联业务">
-        {{ linkedBusiness(currentFormData.templateCode)?.name ?? '仅存档' }}
+      <el-descriptions-item label="使用位置">
+        {{ usage.location }}
       </el-descriptions-item>
       <el-descriptions-item label="存储方式">
         {{ currentFormData.saveType === 'local' ? '本地存储' : currentFormData.saveType?.includes('/') ? '历史记录' : currentFormData.saveType }}
       </el-descriptions-item>
 
-      <el-descriptions-item label="登记状态">
-        <el-tag :type="currentFormData.status === 1 ? 'success' : 'info'">
-          {{ getDataStatusText(currentFormData.status || 0) }}
-        </el-tag>
+      <el-descriptions-item label="业务影响">
+        <el-tag :type="usage.active ? 'success' : 'info'">{{ usage.label }}</el-tag>
+        {{ usage.effect }}
+      </el-descriptions-item>
+      <el-descriptions-item v-if="business" label="导入成功后">
+        {{ business.effect }}
       </el-descriptions-item>
 
       <el-descriptions-item label="备注">
@@ -40,7 +42,7 @@
 
 <script lang="ts" setup>
 import { ref, computed, watch } from 'vue'
-import { linkedBusiness } from './businessTemplates'
+import { linkedBusiness, templateUsage } from './businessTemplates'
 import TemplateDownload from './TemplateDownload.vue'
 import type { ImportTemplateList } from '@/apis/sysmanage/import/type'
 
@@ -69,14 +71,8 @@ const currentFormData = computed<ImportTemplateList>(() => {
   }
 })
 
-// 数据状态文本转换
-const getDataStatusText = (status: number): string => {
-  const dataStatusMap: { [key: number]: string } = {
-    0: '未使用',
-    1: '使用中'
-  }
-  return dataStatusMap[status] || '未知'
-}
+const usage = computed(() => templateUsage(currentFormData.value))
+const business = computed(() => linkedBusiness(currentFormData.value.templateCode))
 
 // 监听 visible 变化
 watch(

@@ -94,6 +94,9 @@ def exercise(pw, page, isolated):
     for name, path, table, entry in MODULES:
         page.goto(ROOT + '/sysmanage/import', wait_until='domcontentloaded')
         card = catalog.get_by_role('article', name=name + '导入模板')
+        expect(card.locator('.impact')).to_contain_text(name + '管理 → ' + entry + ' → 导入数据')
+        expect(card.locator('.impact')).to_contain_text('导入成功后')
+        expect(card.locator('.live-options')).to_contain_text('标准模板')
         button(card, '查看填写示例').click()
         expect(dialog).to_contain_text('必填')
         columns = dialog.locator('tbody tr td:first-child').all_inner_texts()
@@ -183,6 +186,8 @@ def binding_test(page, catalog, dialog, supplier_template, state):
     assert created.value.json()['code'] == 10000, created.value.json()
     row = card.locator('.variant').filter(has_text=key)
     expect(row).to_contain_text('已启用')
+    expect(row).to_contain_text('可在客户管理选择并下载')
+    expect(card.locator('.live-options')).to_contain_text(key)
     assert sql(state, f"SELECT COUNT(*) FROM tmpl_import WHERE name='{key}' AND code LIKE 'psi:import:customer:%' AND status=1") == '1'
     page.reload(wait_until='domcontentloaded')
     button(row, '编辑').click()
@@ -210,6 +215,8 @@ def binding_test(page, catalog, dialog, supplier_template, state):
         expect(row).to_contain_text(status)
 
     toggle('停用', '已停用')
+    expect(card.locator('.live-options')).not_to_contain_text(key)
+    expect(row).to_contain_text('客户管理中已隐藏')
     button(card, '去客户管理').click()
     with page.expect_response('**/import-template/list*') as listing:
         button(page.locator('.routerPage'), '导入 / 导出').click()
@@ -217,6 +224,7 @@ def binding_test(page, catalog, dialog, supplier_template, state):
     expect(dialog.locator('.template-options [role=alert]')).to_have_count(0)
     page.goto(ROOT + '/sysmanage/import', wait_until='domcontentloaded')
     toggle('启用', '已启用')
+    expect(card.locator('.live-options')).to_contain_text(key + 'B')
     button(card, '去客户管理').click()
     button(page.locator('.routerPage'), '导入 / 导出').click()
     dialog.locator('.picker .el-select').click()
@@ -265,8 +273,12 @@ def archive_test(page, panel, dialog, content, state):
     button(dialog, '添加').click()
     row = panel.locator('.el-table__row').filter(has_text=name)
     row.wait_for()
+    expect(row).to_contain_text('未关联业务')
+    expect(row).to_contain_text('仅存档')
+    expect(row).to_contain_text('业务页不可见')
     assert sql(state, f"SELECT COUNT(*) FROM tmpl_import WHERE name='{name}'") == '1'
     button(row, '详情').click()
+    expect(dialog).to_contain_text('业务页不可见')
     with page.expect_download() as result:
         button(dialog, '下载原文件').click()
     assert result.value.path().read_bytes() == content

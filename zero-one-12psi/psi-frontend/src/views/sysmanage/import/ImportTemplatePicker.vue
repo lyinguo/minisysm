@@ -7,6 +7,7 @@
         <el-option v-for="item in choices" :key="item.id" :value="item.id!" :label="item.templateName" />
       </el-select>
     </label>
+    <p v-if="!choices.length && !failed && !loading">当前使用{{ standard.name }}标准模板</p>
     <p v-if="current?.remark">{{ current.remark }}</p>
     <p v-if="failed" role="alert">
       关联模板加载失败，仍可下载标准模板。
@@ -33,11 +34,13 @@ const choices = ref<ImportTemplateList[]>([])
 const selected = ref('standard')
 const current = computed(() => choices.value.find(row => row.id === selected.value))
 const failed = ref(false)
+const loading = ref(true)
 const downloading = ref(false)
 let request = 0
 async function refresh() {
   const version = ++request
   failed.value = false
+  loading.value = true
   try {
     const rows = await linkedTemplates(props.business, true)
     if (version !== request) return
@@ -47,6 +50,7 @@ async function refresh() {
     choices.value = []
     failed.value = true
   }
+  loading.value = false
   if (!current.value) selected.value = 'standard'
 }
 onMounted(refresh)
