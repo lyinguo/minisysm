@@ -17,48 +17,21 @@ const allowed = computed(
     )
 )
 const workflows = [
-  {
-    title: '基础资料',
-    icon: Box,
-    detail: '先有商品、往来单位和仓库，开单时才有内容可选。',
-    links: [
-      { label: '商品', path: '/product-manage' },
-      { label: '客户', path: '/customer-manage' },
-      { label: '供应商', path: '/supplier-manage' },
-      { label: '仓库', path: '/warehouse-manage' }
-    ]
-  },
-  {
-    title: '采购进货',
-    icon: ShoppingCart,
-    detail: '选供应商和商品，录入采购业务，再核对入库和付款。',
-    links: [
-      { label: '采购订单', path: '/purchase-booking' },
-      { label: '采购单', path: '/purchase-order' },
-      { label: '采购汇总', path: '/report/purchase/summary' }
-    ]
-  },
-  {
-    title: '销售出货',
-    icon: Sell,
-    detail: '选客户和商品，录入销售业务，再核对出库和收款。',
-    links: [
-      { label: '销售订单', path: '/sales-booking' },
-      { label: '销售单', path: '/sales-order' },
-      { label: '销售汇总', path: '/report/sales/summary' }
-    ]
-  },
-  {
-    title: '库存与资金',
-    icon: Wallet,
-    detail: '库存按仓库和商品查询，往来收付款在资金业务中处理。',
-    links: [
-      { label: '查库存', path: '/inventory-query' },
-      { label: '收款', path: '/receipt-order' },
-      { label: '付款', path: '/payment-order' },
-      { label: '资金账户', path: '/fund-account' }
-    ]
-  }
+  { title: '买卖什么？', icon: Box, links: [
+    { label: '添加商品', path: '/product-manage' },
+    { label: '商品分类', path: '/product-category' }
+  ] },
+  { title: '和谁做生意？', icon: ShoppingCart, links: [
+    { label: '添加供应商', path: '/supplier-manage' },
+    { label: '添加客户', path: '/customer-manage' }
+  ] },
+  { title: '货放在哪？', icon: Sell, links: [
+    { label: '设置仓库', path: '/warehouse-manage' },
+    { label: '查看库存', path: '/inventory-query' }
+  ] },
+  { title: '钱从哪收付？', icon: Wallet, links: [
+    { label: '设置资金账户', path: '/fund-account' }
+  ] }
 ]
 const cards = computed(() =>
   workflows
@@ -67,9 +40,9 @@ const cards = computed(() =>
 )
 </script>
 <template>
-  <section class="getting-started" aria-label="业务使用入口">
-    <h2>业务入口</h2>
-    <article v-for="card in cards" :key="card.title" class="workflow-card" :title="card.detail">
+  <section class="getting-started" aria-label="开单前的准备">
+    <h2>开单前的准备</h2>
+    <article v-for="card in cards" :key="card.title" class="workflow-card">
       <span class="workflow-icon"
         ><el-icon><component :is="card.icon" /></el-icon
       ></span>

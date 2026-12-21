@@ -99,8 +99,10 @@ def verify_workspace_layout(page):
               Math.abs(canvas.offsetWidth - chart.clientWidth) < 2
         }""")
     check_document_shortcuts(page)
-    for label, target in [('新建销售订单', '/sales-booking'), ('新建采购订单', '/purchase-booking')]:
-        page.get_by_role('button', name=label, exact=True).click()
+    for group, label, target in [('销售', '客户先订货', '/sales-booking'), ('采购', '向供应商订货', '/purchase-booking')]:
+        panel = page.locator('.document-shortcuts')
+        panel.get_by_role('button', name=group, exact=True).click()
+        panel.locator('.start-actions button').filter(has_text=label).click()
         page.wait_for_url(ROOT + target)
         page.locator('.page-guide h1').wait_for()
         add = page.locator('.order-items-empty').get_by_role('button', name='添加商品')
@@ -136,6 +138,14 @@ def verify_workspace_layout(page):
 def check_document_shortcuts(page):
     panel = page.locator('.document-shortcuts')
     panel.wait_for()
+    for group, label, target in [('采购', '直接进货', '/purchase-order'), ('销售', '直接卖货', '/sales-order')]:
+        panel.get_by_role('button', name=group, exact=True).click()
+        panel.locator('.start-actions button').filter(has_text=label).click()
+        page.wait_for_url(ROOT + target)
+        page.locator('.page-guide .from-order').click()
+        page.wait_for_url(ROOT + target.replace('-order', '-booking-report'))
+        page.get_by_role('button', name='返回工作台', exact=True).click()
+        panel.wait_for()
     for group, label in [('仓库', '调拨单'), ('资金', '收款单'), ('采购', '采购订单'), ('销售', '销售订单')]:
         panel.get_by_role('button', name=group, exact=True).click()
         panel.locator('.shortcuts button').filter(has_text=label).first.wait_for()
@@ -145,7 +155,8 @@ def check_document_shortcuts(page):
     page.get_by_role('heading', name='销售订单 · 查单', exact=True).wait_for()
     assert '销售订单 · 查单' in page.locator('[id="tab-/sales-booking-report"]').inner_text()
     search = page.locator('.navigation-search input').first
-    for query, name, target in [('收货', '采购订单 · 查单', '/purchase-booking-report'),
+    for query, name, target in [('货到了', '采购订单 · 查单', '/purchase-booking-report'),
+                                ('收货', '采购订单 · 查单', '/purchase-booking-report'),
                                 ('销售单报表', '销售单 · 查单', '/sales-order-report')]:
         search.click()
         search.fill(query)

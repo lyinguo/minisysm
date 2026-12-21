@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { QuestionFilled, Calendar, List, Plus } from '@element-plus/icons-vue'
+import { QuestionFilled, Calendar, List, Tickets } from '@element-plus/icons-vue'
 import LogisticsArt from './LogisticsArt.vue'
 import { relatedAction } from '@/utils/workflowGuide'
 import { pageLabel } from '@/utils/documentTasks'
@@ -23,15 +23,18 @@ const entries = computed(() =>
     return match.matched.length > 0 && match.name !== 'NotFound'
   })
 )
-const quickEntries = computed(() =>
-  [
-    { path: '/sales-booking', label: '新建销售订单' },
-    { path: '/purchase-booking', label: '新建采购订单' }
-  ].filter((item) => entries.value.some((entry) => entry.path === item.path))
-)
 const relatedPage = computed(() =>
   relatedAction(route.path, new Set(entries.value.map(entry => entry.path)))
 )
+const fromOrder = computed(() => {
+  if (Object.keys(route.query).length) return
+  const options: Record<string, { path: string; label: string }> = {
+    '/purchase-order': { path: '/purchase-booking-report', label: '已有采购订单？按订单收货' },
+    '/sales-order': { path: '/sales-booking-report', label: '已有销售订单？按订单发货' }
+  }
+  const option = options[route.path]
+  if (option && entries.value.some(entry => entry.path === option.path)) return option
+})
 const open = ref(false)
 const guide = computed(() => usageGuide(route.path))
 const title = computed(() =>
@@ -57,22 +60,15 @@ watch(
         </template>
         <template v-else>
           <h1 :data-area="guide.group">{{ title }}</h1>
-          <p>{{ guide.summary }}</p>
+          <p>{{ guide.summary }}
+            <el-button v-if="fromOrder" link type="primary" class="from-order"
+              @click="router.push(fromOrder.path)">{{ fromOrder.label }} →</el-button>
+          </p>
         </template>
       </div>
       <div class="page-guide__actions">
-        <template v-if="dashboard">
-          <el-button
-            v-for="entry in quickEntries"
-            :key="entry.path"
-            :icon="Plus"
-            type="primary"
-            :plain="entry.path === '/purchase-booking'"
-            @click="router.push(entry.path)"
-          >
-            {{ entry.label }}
-          </el-button>
-        </template>
+        <el-button v-if="dashboard" class="task-entry" type="primary" :icon="Tickets"
+          @click="router.push('/work-tasks')">查看任务表</el-button>
         <el-button
           v-if="relatedPage"
           type="primary"
@@ -112,6 +108,11 @@ watch(
 }
 .page-guide__copy {
   min-width: 0;
+}
+.from-order {
+  padding: 0;
+  font-size: inherit;
+  vertical-align: baseline;
 }
 .page-guide__actions {
   display: flex;
@@ -183,10 +184,10 @@ ol {
 .welcome .page-guide__heading {
   position: relative;
   overflow: hidden;
-  padding: 24px 30px;
+  padding: 17px 24px;
   flex-direction: column;
   align-items: flex-start;
-  gap: 18px;
+  gap: 12px;
   border: 1px solid #d1e8e4;
   border-radius: 16px;
   background: linear-gradient(108deg, #f5fcfa 8%, #e5f6f2 52%, #ceede7 100%);
@@ -198,7 +199,7 @@ ol {
 }
 .welcome h1 {
   margin: 6px 0 0;
-  font-size: 26px;
+  font-size: 23px;
 }
 .today {
   color: #42786f;

@@ -3,9 +3,18 @@ import { navigationEntries, sidebarGroups, usageGuide } from './workspaceNavigat
 import routes from '@/router/main'
 import { relatedAction } from './workflowGuide'
 import { documentTask, matchingEntries, pageLabel } from './documentTasks'
+import { actionsFor } from './workspaceActions'
 import type { Menu } from '@/apis/login/type'
 
 describe('workspace navigation', () => {
+  it('offers only permitted actions and distinguishes an existing order from a direct purchase', () => {
+    const routes = new Set(['/purchase-order', '/purchase-booking-report'])
+    const choices = actionsFor(routes)
+    expect(choices.map(item => item.title)).toEqual(['按订单收货', '直接进货'])
+    const entries = choices.map(item => ({ path: item.path, group: item.area, label: item.title }))
+    expect(matchingEntries(entries, '货到了').map(item => item.path)).toEqual(['/purchase-booking-report'])
+    expect(actionsFor(new Set())).toEqual([])
+  })
   it('merges duplicate sibling headings without changing the grants or merging named destinations', () => {
     const a = { id: 'a', text: '销售明细', icon: '', href: '/detail' }
     const b = { id: 'b', text: '销售排行', icon: '', href: '/ranking' }

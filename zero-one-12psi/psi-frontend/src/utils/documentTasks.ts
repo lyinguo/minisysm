@@ -1,3 +1,4 @@
+import { actionWords } from './workspaceActions'
 import type { Menu } from '@/apis/login/type'
 
 export const taskGroups = ['采购', '销售', '仓库', '资金'] as const
@@ -48,7 +49,7 @@ export function matchingEntries<T extends { label: string; group: string; path: 
   return entries.filter(entry => {
     const task = documentTask(entry.path)
     const extra = task ? [task.name + '报表', task.purpose, task.keywords, '已保存 单据处理 查单 列表 草稿'] : []
-    const text = [entry.group, entry.label, ...extra].join(' ').toLowerCase()
+    const text = [entry.group, entry.label, actionWords(entry.path), ...extra].join(' ').toLowerCase()
     return words.every(word => text.includes(word))
   })
 }

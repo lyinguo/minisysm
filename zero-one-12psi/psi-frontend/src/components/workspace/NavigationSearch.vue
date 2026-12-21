@@ -30,7 +30,7 @@ function navigate(path: string) {
     filterable
     clearable
     aria-label="搜索功能"
-    placeholder="搜索功能，如收货、审核、查单"
+    placeholder="搜业务，如货到了、客户退货"
     :filter-method="filterMenus"
     @visible-change="open => { if (!open) keyword = '' }"
     no-match-text="没有匹配的功能，请换个关键词"
