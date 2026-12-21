@@ -14,6 +14,8 @@ PREFIX = '/api/basic_information/customer/'
 
 def exercise(page, suite):
     errors = []
+    directory_faults = []
+    directory_path = PREFIX + 'ownership-options'
     page.on('pageerror', lambda exc: errors.append(exc.name))
 
     def isolated(route):
@@ -23,6 +25,10 @@ def exercise(page, suite):
             route.abort()
         elif path == '/api/sale/order/choices':
             route.fulfill(json=suite.request('GET', req.url[len(ROOT+'/api'):], service='sale'))
+        elif path == directory_path and directory_faults:
+            assert req.method == 'GET'
+            status = directory_faults.pop(0)
+            route.fulfill(status=status, json={'code': status, 'message': 'QA directory unavailable'})
         elif path.startswith(PREFIX):
             assert suite.state['basic_port'] == 18021
             # Never forward local browser cookies or its real identity to a test write.
@@ -51,6 +57,24 @@ def exercise(page, suite):
     grid = page.locator('.routerPage .sys-area')
     grid.locator('.el-table__row').first.wait_for()
     dialog = page.locator('.el-dialog:visible')
+    # A single transient error must recover without resubmitting a write.
+    reload_button = grid.locator('button.action-btn').filter(has_text='刷新')
+    directory_faults.append(503)
+    with page.expect_response(lambda r: urlsplit(r.url).path == directory_path and r.status == 200) as recovered:
+        reload_button.click()
+    assert recovered.value.json()['code'] == 10000 and not directory_faults
+    expect(grid.get_by_text('暂不可用', exact=True)).to_have_count(0)
+    directory_faults.append(403)
+    reload_button.click()
+    expect(grid.get_by_text('当前账号无权查看组织和用户', exact=False)).to_be_visible()
+    grid.get_by_role('button', name='新增', exact=True).click()
+    expect(dialog.get_by_role('button', name='保存', exact=True)).to_be_disabled()
+    with page.expect_response('**/customer/ownership-options*'):
+        dialog.get_by_role('button', name='重新加载').click()
+    expect(dialog.get_by_text('由我跟进')).to_be_visible()
+    dialog.get_by_role('button', name='取消', exact=True).click()
+    dialog.wait_for(state='hidden')
+    print('PASS simulated 503 auto-retry and 403 save guard followed by real authenticated recovery')
     panel = dialog.locator('.customer-export')
     download_button = panel.get_by_role('button', name=re.compile('下载 Excel'))
     grid.get_by_text('导入 / 导出', exact=True).click()

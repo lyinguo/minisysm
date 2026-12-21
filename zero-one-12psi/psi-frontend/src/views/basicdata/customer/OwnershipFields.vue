@@ -5,7 +5,7 @@
       <el-button v-if="directory?.me" link type="primary" @click="chooseOwner(directory.me.id)">由我跟进</el-button>
     </div>
     <div v-if="!directory" class="directory-state">
-      {{ loading ? '正在加载组织和用户…' : '组织和用户加载失败' }}
+      {{ loading ? '正在加载组织和用户…' : error || '请加载组织和用户资料' }}
       <el-button v-if="!loading" type="primary" link @click="$emit('retry')">重新加载</el-button>
     </div>
     <template v-else>
@@ -52,7 +52,7 @@
 import { computed } from 'vue'
 import type { Directory } from './ownership'
 
-const props = withDefaults(defineProps<{ directory: Directory | null; loading: boolean; filtering?: boolean; partner?: string }>(), { partner: '客户' })
+const props = withDefaults(defineProps<{ directory: Directory | null; loading: boolean; error?: string; filtering?: boolean; partner?: string }>(), { partner: '客户' })
 defineEmits<{ retry: [] }>()
 const organization = defineModel<string>('organization')
 const ownerUser = defineModel<string>('ownerUser')

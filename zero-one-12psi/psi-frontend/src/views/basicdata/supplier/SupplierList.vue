@@ -14,14 +14,14 @@
     </div>
     <div v-if="expanded" class="filters">
       <OwnershipFields v-model:organization="search.frame" v-model:owner-user="search.belongUser"
-        :directory="directory" :loading="loadingDirectory" filtering @retry="loadDirectory" />
+        :directory="directory" :error="directoryError" :loading="loadingDirectory" filtering @retry="loadDirectory" />
       <el-select v-model="search.category" clearable filterable allow-create default-first-option placeholder="供应商类别">
           <el-option v-for="item in choices.srCategory" :key="item" :value="item" :label="item" />
         </el-select>
       <el-input v-model="search.remark" clearable placeholder="备注" @keyup.enter="query" />
     </div>
-    <el-alert v-if="!directory && !loadingDirectory" type="warning" :closable="false">
-      组织和用户加载失败，暂时无法核对归属。
+    <el-alert v-if="directoryError" type="warning" :closable="false">
+      {{ directoryError }}
       <el-button link type="primary" @click="loadDirectory">重新加载</el-button>
     </el-alert>
     <NormalTable ref="supplierTable" v-loading="loading || opening || deleting" :tabdata="page"
@@ -100,7 +100,7 @@
               <el-form-item label="所属用户（跟进人）"><el-input :model-value="owner(form)" /></el-form-item>
             </div>
             <OwnershipFields v-else v-model:organization="form.frame" v-model:owner-user="form.user"
-              :directory="directory" :loading="loadingDirectory" partner="供应商" @retry="loadDirectory" />
+              :directory="directory" :error="directoryError" :loading="loadingDirectory" partner="供应商" @retry="loadDirectory" />
             <div class="pair">
               <el-form-item label="供应商类别">
                 <el-select v-model="form.category" filterable allow-create default-first-option>
@@ -153,7 +153,7 @@
         <el-tab-pane label="导入数据" name="import">
           <p>每批最多 500 行，共用下方的负责团队。编号留空自动生成，已有编号和名称须分别唯一。税率用小数填写，例如 0.13 表示 13%。任意一行失败将取消整批导入。</p>
           <OwnershipFields v-model:organization="batch.frame" v-model:owner-user="batch.user" partner="供应商"
-            :directory="directory" :loading="loadingDirectory" @retry="loadDirectory" />
+            :directory="directory" :error="directoryError" :loading="loadingDirectory" @retry="loadDirectory" />
           <ImportTemplatePicker v-if="batchVisible && batchTab === 'import'" business="supplier">
             <el-button type="primary" :loading="importing" @click="upload">上传模板</el-button>
           </ImportTemplatePicker>
@@ -170,7 +170,7 @@
 <script setup lang="ts">
 import { useBusinessChoices } from '@/composables/useBusinessSettings'
 const choices = useBusinessChoices()
-import { computed, nextTick, onMounted, reactive, ref, shallowRef } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Plus, Refresh, RefreshLeft } from '@element-plus/icons-vue'
 import { usePageRevisit } from '@/composables/usePageRevisit'
@@ -179,10 +179,9 @@ import { exportRecords } from '@/utils/masterWorkbook'
 import NormalTable from '@/components/normaltable/NormalTable.vue'
 import { createPageDTO } from '@/components/normaltable/type'
 import { SupplierAPI, type Supplier } from '@/apis/basicdata/supplier'
-import { CustomerAPI } from '@/apis/basicdata/customer'
 import SupplyLinks from '../SupplyLinks.vue'
 import OwnershipFields from '../customer/OwnershipFields.vue'
-import { buildDirectory, type Directory } from '../customer/ownership'
+import { useOwnershipDirectory } from '../customer/useOwnershipDirectory'
 import { readContacts, writeContacts, ratePercent, storedRate, type Contact } from './supplierFields'
 
 const catalogSupplier = ref<Supplier|null>(null)
@@ -199,26 +198,11 @@ const jumpInput = ref('1')
 const pageCount = computed(() => Math.max(1, Math.ceil(page.value.total / requestedSize.value)))
 const selected = ref<Supplier[]>([])
 const loading = ref(false)
-const loadingDirectory = ref(false)
-const directory = shallowRef<Directory | null>(null)
-let directoryVersion = 0
+const { directory, loadingDirectory, directoryError, loadDirectory } = useOwnershipDirectory()
 let requestVersion = 0
 const formatAmount = (n: number) => n.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 4 })
-const department = (row: { frame: string }) => directory.value?.paths.get(row.frame) || (loadingDirectory.value ? '加载中…' : '待核实')
-const owner = (row: { user: string }) => directory.value?.users.get(row.user)?.label || (loadingDirectory.value ? '加载中…' : '待核实')
-
-async function loadDirectory() {
-  const version = ++directoryVersion
-  loadingDirectory.value = true
-  try {
-    const data = await CustomerAPI.getOwnershipOptions()
-    if (version === directoryVersion) directory.value = buildDirectory(data)
-  } catch {
-    if (version === directoryVersion) directory.value = null
-  } finally {
-    if (version === directoryVersion) loadingDirectory.value = false
-  }
-}
+const department = (row: { frame: string }) => directory.value?.paths.get(row.frame) || (loadingDirectory.value ? '加载中…' : directoryError.value ? '暂不可用' : '待核实')
+const owner = (row: { user: string }) => directory.value?.users.get(row.user)?.label || (loadingDirectory.value ? '加载中…' : directoryError.value ? '暂不可用' : '待核实')
 
 function displayPage(index: number, size: number) {
   requestedPage.value = index

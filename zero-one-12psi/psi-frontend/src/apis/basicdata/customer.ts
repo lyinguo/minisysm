@@ -143,8 +143,13 @@ export class CustomerAPI {
 
   static async getOwnershipOptions(): Promise<CustomerOwnershipOptions> {
     const body = await this.http.get(`${BASE_URL}/ownership-options`)
-    const { data } = this.ok<CustomerOwnershipOptions>(body)
-    if (!Array.isArray(data?.organizations) || !Array.isArray(data?.users)) throw new Error('组织或用户资料不完整')
+    if (body?.code !== SUCCESS_CODE) {
+      throw Object.assign(new Error('无法读取组织和用户'), { code: body?.code })
+    }
+    const data = body.data as CustomerOwnershipOptions
+    if (!Array.isArray(data?.organizations) || !Array.isArray(data?.users)) {
+      throw Object.assign(new Error('组织或用户资料不完整'), { code: 'INVALID_DIRECTORY' })
+    }
     return data
   }
 

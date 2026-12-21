@@ -67,7 +67,7 @@
               <div class="form-row">
                 <OwnershipFields
                   v-model:organization="searchForm.organization" v-model:owner-user="searchForm.ownerUser"
-                  :directory="directory" :loading="loadingDirectory" filtering @retry="loadDirectory"
+                  :directory="directory" :error="directoryError" :loading="loadingDirectory" filtering @retry="loadDirectory"
                   style="width: 100%"
                 />
               </div>
@@ -113,8 +113,8 @@
       <div class="table-section">
         <!-- 表格容器 -->
         <div class="table-container">
-          <el-alert v-if="!directory && !loadingDirectory" type="warning" :closable="false">
-            组织和用户加载失败，暂时无法核实客户归属。
+          <el-alert v-if="directoryError" type="warning" :closable="false">
+            {{ directoryError }}
             <el-button link type="primary" @click="loadDirectory">重新加载</el-button>
           </el-alert>
           <NormalTable
@@ -183,7 +183,7 @@
           <el-alert v-if="originalWarning" type="warning" :closable="false" :title="originalWarning" />
           <OwnershipFields
             v-model:organization="customerForm.organization" v-model:owner-user="customerForm.ownerUser"
-            :directory="directory" :loading="loadingDirectory" @retry="loadDirectory"
+            :directory="directory" :error="directoryError" :loading="loadingDirectory" @retry="loadDirectory"
           />
           <div class="form-grid">
             <div class="form-item">
@@ -345,7 +345,7 @@
           </ol>
           <OwnershipFields
             v-model:organization="batchOwner.organization" v-model:owner-user="batchOwner.ownerUser"
-            :directory="directory" :loading="loadingDirectory" @retry="loadDirectory"
+            :directory="directory" :error="directoryError" :loading="loadingDirectory" @retry="loadDirectory"
           />
           <ImportTemplatePicker v-if="batchDialogVisible && batchActiveTab === 'import'" business="customer">
             <el-button type="primary" @click="handleUploadTemplate">上传模板</el-button>
@@ -375,11 +375,12 @@ import { useBusinessChoices } from '@/composables/useBusinessSettings'
 const choices = useBusinessChoices()
 import { usePageRevisit } from '@/composables/usePageRevisit'
 import '../styles/common-styles.css'
-import { ref, reactive, computed, onMounted, onUnmounted, shallowRef } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import OwnershipFields from './OwnershipFields.vue'
 import CustomerExportPanel from './CustomerExportPanel.vue'
-import { buildDirectory, departmentLabel, ownerLabel, type Directory } from './ownership'
+import { departmentLabel, ownerLabel } from './ownership'
+import { useOwnershipDirectory } from './useOwnershipDirectory'
 import { Search, Plus, Collection, Refresh, RefreshLeft } from '@element-plus/icons-vue'
 import NormalTable from '@/components/normaltable/NormalTable.vue'
 import {
@@ -421,8 +422,7 @@ interface Contact {
 
 // 响应式数据
 const dropdownVisible = ref(false)
-const directory = shallowRef<Directory | null>(null)
-const loadingDirectory = ref(false)
+const { directory, loadingDirectory, directoryError, loadDirectory } = useOwnershipDirectory()
 const loadingList = ref(false)
 const listFailed = ref(false)
 const batchOwner = reactive({ organization: '', ownerUser: '' })
@@ -618,20 +618,6 @@ const contactTableOperBtns = ref<MyTableOperationsBtn[]>([
     evtname: 'delete'
   }
 ])
-
-let directoryRequest = 0
-async function loadDirectory() {
-  const version = ++directoryRequest
-  loadingDirectory.value = true
-  try {
-    const data = await CustomerAPI.getOwnershipOptions()
-    if (version === directoryRequest) directory.value = buildDirectory(data)
-  } catch {
-    if (version === directoryRequest) directory.value = null
-  } finally {
-    if (version === directoryRequest) loadingDirectory.value = false
-  }
-}
 
 function reloadPage() {
   void loadDirectory()
