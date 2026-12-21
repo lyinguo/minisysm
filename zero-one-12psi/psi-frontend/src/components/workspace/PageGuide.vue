@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { QuestionFilled, Calendar, List, Plus } from '@element-plus/icons-vue'
 import LogisticsArt from './LogisticsArt.vue'
+import { relatedAction } from '@/utils/workflowGuide'
 import { pageLabel } from '@/utils/documentTasks'
 import { navigationEntries, usageGuide } from '@/utils/workspaceNavigation'
 import { useUserStore } from '@/stores/user'
@@ -28,14 +29,9 @@ const quickEntries = computed(() =>
     { path: '/purchase-booking', label: '新建采购订单' }
   ].filter((item) => entries.value.some((entry) => entry.path === item.path))
 )
-const relatedPage = computed(() => {
-  const match = route.path.match(/^\/(purchase|sales)-(booking|order|return)(-report)?$/)
-  if (!match) return undefined
-  const path = match[3] ? route.path.replace(/-report$/, '') : route.path + '-report'
-  const target = entries.value.find((entry) => entry.path === path)
-  if (!target) return undefined
-  return { path, label: match[3] ? '前往开单' : '查询已保存单据' }
-})
+const relatedPage = computed(() =>
+  relatedAction(route.path, new Set(entries.value.map(entry => entry.path)))
+)
 const open = ref(false)
 const guide = computed(() => usageGuide(route.path))
 const title = computed(() =>
@@ -60,7 +56,7 @@ watch(
           <h1>欢迎回来，{{ user.user?.username || '用户' }}</h1>
         </template>
         <template v-else>
-          <h1>{{ title }}</h1>
+          <h1 :data-area="guide.group">{{ title }}</h1>
           <p>{{ guide.summary }}</p>
         </template>
       </div>
@@ -80,6 +76,7 @@ watch(
         <el-button
           v-if="relatedPage"
           type="primary"
+          plain
           :icon="List"
           @click="router.push(relatedPage.path)"
           >{{ relatedPage.label }}</el-button
@@ -137,15 +134,34 @@ h1 {
 p {
   font-size: 13px;
   line-height: 1.65;
-  color: var(--psi-muted);
+  color: var(--el-text-color-regular);
 }
+.page-guide__copy h1[data-area] {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.page-guide__copy h1[data-area]::before {
+  content: '';
+  background: var(--area, var(--psi-accent));
+  width: 5px;
+  height: 0.9em;
+  border-radius: 4px;
+  flex: none;
+}
+h1[data-area="采购管理"] { --area: #356bc2; }
+h1[data-area="销售管理"] { --area: #09816c; }
+h1[data-area="资金管理"] { --area: #9856bd; }
+h1[data-area="仓库管理"] { --area: #bb6b13; }
+h1[data-area="报表查询"] { --area: #5362bd; }
+.page-guide__copy p { font-size: 14px; }
 .page-guide__instructions {
   background: white;
   border: 1px solid var(--psi-border);
   border-radius: 12px;
   margin-top: 12px;
   padding: 14px 18px;
-  max-height: 28vh;
+  max-height: min(30vh, 260px);
   overflow: auto;
 }
 ol {
@@ -156,7 +172,10 @@ ol {
 }
 .page-guide__note {
   margin-top: 12px;
-  color: #775827;
+  border-left: 3px solid #d48a19;
+  padding: 7px 10px;
+  background: #fff8e8;
+  color: #744807;
 }
 .welcome {
   padding: 0;
@@ -232,8 +251,8 @@ ol {
   h1 {
     font-size: 20px;
   }
-  p {
-    font-size: 12px;
+  .page-guide__copy p {
+    font-size: 13px;
   }
   .page-guide__actions {
     max-width: 100%;

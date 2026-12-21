@@ -152,6 +152,14 @@ def check_document_shortcuts(page):
         page.locator('.navigation-search__label:visible').filter(has_text=name).first.click()
         page.wait_for_url(ROOT + target)
         page.get_by_role('heading', name=name, exact=True).wait_for()
+    guide = page.locator('.page-guide')
+    guide.get_by_role('button', name='如何使用').click()
+    assert '客户后续补款' in guide.locator('#page-operation-guide').inner_text()
+    guide.get_by_role('button', name='新建销售单', exact=True).click()
+    page.wait_for_url(ROOT + '/sales-order')
+    assert not guide.locator('#page-operation-guide').count()
+    guide.get_by_role('button', name='查单与处理').click()
+    page.wait_for_url(ROOT + '/sales-order-report')
     page.get_by_role('button', name='返回工作台', exact=True).click()
     page.locator('.welcome').wait_for()
     print('PASS task groups, order lookup, old labels, matching tabs and headings', flush=True)
@@ -296,6 +304,19 @@ def exercise(page, on_first_visit=None):
     assert remark.input_value() == 'QA-NAVIGATION'
     remark.fill('')
     walk(tree, menu)
+    for query, label, action, destination in [
+        ('采购订单跟踪表', '采购订单跟踪表', '查订单与收货', '/purchase-booking-report'),
+        ('销售订单跟踪表', '销售订单跟踪表', '查订单与发货', '/sales-booking-report'),
+        ('库存查询', '库存查询', '查收发明细', '/report/warehouse/receipt-detail'),
+        ('销售收款表', '销售收款表', '办理收款', '/receipt-order'),
+    ]:
+        search = page.locator('.navigation-search input').first
+        search.click()
+        search.fill(query)
+        page.locator('.navigation-search__label:visible').filter(has_text=label).first.click()
+        page.locator('.page-guide').get_by_role('button', name=action, exact=True).click()
+        check(destination)
+    print('PASS follow-up to document lists, stock movements and receipt workspace', flush=True)
     menu.get_by_text('工作台', exact=True).click()
     check('/dashboard')
     open_group(menu, '仓库管理')

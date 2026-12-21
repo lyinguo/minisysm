@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { navigationEntries, sidebarGroups, usageGuide } from './workspaceNavigation'
+import routes from '@/router/main'
+import { relatedAction } from './workflowGuide'
 import { documentTask, matchingEntries, pageLabel } from './documentTasks'
 import type { Menu } from '@/apis/login/type'
 
@@ -48,6 +50,35 @@ describe('workspace navigation', () => {
     expect(results.map(e => e.path)).toEqual(['/sales-order', '/report/sales/detail'])
     expect(matchingEntries(results, '出库')).toEqual([])
     expect(matchingEntries(navigationEntries([{ ...item, hasReport:false }], () => true), '查单')).toEqual([])
+  })
+  it('guides every live business route without treating a document as a statistics page', () => {
+    const pages = routes.flatMap(r => r.children || []).filter(r => r.component && !r.redirect)
+    expect(pages.length).toBeGreaterThanOrEqual(85)
+    for (const route of pages) {
+      const path = '/' + route.path
+      const guide = usageGuide(path)
+      expect(guide.steps.length, path).toBeGreaterThanOrEqual(2)
+      expect(guide.summary, path).not.toMatch(/按日期和业务对象筛选记录|录入业务对象和单据明细|查询已有资料，或新增|按仓库和商品查看库存，或维护/)
+      if (documentTask(path)) expect(guide.group, path).not.toBe('报表查询')
+    }
+    expect(usageGuide('/sales-order-report').summary).toContain('审核才会扣库存')
+    expect(usageGuide('/purchase-order-report').steps.join('')).toContain('按本单付款')
+    expect(usageGuide('/receipt-order').note).toContain('旧账优先')
+    expect(usageGuide('/transfer-order').summary).toContain('调出仓减少')
+    expect(usageGuide('/inventory-check').summary).toContain('差额')
+  })
+  it('links only to granted destinations and keeps analytics and business actions distinct', () => {
+    for (const [from, to] of [
+      ['/report/purchase/order-followup', '/purchase-booking-report'],
+      ['/sales-order', '/sales-order-report'], ['/sales-order-report', '/sales-order'],
+      ['/warehouse-manage', '/inventory-query'], ['/inventory-query', '/report/warehouse/receipt-detail'],
+      ['/report/sales/receipt', '/receipt-order'], ['/other-inbound', '/other-inbound-report']
+    ]) {
+      expect(relatedAction(from, new Set([to]))?.path).toBe(to)
+      expect(relatedAction(from, new Set([from]))).toBeUndefined()
+    }
+    expect(relatedAction('/payment-order', new Set(['/payment-order-report']))).toBeUndefined()
+    expect(relatedAction('/report/sales/order-followup', new Set(['/sales-order-report']))).toBeUndefined()
   })
   it('explains template configuration and password preservation without claiming system-wide completion', () => {
     expect(usageGuide('/sysmanage/import').summary).toContain('到对应的业务页面导入')
