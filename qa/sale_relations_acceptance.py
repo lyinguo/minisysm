@@ -393,7 +393,132 @@ def allocation_ui(page,s):
     print('PASS browser prefilled B to A transfer, persisted draft, audit and return with 9 ready, 1 shortage')
 
 
-def ui(page,s,allocation_only=False):
+def direct_sale_ui(page,s,customer,goods,warehouse,second):
+    from decimal import Decimal
+    page.goto(ROOT+'/sales-order',wait_until='domcontentloaded')
+    entry=page.locator('.sales-issue')
+    picker=page.locator('.sale-picker:visible')
+    lines=entry.locator('.sale-lines .el-table__row')
+    save=entry.get_by_role('button',name='保存草稿',exact=True)
+    def add():
+        entry.get_by_role('button',name='添加商品',exact=True).click()
+        expect(picker).to_be_visible()
+    def search(keyword):
+        field=picker.get_by_placeholder('名称 / 编号 / 条码')
+        field.fill(keyword)
+        with page.expect_response('**/goods/query-list?*') as result:
+            field.press('Enter')
+        assert result.value.json()['code']==10000
+        return picker.locator('.el-table__row')
+    def quantity(locator,value):
+        locator.fill(str(value))
+        locator.press('Tab')
+    def assert_fit(locator):
+        assert locator.evaluate('el => el.scrollWidth <= el.clientWidth+2')
+    expect(save).to_be_disabled()
+    expect(entry.locator('.table-wrapper')).to_have_count(0)
+    add()
+    rows=search(goods)
+    expect(rows).to_have_count(2)
+    rows.filter(has_text=goods+'A').locator('.sale-product').click()
+    expect(picker).to_contain_text('已选 1 种')
+    picker.get_by_text('取消',exact=True).click()
+    expect(picker).to_have_count(0)
+    expect(lines).to_have_count(0)
+    add()
+    rows=search(goods+'A')
+    expect(rows).to_have_count(1)
+    quantity(rows.first.locator('input[role="spinbutton"]'),2)
+    expect(picker).to_contain_text('已选 1 种')
+    rows=search(goods+'B')
+    rows.first.locator('.el-checkbox').click()
+    expect(picker).to_contain_text('已选 2 种 · 未税 85.0000 元')
+    rows=search(goods)
+    expect(rows).to_have_count(2)
+    expect(rows.filter(has_text=goods+'A').locator('input[role="spinbutton"]')).to_have_value('2.0000')
+    for width in [390,1280]:
+        page.set_viewport_size(dict(width=width,height=880))
+        page.wait_for_timeout(300)
+        assert_fit(picker)
+        expect(picker.get_by_text('加入销售单（2）')).to_be_visible()
+    picker.get_by_text('加入销售单（2）').click()
+    expect(lines).to_have_count(2)
+    expect(entry.locator('.summary')).to_contain_text('85.0000')
+    expect(save).to_be_disabled()
+    entry.get_by_role('button',name='选择客户',exact=True).click()
+    customers=page.locator('.customer-search-container:visible')
+    customers.get_by_placeholder('请输入客户名称').fill(customer)
+    expect(customers.locator('.el-table__row')).to_have_count(1)
+    customers.get_by_text('选用',exact=True).click()
+    expect(entry.locator('.summary')).to_contain_text('2 行需要选择发货仓库')
+    lines.filter(has_text=goods+'B').get_by_text('移除',exact=True).click()
+    expect(lines).to_have_count(1)
+    entry.get_by_text('继续添加商品').click()
+    rows=search(goods+'B')
+    rows.first.locator('.sale-product').click()
+    picker.get_by_text('加入销售单（1）').click()
+    expect(lines).to_have_count(2)
+    expect(lines.first.locator('input[aria-label="销售数量"]')).to_have_value('2.0000')
+    entry.locator('input[aria-label="批量选择仓库"]').fill(warehouse)
+    page.locator('.el-select-dropdown__item:visible').filter(has_text=warehouse).first.click()
+    quantity(lines.last.locator('input[aria-label="销售数量"]'),3)
+    expect(entry.locator('.summary')).to_contain_text('135.0000')
+    expect(entry.locator('.document-form-section .el-form-item__error')).to_have_count(0)
+    expect(save).to_be_enabled()
+    for width in [390,1280]:
+        page.set_viewport_size(dict(width=width,height=900))
+        page.wait_for_timeout(250)
+        assert_fit(entry)
+        if width==390:
+            assert_fit(entry.locator('.sale-lines .el-table__body-wrapper .el-scrollbar__wrap').first)
+    with page.expect_response('**/sale/form/addSale') as response:
+        save.click()
+    result=response.value.json()
+    assert result['code']==10000,result.get('message')
+    identifier=result['data']['id']
+    def read():
+        return s.sale('GET','/sale/form/document/'+identifier)
+    saved=read()
+    assert saved['header']['customer']==s.customer and saved['header']['actual']==135
+    assert {(i['goods'],i['warehouse'],i['nums']) for i in saved['items']}=={(s.goods,s.warehouse,2),(second,s.warehouse,3)}
+    review=entry.get_by_role('button',name='去核对销售单',exact=True)
+    expect(review).to_be_enabled()
+    quantity(lines.last.locator('input[aria-label="销售数量"]'),1)
+    expect(review).to_have_count(0)
+    with page.expect_response('**/sale/form/updateSale*') as updated:
+        entry.get_by_role('button',name='保存修改',exact=True).click()
+    assert updated.value.json()['code']==10000
+    assert read()['header']['actual']==85
+    review.click()
+    page.wait_for_url('**/sales-order-report?**')
+    assert identifier in page.url
+    dialog=page.locator('.sb-detail-dialog:visible')
+    expect(dialog).to_contain_text(goods+'A')
+    expect(dialog).to_contain_text(goods+'B')
+    def action(label,endpoint):
+        dialog.get_by_role('button',name=label,exact=True).first.click()
+        with page.expect_response('**/sale/form/document/'+identifier):
+            with page.expect_response('**/sale/form/'+endpoint+'?*') as posted:
+                page.locator('.el-message-box:visible .el-button--primary').click()
+            assert posted.value.json()['code']==10000
+    def stock(expected):
+        for product,qty in zip([s.goods,second],expected[:2]):
+            assert Decimal(sql(s.state,'SELECT SUM(nums) FROM room WHERE warehouse='+literal(s.warehouse)+' AND goods='+literal(product)))==qty
+        assert Decimal(sql(s.state,'SELECT COALESCE(balance,0) FROM customer WHERE id='+literal(s.customer)))==expected[2]
+    stock((4,4,0))
+    action('核对','check')
+    stock((4,4,0))
+    action('审核','examine')
+    stock((2,3,85))
+    action('反审核','examine')
+    stock((4,4,0))
+    action('反核对','check')
+    expect(dialog.get_by_role('button',name='核对',exact=True).first).to_be_enabled()
+    page.wait_for_load_state('networkidle')
+    print('PASS direct sale: multi-search and quantities, cancel/re-add, customer and warehouses, edit, review, post, reverse and balances')
+
+
+def ui(page,s,allocation_only=False,direct_only=False):
     customer, goods, warehouse, other, second = fixture(s)
     original=s.goods
     for s.goods in [original,second]:
@@ -427,6 +552,14 @@ def ui(page,s,allocation_only=False):
     page.goto(ROOT+'/login',wait_until='domcontentloaded')
     sign_in(page)
     page.locator('.dashboard-section-heading').first.wait_for()
+    if direct_only:
+        try:
+            direct_sale_ui(page,s,customer,goods,warehouse,second)
+            assert not errors,errors
+        except Exception:
+            print(urlsplit(page.url).path,errors,page.locator('.el-message:visible,.el-alert:visible,.sale-checkout:visible').all_inner_texts()[:5])
+            raise
+        return
     if allocation_only:
         from sale_posting_acceptance import SalePostingSuite
         try:
@@ -587,11 +720,11 @@ if __name__=='__main__':
     elif '--shipments' in sys.argv:
         from sale_posting_acceptance import SalePostingSuite
         linked_shipments(SalePostingSuite(read_state()))
-    elif '--browser' in sys.argv or '--allocation-browser' in sys.argv:
+    elif '--browser' in sys.argv or '--allocation-browser' in sys.argv or '--direct-browser' in sys.argv:
         with sync_playwright() as pw:
             browser=pw.chromium.launch(headless=True)
             try:
-                ui(browser.new_page(viewport=dict(width=1600,height=920)),suite,'--allocation-browser' in sys.argv)
+                ui(browser.new_page(viewport=dict(width=1600,height=920)),suite,'--allocation-browser' in sys.argv,'--direct-browser' in sys.argv)
             finally:
                 browser.close()
     else:

@@ -1,7 +1,17 @@
 <template>
   <!-- 主弹窗 -->
-  <el-dialog v-model="visible" title="选择商品" width="92%" class="operation-pop-dialog" @closed="emit('close')">
-    <div class="product-search-row"><el-input v-model="keyword" placeholder="名称 / 编号 / 条码" clearable @keyup.enter="search" /><el-button type="primary" @click="search">查询商品</el-button><span>选择实际商品，数量可在开单前调整</span></div>
+  <el-dialog v-model="visible" :title="sales ? '添加销售商品' : '选择商品'" :width="sales ? 'min(940px, 96vw)' : '92%'"
+    :top="sales ? '5vh' : undefined" :class="['operation-pop-dialog', { 'sale-picker': sales }]"
+    :close-on-click-modal="!sales" @closed="emit('close')" @opened="focusSearch">
+    <div v-if="sales" class="sale-search">
+      <el-input ref="searchInput" v-model="keyword" :prefix-icon="Search" placeholder="名称 / 编号 / 条码" clearable
+        @clear="search" @keyup.enter="search" />
+      <el-button type="primary" @click="search">查询商品</el-button>
+      <el-button v-if="showSearchButton" @click="toggleSearchPopup">更多筛选</el-button>
+      <el-button link type="primary" @click="addItem">去商品管理新增</el-button>
+      <p>点击商品行即可选中，可跨页多选。修改数量会自动选中该商品。</p>
+    </div>
+    <div v-else class="product-search-row"><el-input v-model="keyword" placeholder="名称 / 编号 / 条码" clearable @keyup.enter="search" /><el-button type="primary" @click="search">查询商品</el-button><span>选择实际商品，数量可在开单前调整</span></div>
     <!-- 表格 -->
     <div class="table-container">
       <el-table
@@ -9,7 +19,10 @@
         v-loading="loading"
         :data="filteredData"
         row-key="id"
-        border
+        :border="!sales"
+        :max-height="sales ? '42vh' : undefined"
+        :row-class-name="sales ? rowClass : undefined"
+        @row-click="toggleSaleLine"
         style="width: 100%"
         @expand-change="handleExpandChange"
         empty-text="没有找到商品，请调整搜索条件，或前往商品管理新增"
@@ -46,6 +59,33 @@
             </el-table>
           </div>
         </template>
+        <template v-if="sales">
+          <el-table-column width="46" align="center">
+            <template #default="{row}">
+              <el-checkbox v-model="row._checked" :aria-label="'选择' + row.name" @change="handleSingleSelect(row)" />
+            </template>
+          </el-table-column>
+          <el-table-column label="商品 / 编号" min-width="129">
+            <template #default="{row}">
+              <strong class="sale-product">{{ row.name }}</strong>
+              <small>{{ [row.code, row.model, row.unit].filter(Boolean).join(' · ') }}</small>
+              <small class="mobile-price">单价 ¥{{ row.salePrice }}</small>
+            </template>
+          </el-table-column>
+          <el-table-column v-if="!compact" label="销售单价（元）" align="right" width="134">
+            <template #default="{row}">{{ Number(row.salePrice).toFixed(4) }}</template>
+          </el-table-column>
+          <el-table-column label="销售数量" :width="compact ? 106 : 146" align="center">
+            <template #default="{row}">
+              <el-input-number v-model="row.quantity" :min="0.0001" :max="99999999.9999" :precision="4"
+                :controls="false" :aria-label="row.name + ' 的销售数量'" @change="changeQuantity(row)" />
+            </template>
+          </el-table-column>
+          <el-table-column v-if="!compact" label="小计（元）" align="right" width="142">
+            <template #default="{row}">{{ (row.salePrice * row.quantity).toFixed(4) }}</template>
+          </el-table-column>
+        </template>
+        <template v-else>
         <!-- 合并了展开功能的选择列（放在最左侧并固定） -->
         <el-table-column width="50" align="center" fixed="left">
           <template #default="{ row }">
@@ -79,6 +119,7 @@
             />
           </template>
         </el-table-column>
+        </template>
       </el-table>
     </div>
 
@@ -88,14 +129,29 @@
         v-model:current-page="pagination.page"
         v-model:page-size="pagination.pageSize"
         :page-sizes="[30, 60, 90]"
-        layout="total, sizes, prev, pager, next, jumper"
+        :layout="sales && compact ? 'total, prev, next' : 'total, sizes, prev, pager, next, jumper'"
         :total="total"
       />
     </div>
 
     <!-- 底部按钮 -->
     <template #footer>
-      <div class="dialog-footer">
+      <div v-if="sales" class="sale-footer">
+        <div v-if="mainSelectedItems.length" class="selection">
+          <el-tag v-for="item in mainSelectedItems" :key="item.id" closable @close="unpick(item.id)">
+            {{ item.name }} × {{ item.quantity }}
+          </el-tag>
+          <el-button link @click="clearSelection">清空已选</el-button>
+        </div>
+        <div class="confirm-sale">
+          <strong>已选 {{ mainSelectedItems.length }} 种 · 未税 {{ selectionTotal }} 元</strong>
+          <el-button @click="cancel">取消</el-button>
+          <el-button type="primary" :disabled="loading || !mainSelectedItems.length" @click="handleConfirm">
+            加入销售单（{{ mainSelectedItems.length }}）
+          </el-button>
+        </div>
+      </div>
+      <div v-else class="dialog-footer">
         <el-button v-if="showSearchButton" @click="toggleSearchPopup">
           <el-icon><Filter /></el-icon><span>更多筛选</span>
         </el-button>
@@ -121,13 +177,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, watch } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Filter } from '@element-plus/icons-vue'
+import { Filter, Search } from '@element-plus/icons-vue'
 import { useHttp } from '@/plugins/http'
 import { extractErrorMessage } from '@/apis/utils/jsonResponse'
 import SearchPopup from './SearchPopup.vue'
-const props = defineProps({ showSearchButton: { type: Boolean, default: true } })
+const props = defineProps({ sales: Boolean, showSearchButton: { type: Boolean, default: true } })
 const emit = defineEmits(['confirm', 'close'])
 const http = useHttp()
 const visible = ref(true)
@@ -143,6 +199,36 @@ const childSelectedItems = ref(new Map<string, any[]>())
 const expandedRows = ref<string[]>([])
 const showSearchPopup = ref(false)
 const selectOptions = ref({ categories: [] as string[], brands: [] as string[], types: [] as string[] })
+const compact = ref(window.innerWidth < 720)
+const searchInput = ref<{focus: () => void}>()
+const resize = () => { compact.value = window.innerWidth < 720 }
+onMounted(() => { if (props.sales) window.addEventListener('resize', resize) })
+onBeforeUnmount(() => window.removeEventListener('resize', resize))
+function focusSearch() {
+  if (props.sales && !compact.value) searchInput.value?.focus()
+}
+function rowClass({row}: {row: any}) {
+  return row._checked ? 'chosen-sale-item' : ''
+}
+function toggleSaleLine(row: any, _column: unknown, event: MouseEvent) {
+  if (!props.sales || (event.target as Element)?.closest('.el-checkbox,.el-input-number,button,input')) return
+  row._checked = !row._checked
+  handleSingleSelect(row)
+}
+function changeQuantity(row: any) {
+  if (!row.quantity) row.quantity = 1
+  row._checked = true
+  handleSingleSelect(row)
+  const index = mainSelectedItems.value.findIndex(item => item.id === row.id)
+  mainSelectedItems.value[index] = row
+}
+function unpick(id: string) {
+  const row = filteredData.value.find(item => item.id === id)
+  if (row) row._checked = false
+  mainSelectedItems.value = mainSelectedItems.value.filter(item => item.id !== id)
+}
+const selectionTotal = computed(() => (mainSelectedItems.value.reduce((sum, row) =>
+  sum + Math.round(Number(row.salePrice) * Number(row.quantity) * 10000), 0) / 10000).toFixed(4))
 let requestSequence = 0
 async function loadProducts() {
   const sequence = ++requestSequence
@@ -206,6 +292,7 @@ function handleExpandChange(row: any, expanded: any) {
   else if (!expanded) expandedRows.value = expandedRows.value.filter(value => value !== id)
 }
 function handleConfirm() {
+  if (props.sales && loading.value) return
   const selected = [...mainSelectedItems.value.map(row => {
     const current = filteredData.value.find(value => value.id === row.id)
     return { ...row, quantity: current?.quantity || row.quantity || 1 }
@@ -273,3 +360,31 @@ onMounted(loadProducts)
 </style>
 
 <style scoped>.product-search-row{display:flex;gap:10px;align-items:center;margin-bottom:16px}.product-search-row .el-input{width:280px}.product-search-row>span{font-size:12px;color:#8490a3}@media(max-width:600px){.product-search-row{flex-wrap:wrap}.product-search-row .el-input{width:100%}.right-buttons{flex-wrap:wrap}}</style>
+<style scoped>
+:global(.el-dialog.sale-picker) { display:flex; flex-direction:column; max-height:90vh; }
+:global(.el-dialog.sale-picker .el-dialog__body) { min-height:0; overflow:auto; }
+.sale-search, .confirm-sale, .selection { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+.sale-search .el-input { flex:1 1 240px; max-width:430px; }
+.sale-search .el-button, .confirm-sale .el-button { margin:0; }
+.sale-search p { flex: 1 0 100%; margin:2px 0 14px; color:var(--el-text-color-regular); line-height:1.5; }
+.sale-search + .table-container { max-height:none; }
+.sale-search + .table-container :deep(.el-table__row) { cursor:pointer; }
+.sale-search + .table-container :deep(.chosen-sale-item td) { background:var(--el-color-primary-light-9); }
+.sale-search + .table-container :deep(.el-input-number) { width:100%; }
+.sale-product, small { display:block; overflow-wrap:anywhere; }
+small { color:var(--el-text-color-regular); font-size:12px; }
+.mobile-price { display:none; }
+.selection { max-height:74px; overflow:auto; margin-bottom:12px; }
+.selection .el-tag { max-width:100%; }
+.selection :deep(.el-tag__content) { overflow:hidden; text-overflow:ellipsis; }
+.confirm-sale { border-top:1px solid var(--el-border-color); padding-top:16px; justify-content:flex-end; }
+.confirm-sale strong { margin-right:auto; font-size:14px; }
+.sale-search ~ .pagination-container { overflow-x:auto; }
+@media(max-width:719px){
+  .mobile-price { display:block; }
+  .confirm-sale strong { width:100%; text-align:left; }
+  .sale-search .el-input { flex-basis:100%; max-width:none; }
+  .sale-search + .table-container :deep(.cell) { padding:0 4px; }
+  .sale-search .el-button { padding-inline:8px; }
+}
+</style>
