@@ -157,8 +157,9 @@
               <el-input v-model="productForm.name" placeholder="请输入商品名称" />
             </div>
             <div class="form-item">
-              <label class="required">商品编号</label>
-              <el-input v-model="productForm.code" placeholder="请输入商品编号" />
+              <label>商品编号</label>
+              <span v-if="!productForm.id">保存后自动生成</span>
+              <el-input v-else v-model="productForm.code" placeholder="请输入商品编号" />
             </div>
             <div class="form-item">
               <label>商品型号</label>
@@ -168,9 +169,8 @@
           <div class="form-grid">
             <div class="form-item">
               <label class="required">商品类别</label>
-              <el-select v-model="productForm.category" placeholder="请选择商品类别">
-                <el-option label="类别1" value="类别1" />
-                <el-option label="类别2" value="类别2" />
+              <el-select v-model="productForm.category" placeholder="请选择商品类别" filterable>
+                <el-option v-for="item in categoryOptions" :key="item.value" :label="item.label" :value="item.value" />
               </el-select>
             </div>
             <div class="form-item">
@@ -602,7 +602,7 @@
       <el-tab-pane label="导入数据" name="import">
         <div class="import-content">
           <ol class="import-instructions">
-            <li>该功能适用于批量导入数据。</li>
+            <li>商品编号留空自动生成，已有编号可保留，不能重复。</li>
             <li>您需要下载数据模板后使用Excel录入数据。</li>
             <li>录入数据时，请勿修改首行数据标题以及排序。</li>
             <li>请查询使用文档获取字段格式内容以及相关导入须知。</li>
@@ -630,6 +630,7 @@
 </template>
 
 <script setup lang="ts">
+import { useMasterOptions } from '@/composables/useMasterOptions'
 import QuickLookup from '@/components/goodSearchConpoent/QuickLookup.vue'
 import { usePageRevisit } from '@/composables/usePageRevisit'
 import '../styles/common-styles.css'
@@ -886,47 +887,12 @@ const tableData = ref([
 ])
 
 // 商品类别树形数据
-const categoryOptions = ref([
-  {
-    value: '默认类别',
-    label: '默认类别',
-    children: [
-      { value: '电脑/配件', label: '电脑/配件' },
-      { value: '染色器', label: '染色器' },
-      { value: '医疗器械', label: '医疗器械' }
-    ]
-  },
-  {
-    value: '水果',
-    label: '水果',
-    children: [
-      { value: '瓜类', label: '瓜类' },
-      { value: '手机', label: '手机' }
-    ]
-  },
-  {
-    value: '1',
-    label: '1',
-    children: [{ value: '2', label: '2' }]
-  },
-  {
-    value: '下一代防火墙',
-    label: '下一代防火墙'
-  },
-  {
-    value: '鞋子',
-    label: '鞋子'
-  },
-  {
-    value: '办公耗材',
-    label: '办公耗材'
-  }
-])
+const categoryOptions = useMasterOptions('category')
 
 // 表格列配置
 const tabdatacolumns: MyTableColumn[] = [
   { prop: 'name', label: '商品名称', width: 180 },
-  { prop: 'code', label: '商品编号', width: 120 },
+  { prop: 'code', label: '商品编号', width: 184 },
   { prop: 'model', label: '商品型号', width: 120 },
   { prop: 'category', label: '商品类别', width: 100 },
   { prop: 'brand', label: '商品品牌', width: 100 },
@@ -1248,7 +1214,7 @@ const handleDialogClose = () => {
 const handleSave = async () => {
   if (
     !productForm.name ||
-    !productForm.code ||
+    (!!productForm.id && !productForm.code.trim()) ||
     !productForm.category ||
     !productForm.unit ||
     productForm.purchasePrice === null ||
@@ -1273,7 +1239,7 @@ const handleSave = async () => {
       name: productForm.name,
       code: productForm.code,
       model: productForm.model || undefined,
-      category: typeof productForm.category === 'string' ? Number(productForm.category) || undefined : productForm.category,
+      category: productForm.category,
       brand: productForm.brand || undefined,
       unit: productForm.unit,
       purchasePrice: Number(productForm.purchasePrice), // 确保是数字类型
@@ -1284,7 +1250,7 @@ const handleSave = async () => {
       type: productForm.type,
       remark: productForm.remark || undefined,
       py: productForm.name || undefined, // 拼音字段，使用名称作为基础
-      spec: productForm.model || productForm.code, // 规格字段
+      spec: productForm.model || '', // 规格字段
       batchProduct: !!productForm.config.batchProduct, // 确保是布尔类型
       validPeriod: !!productForm.config.validPeriod, // 确保是布尔类型
       shelfLife: productForm.config.shelfLife ? Number(productForm.config.shelfLife) : 0,
@@ -1307,8 +1273,8 @@ const handleSave = async () => {
 
     if (!productForm.id) {
       // 新增商品
-      await ProductAPI.addProduct(requestData)
-      ElMessage.success('商品新增成功')
+      const result = await ProductAPI.addProduct(requestData)
+      ElMessage.success(result.message || '商品新增成功')
     } else {
       // 编辑商品 - 构建Product对象
       const updateData: ApiProduct = {
@@ -1356,12 +1322,12 @@ const handleView = async (product: Product) => {
     productForm.name = String(detailData.name || '')
     productForm.code = String(detailData.code || detailData.number || '')
     productForm.model = String(detailData.spec || '')
-    productForm.category = String(detailData.category || '')
+    productForm.category = String(detailData.categoryId || detailData.category || '')
     productForm.brand = String(detailData.brand || '')
     productForm.unit = String(detailData.unit || '')
     productForm.purchasePrice = Number(detailData.buy) || 0
     productForm.salesPrice = Number(detailData.sell) || 0
-    productForm.barcode = String(detailData.code || '')
+    productForm.barcode = String(detailData.barcode || '')
     productForm.location = String(detailData.location || '')
     productForm.stockThreshold = Number(detailData.stock || detailData.threshold) || 30
     productForm.type = String(detailData.type || '常规商品')

@@ -21,8 +21,7 @@ public class SupplierAddDTO {
     @NotBlank(message = "供应商名称不能为空")
     private String name;
 
-    @NotBlank(message = "供应商编号不能为空")
-    @ApiModelProperty(value = "供应商编号", example = "1", required = true)
+    @ApiModelProperty(value = "供应商编号，新增时留空由系统分配")
     private String number;
 
     @ApiModelProperty(value = "所属组织", example = "0")

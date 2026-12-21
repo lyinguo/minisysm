@@ -79,18 +79,19 @@ public class GetWarehouseNameController implements GetWarehouseNameApis {
     @ApiOperation("新增仓库")
     @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class, isolation = org.springframework.transaction.annotation.Isolation.SERIALIZABLE)
     public JsonVO<String> addWarehouse(@RequestBody Warehouse warehouse) {
-        if (warehouse == null || StringUtils.isBlank(warehouse.getName()) || StringUtils.isBlank(warehouse.getNumber())) {
-            return JsonVO.fail("仓库名称和编号不能为空");
+        if (warehouse == null || StringUtils.isBlank(warehouse.getName())) {
+            return JsonVO.fail("仓库名称不能为空");
         }
+        warehouse.setNumber(numberGuard.forCreate("warehouse", warehouse.getNumber()));
         numberGuard.assertAvailable("warehouse", warehouse.getNumber(), null);
         if (StringUtils.isBlank(warehouse.getFrame())) {
             warehouse.setFrame("0");
         }
         warehouse.setId(java.util.UUID.randomUUID().toString().replace("-", ""));
         if (warehouseService.save(warehouse)) {
-            return JsonVO.success(warehouse.getId());
+            return JsonVO.create(warehouse.getId(), 10000, "新增成功，仓库编号为 " + warehouse.getNumber());
         }
-        return JsonVO.fail("新增仓库失败");
+        throw new IllegalStateException("新增仓库失败");
     }
 
     @PutMapping("/update")
@@ -100,6 +101,7 @@ public class GetWarehouseNameController implements GetWarehouseNameApis {
         if (warehouse == null || StringUtils.isBlank(warehouse.getId())) {
             return JsonVO.fail("仓库ID不能为空");
         }
+        numberGuard.numbers("warehouse").lock();
         numberGuard.assertAvailable("warehouse", warehouse.getNumber(), warehouse.getId());
         if (warehouseService.getById(warehouse.getId()) == null) {
             return JsonVO.fail("仓库不存在");

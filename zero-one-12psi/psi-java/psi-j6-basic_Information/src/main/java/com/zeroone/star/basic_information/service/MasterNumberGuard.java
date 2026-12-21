@@ -10,6 +10,14 @@ import java.util.*;
 public class MasterNumberGuard {
     private final JdbcTemplate db;
     public MasterNumberGuard(JdbcTemplate db) { this.db = db; }
+    public MasterNumbers numbers(String table) {
+        return new MasterNumbers(db, table);
+    }
+
+    public String forCreate(String table, String supplied) {
+        return numbers(table).complete(Collections.singletonList(supplied)).get(0);
+    }
+
     public void assertAvailable(String table, String number, String id) {
         if (!Arrays.asList("customer","supplier","goods","warehouse","account").contains(table)) throw new IllegalArgumentException("资料类型无效");
         if (!TransactionSynchronizationManager.isActualTransactionActive()) throw new IllegalStateException("编号校验必须与保存处于同一事务");

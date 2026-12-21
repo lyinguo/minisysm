@@ -1,5 +1,6 @@
 """Supplier profile, workbook and purchase picker checks against the isolated basic service."""
 import json
+import re
 import os
 from io import BytesIO
 from urllib.parse import urlsplit
@@ -67,12 +68,11 @@ def exercise(page, suite):
     print('PASS single action column at two widths and paginated list')
 
     key = uuid4().hex[:10]
-    code = 'QAS-' + key
     company = '晨岸包装' + key
     dialog = page.locator('.el-dialog:visible')
     grid.get_by_role('button', name='新增', exact=True).click()
     dialog.get_by_placeholder('请输入供应商全称').fill(company)
-    dialog.get_by_placeholder('填写唯一编号', exact=False).fill(code)
+    expect(dialog.get_by_text('保存后自动生成')).to_be_visible()
     dialog.get_by_text('由我跟进').click()
     dialog.locator('.el-form-item').filter(has_text='开户银行').locator('input').fill('QA bank')
     dialog.locator('.el-form-item').filter(has_text='银行账号').locator('input').fill('00021')
@@ -87,6 +87,9 @@ def exercise(page, suite):
     created = create.value.json()
     assert created['code'] == 10000, ('create', created['code'])
     identifier = created['data']
+    assert not create.value.request.post_data_json.get('number')
+    code = sql(suite.state, 'SELECT number FROM supplier WHERE id=' + literal(identifier))
+    assert re.fullmatch(r'GYS\d{8}-\d{6}', code) and code in created['message']
     condition = ' WHERE id=' + literal(identifier) + ' AND number=' + literal(code)
     def count(extra=''):
         return sql(suite.state, 'SELECT COUNT(*) FROM supplier' + condition + extra)
@@ -94,7 +97,7 @@ def exercise(page, suite):
                  literal(company) + " AND frame=" + literal(actor['frame']) + " AND `user`=" + literal(actor['id'])) == '1'
     dialog.wait_for(state='hidden')
     payload = create.value.request.post_data_json
-    for values in (dict(name=company+'乙'), dict(number=code+'A'), dict(number=code+'B', name=code+'B'),
+    for values in (dict(name=company+'乙', number=code), dict(number=code+'A'), dict(number=code+'B', name=code+'B'),
                    dict(name=company+'甲', number=' ' + code.lower() + ' '), dict(name=company+'丙',number=code+'C',user='invalid')):
         result = suite.request('POST', BASE+'add', dict(payload, **values), 'basic')
         assert result['code'] != 10000

@@ -27,9 +27,9 @@ export function parseWarehouseWorkbook(bytes: ArrayBuffer) {
   const codes = new Set<string>()
   return data.map((row, i) => {
     const [number, name, contacts, tel, add, memo] = warehouseHeaders.map((_, index) => String(row[index] ?? '').trim())
-    if (!number || !name) throw new Error(`第 ${i + 2} 行：仓库编号和名称必填`)
-    if (codes.has(number)) throw new Error(`第 ${i + 2} 行：仓库编号重复`)
-    codes.add(number)
+    if (!name) throw new Error(`第 ${i + 2} 行：仓库名称必填`)
+    if (number && codes.has(number.toUpperCase())) throw new Error(`第 ${i + 2} 行：仓库编号重复`)
+    if (number) codes.add(number.toUpperCase())
     return { number, name, contacts, tel, add, data: memo }
   })
 }

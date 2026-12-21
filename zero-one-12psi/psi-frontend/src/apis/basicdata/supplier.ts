@@ -102,12 +102,12 @@ function buildSupplierPayload(params: any, id?: string) {
   const number = String(params.code ?? params.number ?? '').trim()
   const name = String(params.name ?? '').trim()
   if (!name) throw new Error('供应商名称不能为空')
-  if (!number) throw new Error('供应商编号不能为空')
-  if (name.toLowerCase() === number.toLowerCase()) throw new Error('供应商名称和编号不能相同')
+  if (id && !number) throw new Error('供应商编号不能为空')
+  if (number && name.toLowerCase() === number.toLowerCase()) throw new Error('供应商名称和编号不能相同')
   if (!params.frame || !params.user) throw new Error('请选择所属组织及跟进人')
   const payload: Record<string, any> = {
     name,
-    number,
+    ...(id ? { number } : {}),
     frame: params.frame,
     user: params.user,
     category: params.category || '常规类别',

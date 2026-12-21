@@ -96,7 +96,7 @@ export class WarehouseAPI {
   static async addWarehouse(data: Partial<Warehouse>): Promise<ApiResponse<string>> {
     const payload = formatWarehousePayload(data)
     if (!payload.name) throw new Error('仓库名称不能为空')
-    if (!payload.number) throw new Error('仓库编号不能为空')
+    delete payload.number
     try {
       const body = await this.http.post(`${BASE_URL}/add`, payload)
       return this.ok<string>(body)

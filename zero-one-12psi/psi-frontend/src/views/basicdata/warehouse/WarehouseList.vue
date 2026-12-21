@@ -126,21 +126,17 @@
               <el-input v-model="warehouseForm.name" placeholder="请输入仓库名称" />
             </div>
             <div class="form-item">
-              <label class="required">仓库编号</label>
-              <el-input v-model="warehouseForm.number" placeholder="请输入仓库编号" />
+              <label>仓库编号</label>
+              <span v-if="dialogType === 'add'">保存后自动生成</span>
+              <el-input v-else v-model="warehouseForm.number" placeholder="请输入仓库编号" />
             </div>
           </div>
           <div class="form-grid">
             <div class="form-item">
               <label class="required">所属组织</label>
-              <el-cascader
-                v-model="warehouseForm.deptName"
-                :options="organizationOptions"
-                placeholder="请选择所属组织"
-                clearable
-                :props="{ expandTrigger: 'hover', multiple: false }"
-                style="width: 100%"
-              />
+              <el-select v-model="warehouseForm.frame" placeholder="请选择所属组织" clearable filterable>
+                <el-option v-for="org in organizationOptions" :key="org.value" :label="org.label" :value="org.value" />
+              </el-select>
             </div>
             <div class="form-item">
               <label>&nbsp;</label>
@@ -150,17 +146,17 @@
           <div class="form-grid">
             <div class="form-item">
               <label>联系人员</label>
-              <el-input v-model="warehouseForm.contactPerson" placeholder="请输入联系人员" />
+              <el-input v-model="warehouseForm.contacts" placeholder="请输入联系人员" />
             </div>
             <div class="form-item">
               <label>联系电话</label>
-              <el-input v-model="warehouseForm.contactPhone" placeholder="请输入联系电话" />
+              <el-input v-model="warehouseForm.tel" placeholder="请输入联系电话" />
             </div>
           </div>
           <div class="form-grid">
             <div class="form-item">
               <label>仓库地址</label>
-              <el-input v-model="warehouseForm.address" placeholder="请输入仓库地址" />
+              <el-input v-model="warehouseForm.add" placeholder="请输入仓库地址" />
             </div>
             <div class="form-item">
               <label>&nbsp;</label>
@@ -170,7 +166,7 @@
           <div class="form-item full-width">
             <label>备注信息</label>
             <el-input
-              v-model="warehouseForm.remark"
+              v-model="warehouseForm.data"
               placeholder="请输入备注信息"
               type="textarea"
               :rows="3"
@@ -201,7 +197,7 @@
       <el-tab-pane label="导入数据" name="import">
         <div class="import-content">
           <ol class="import-instructions">
-            <li>该功能适用于批量导入数据。</li>
+            <li>仓库编号留空自动生成，已有编号可保留，不能重复。</li>
             <li>您需要下载数据模板后使用Excel录入数据。</li>
             <li>录入数据时，请勿修改首行数据标题以及排序。</li>
             <li>请查询使用文档获取字段格式内容以及相关导入须知。</li>
@@ -226,6 +222,7 @@
 </template>
 
 <script setup lang="ts">
+import { useMasterOptions } from '@/composables/useMasterOptions'
 import QuickLookup from '@/components/goodSearchConpoent/QuickLookup.vue'
 import { usePageRevisit } from '@/composables/usePageRevisit'
 import '../styles/common-styles.css'
@@ -244,30 +241,7 @@ import ImportTemplatePicker from '@/views/sysmanage/import/ImportTemplatePicker.
 import { parseWarehouseWorkbook, exportRecords } from '@/utils/masterWorkbook'
 
 // 组织树形数据
-const organizationOptions = ref([
-  {
-    value: '默认组织',
-    label: '默认组织',
-    children: [
-      { value: '公司1', label: '公司1' },
-      { value: '法师', label: '法师' },
-      { value: '超级管理员', label: '超级管理员' },
-      { value: '四川', label: '四川' },
-      { value: '二', label: '二', children: [
-        { value: 'NTJK', label: 'NTJK' },
-        { value: 'SCS', label: 'SCS' }
-      ]}
-    ]
-  },
-  {
-    value: '其他组织',
-    label: '其他组织',
-    children: [
-      { value: '子组织1', label: '子组织1' },
-      { value: '子组织2', label: '子组织2' }
-    ]
-  }
-])
+const organizationOptions = useMasterOptions('department')
 
 // 接口定义已从warehouse.ts导入，这里不再重复定义
 // 定义组件内部使用的表单数据接口，映射到后端字段
@@ -302,16 +276,14 @@ const tablePageData = ref<PageDTO<Warehouse>>(createPageDTO())
 // 表格列配置
 const tabdatacolumns: MyTableColumn[] = [
   { prop: 'name', label: '仓库名称', width: 180 },
-  { prop: 'number', label: '仓库编号', width: 120 },
+  { prop: 'number', label: '仓库编号', width: 184 },
   { 
     prop: 'frame', 
     label: '所属组织', 
     width: 150,
     formatter: (row: any) => {
-      if (Array.isArray(row.frame) && row.frame.length > 0) {
-        return row.frame[row.frame.length - 1]
-      }
-      return row.frame || ''
+      const id = Array.isArray(row.frame) ? row.frame.at(-1) : row.frame
+      return organizationOptions.value.find(org => org.value === id)?.label || id || ''
     }
   },
   { prop: 'contacts', label: '联系人员', width: 120 },
@@ -381,7 +353,7 @@ const searchForm = reactive<WarehouseQuery>({
 const warehouseForm = reactive<Partial<Warehouse>>({
   name: '',
   number: '',
-  frame: '默认组织', // frame 应该是字符串，不是数组
+  frame: '',
   contacts: '',
   tel: '',
   add: '',
@@ -538,7 +510,7 @@ function handleAdd() {
   Object.assign(warehouseForm, {
     name: '',
     number: '',
-    frame: ['默认组织'],
+    frame: '',
     contacts: '',
     tel: '',
     add: '',
@@ -564,8 +536,7 @@ const handleView = async (row: Warehouse) => {
       const warehouse = response.data
       dialogType.value = 'edit'
       currentWarehouseId.value = warehouse.id || ''
-      // 确保frame是数组格式
-      const frameValue = Array.isArray(warehouse.frame) ? warehouse.frame : [warehouse.frame || '默认组织']
+      const frameValue = Array.isArray(warehouse.frame) ? warehouse.frame.at(-1) : warehouse.frame
       Object.assign(warehouseForm, {
         name: warehouse.name || '',
         number: warehouse.number || '',
@@ -673,7 +644,7 @@ const handleSave = async () => {
       ElMessage.error('请填写仓库名称')
       return
     }
-    if (!warehouseForm.number || !warehouseForm.number.trim()) {
+    if (dialogType.value === 'edit' && !warehouseForm.number?.trim()) {
       ElMessage.error('请填写仓库编号')
       return
     }
@@ -690,7 +661,7 @@ const handleSave = async () => {
     if (warehouseForm.name) {
       submitData.name = warehouseForm.name.trim();
     }
-    if (warehouseForm.number) {
+    if (dialogType.value === 'edit' && warehouseForm.number) {
       submitData.number = warehouseForm.number.trim();
     }
     // 确保frame是字符串类型，符合C++后端要求
@@ -729,7 +700,7 @@ const handleSave = async () => {
     
     // 严格按照http.ts中定义的JsonVO<T>格式处理响应
     if (response && response.code === 10000) {
-      ElMessage.success(dialogType.value === 'add' ? '新增成功' : '更新成功')
+      ElMessage.success(dialogType.value === 'add' ? response.message : '更新成功')
       dialogVisible.value = false
       loadWarehouseList() // 重新加载列表
     } else {

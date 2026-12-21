@@ -22,7 +22,6 @@ public class GoodsExcelDTO {
     private String name;
 
     @ExcelProperty("商品编号")
-    @NotBlank(message = "商品编号不能为空")
     private String number;
 
     @ExcelProperty("商品型号")

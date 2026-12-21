@@ -90,12 +90,14 @@ public class GoodsController implements GoodsApis {
     @Override
     @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class, isolation = org.springframework.transaction.annotation.Isolation.SERIALIZABLE)
     public JsonVO<String> addGoods(@Validated @RequestBody GoodsAddDTO goods) {
+        goods.setNumber(numberGuard.forCreate("goods", goods.getNumber()));
         numberGuard.assertAvailable("goods", goods.getNumber(), null);
         Goods entity = msGoodsMapper.addDtoToGoods(goods);
         entity.setId(java.util.UUID.randomUUID().toString().replace("-", ""));
 
         boolean saved = goodsService.save(entity);
-        return saved ? JsonVO.success(entity.getId()) : JsonVO.fail("商品保存失败");
+        if (!saved) throw new IllegalStateException("商品保存失败");
+        return JsonVO.create(entity.getId(), 10000, "新增成功，商品编号为 " + entity.getNumber());
     }
 
     @PutMapping("/update")
@@ -103,6 +105,7 @@ public class GoodsController implements GoodsApis {
     @Override
     @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class, isolation = org.springframework.transaction.annotation.Isolation.SERIALIZABLE)
     public JsonVO<String> updateGoods(@Validated @RequestBody GoodsDTO goods) {
+        numberGuard.numbers("goods").lock();
         numberGuard.assertAvailable("goods", goods.getNumber(), goods.getId());
         // 先检查商品是否存在
         Goods existGoods = goodsService.getById(goods.getId());

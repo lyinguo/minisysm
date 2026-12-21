@@ -27,7 +27,7 @@
       @selection-change="selected = $event">
       <template #columns>
         <el-table-column prop="name" label="供应商名称" min-width="175" />
-        <el-table-column prop="number" label="供应商编号" min-width="140">
+        <el-table-column prop="number" label="供应商编号" min-width="184">
           <template #default="{row}">
             <span v-if="!row.number || row.name === row.number" class="warning">{{ row.number || '缺少编号' }} · 待修正</span>
             <span v-else>{{ row.number }}</span>
@@ -87,8 +87,9 @@
               <el-form-item required label="供应商名称">
                 <el-input v-model="form.name" maxlength="32" placeholder="请输入供应商全称" />
               </el-form-item>
-              <el-form-item required label="供应商编号" :error="sameCode ? '编号不能与供应商名称相同' : ''">
-                <el-input v-model="form.number" maxlength="32" placeholder="填写唯一编号，例如 SUP-001" />
+              <el-form-item :required="mode === 'edit'" label="供应商编号" :error="sameCode ? '编号不能与供应商名称相同' : ''">
+                <span v-if="mode === 'add'">保存后自动生成</span>
+                <el-input v-else v-model="form.number" maxlength="32" placeholder="填写唯一编号，例如 SUP-001" />
               </el-form-item>
             </div>
             <el-alert v-if="originalWarning" :title="originalWarning" type="warning" :closable="false" />
@@ -148,7 +149,7 @@
     <el-dialog v-model="batchVisible" title="供应商导入 / 导出" width="min(680px, 95vw)" append-to-body>
       <el-tabs v-model="batchTab">
         <el-tab-pane label="导入数据" name="import">
-          <p>每批最多 500 行，共用下方的负责团队。名称和编号须分别唯一，税率用小数填写，例如 0.13 表示 13%。任意一行失败将取消整批导入。</p>
+          <p>每批最多 500 行，共用下方的负责团队。编号留空自动生成，已有编号和名称须分别唯一。税率用小数填写，例如 0.13 表示 13%。任意一行失败将取消整批导入。</p>
           <OwnershipFields v-model:organization="batch.frame" v-model:owner-user="batch.user" partner="供应商"
             :directory="directory" :loading="loadingDirectory" @retry="loadDirectory" />
           <ImportTemplatePicker v-if="batchVisible && batchTab === 'import'" business="supplier">
@@ -359,9 +360,9 @@ function validTeam(row: { frame: string; user: string }) {
 async function save() {
   if (saving.value || viewing.value) return
   const values = form.value
-  if (!values.name.trim() || !values.number.trim() || sameCode.value) {
+  if (!values.name.trim() || (mode.value === 'edit' && (!values.number.trim() || sameCode.value))) {
     tab.value = 'basic'
-    return ElMessage.warning(sameCode.value ? '供应商名称和编号不能相同' : '请填写供应商名称和编号')
+    return ElMessage.warning(sameCode.value ? '供应商名称和编号不能相同' : !values.name.trim() ? '请填写供应商名称' : '请填写供应商编号')
   }
   if (!validTeam(values)) { tab.value = 'basic'; return }
   if (!Number.isFinite(percent.value) || percent.value < 0 || percent.value > 100) {
@@ -379,10 +380,11 @@ async function save() {
       contacts: noteEdited.value && !contactsEdited.value ? legacyNote.value || '[]'
         : writeContacts(values.contacts, contacts.value, contactsEdited.value)
     }
-    if (mode.value === 'edit') await SupplierAPI.updateSupplier(values.id, payload)
-    else await SupplierAPI.addSupplier(payload)
+    const result = mode.value === 'edit'
+      ? await SupplierAPI.updateSupplier(values.id, payload)
+      : await SupplierAPI.addSupplier(payload)
     visible.value = false
-    ElMessage.success('供应商已保存')
+    ElMessage.success(mode.value === 'add' ? result.message : '供应商已保存')
     await loadList()
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '保存失败')

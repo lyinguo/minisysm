@@ -60,11 +60,12 @@ public class AccountController implements AccountApis {
     @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class, isolation = org.springframework.transaction.annotation.Isolation.SERIALIZABLE)
     public JsonVO<String> addAccount(@RequestBody SaveAccountDTO saveAccountDTO)
     {
+        saveAccountDTO.setNumber(numberGuard.forCreate("account", saveAccountDTO.getNumber()));
         numberGuard.assertAvailable("account", saveAccountDTO.getNumber(), null);
 
         int rows=accountService.addAccount(saveAccountDTO);
-        if(rows==0) return JsonVO.fail("添加失败");
-        return JsonVO.success("添加成功");
+        if(rows==0) throw new IllegalStateException("添加失败");
+        return JsonVO.create("添加成功", 10000, "新增成功，账户编号为 " + saveAccountDTO.getNumber());
     }
 
     @ApiOperation("删除账户")
@@ -83,6 +84,7 @@ public class AccountController implements AccountApis {
     @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class, isolation = org.springframework.transaction.annotation.Isolation.SERIALIZABLE)
     public JsonVO<String> updateAccount(@RequestBody AccountDTO accountDTO)
     {
+        numberGuard.numbers("account").lock();
         numberGuard.assertAvailable("account", accountDTO.getNumber(), accountDTO.getId());
         int rows = accountService.updateAccount(accountDTO);
         if(rows==0) return JsonVO.fail("修改失败");

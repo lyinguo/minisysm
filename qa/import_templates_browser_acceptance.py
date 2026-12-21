@@ -1,5 +1,6 @@
 """Local browser acceptance. --isolated checks real imports using dedicated QA services."""
 import argparse
+import re
 from io import BytesIO
 import os
 from urllib.parse import urlsplit
@@ -129,7 +130,7 @@ def exercise(pw, page, isolated):
             dialog.get_by_text('由我跟进', exact=True).click()
         values = [cell.value for cell in example[2]]
         number = 'QAT' + uuid4().hex[:12]
-        values[columns.index(name + '编号')] = number
+        values[columns.index(name + '编号')] = None
         values[columns.index(name + '名称')] = name + number
         data.append(values)
         buf = BytesIO()
@@ -140,7 +141,9 @@ def exercise(pw, page, isolated):
             choose.value.set_files(workbook(number, buf.getvalue()))
         body = result.value.json()
         assert body['code'] == 10000, (table, body['code'], body.get('message'))
-        assert sql(state, f"SELECT COUNT(*) FROM {table} WHERE number='{number}'") == '1'
+        prefix = {'客户': 'KH', '供应商': 'GYS', '仓库': 'CK', '商品': 'SP'}[name]
+        generated = sql(state, f"SELECT number FROM {table} WHERE name='{name}{number}'")
+        assert re.fullmatch(prefix + r'\d{8}-\d{6}', generated), (table, generated)
         assert int(sql(state, f"SELECT COUNT(*) FROM {table}")) == count + 1
         print('PASS', name, 'isolated workbook import and persistence', flush=True)
 

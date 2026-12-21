@@ -25,8 +25,7 @@ public class GoodsAddDTO {
     @ApiModelProperty(value = "拼音", example = "pgsjpg")
     private String py = "";  // 数据库 NOT NULL，设置默认值
 
-    @NotBlank(message = "商品编号不能为空")
-    @ApiModelProperty(value = "商品编号", example = "GD001", required = true)
+    @ApiModelProperty(value = "商品编号，新增时留空由系统分配")
     private String number;
 
     @ApiModelProperty(value = "规格", example = "256G")

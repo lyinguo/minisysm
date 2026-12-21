@@ -16,6 +16,7 @@ class SupplierWorkbookServiceTest {
     @BeforeEach void setup() {
         DriverManagerDataSource ds=new DriverManagerDataSource("jdbc:h2:mem:"+UUID.randomUUID()+";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1","sa","");
         db=new JdbcTemplate(ds); tx=new TransactionTemplate(new DataSourceTransactionManager(ds));
+        db.execute("CREATE TABLE psi_customer_number_sequence(sequence_key VARCHAR(24) PRIMARY KEY,last_issued BIGINT NOT NULL)");
         db.execute("CREATE TABLE frame(id VARCHAR(32) PRIMARY KEY)");
         db.execute("CREATE TABLE `user`(id VARCHAR(32) PRIMARY KEY,frame VARCHAR(32))");
         db.execute("INSERT INTO frame VALUES ('dept')");
@@ -40,6 +41,11 @@ class SupplierWorkbookServiceTest {
         assertThrows(IllegalArgumentException.class, () -> tx.execute(s -> service.importFile(file(Arrays.asList(row("ABC"),row("abc"))))));
         assertThrows(IllegalArgumentException.class, () -> tx.execute(s -> service.importFile(file(Collections.singletonList(row("003"))), "dept", "unknown")));
         assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM supplier", Integer.class));
+    }
+    @Test void rollsBackAllocatedCodesWhenCompanyRepeats() {
+        assertThrows(IllegalArgumentException.class, () -> tx.execute(s -> service.importFile(file(Arrays.asList(row(""),row(""))))));
+        tx.execute(s -> service.importFile(file(Collections.singletonList(row("")))));
+        assertTrue(db.queryForObject("SELECT number FROM supplier",String.class).matches("GYS[0-9]{8}-000001"));
     }
     @Test void actuallyPersistsSupplierAndContacts() {
         int count=tx.execute(s->service.importFile(file(Collections.singletonList(row("001")))).getSuccessCount());

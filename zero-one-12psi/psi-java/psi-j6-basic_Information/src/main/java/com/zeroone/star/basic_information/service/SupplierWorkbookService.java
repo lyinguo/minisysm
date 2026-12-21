@@ -34,13 +34,19 @@ public class SupplierWorkbookService {
         Map<String,Integer> columns = new HashMap<>();
         workbook.get(0).forEach((index, name) -> columns.put(name.replace("*", "").trim(), index));
         if (!columns.containsKey("供应商编号") || !columns.containsKey("供应商名称")) throw new IllegalArgumentException("表头不匹配，请使用供应商导入模板");
+        List<String> inputCodes = new ArrayList<>();
+        for (Map<Integer,String> row : workbook.subList(1, workbook.size())) {
+            if (row.values().stream().allMatch(value -> value == null || value.trim().isEmpty())) continue;
+            inputCodes.add(cell(row, columns, "供应商编号"));
+        }
+        if (inputCodes.size() > 500) throw new IllegalArgumentException("每次最多导入 500 条供应商数据");
+        List<String> codes = new MasterNumbers(db, "supplier").complete(inputCodes);
         int imported = 0;
         for (int i = 1; i < workbook.size(); i++) {
             Map<Integer,String> row = workbook.get(i);
             if (row.values().stream().allMatch(value -> value == null || value.trim().isEmpty())) continue;
             String prefix = "第 " + (i + 1) + " 行：";
-            String code = cell(row, columns, "供应商编号"), name = cell(row, columns, "供应商名称");
-            if (++imported > 500) throw new IllegalArgumentException("每次最多导入 500 条供应商数据");
+            String code = codes.get(imported++), name = cell(row, columns, "供应商名称");
             String frame = batchFrame != null ? batchFrame : cell(row, columns, "所属组织");
             String user = batchUser != null ? batchUser : cell(row, columns, "所属用户");
             String category = cell(row, columns, "供应商类别");

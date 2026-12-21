@@ -41,6 +41,12 @@ if arguments.module == 'psi-j1-sysconfig':
         path = Path('src/main/java/com/zeroone/star/project') / item
         (destination / path).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source.parent / 'psi-domain' / path, destination / path)
+if arguments.module == 'psi-j6-basic_Information':
+    for item in ['supplier_management/SupplierAddDTO.java', 'product_management/GoodsAddDTO.java',
+                 'product_management/GoodsExcelDTO.java']:
+        path = Path('src/main/java/com/zeroone/star/project/dto/j6/basic_information') / item
+        (destination / path).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source.parent / 'psi-domain' / path, destination / path)
 namespace = 'http://maven.apache.org/POM/4.0.0'
 ET.register_namespace('', namespace)
 tree = ET.parse(source / 'pom.xml')

@@ -104,9 +104,8 @@ export class AccountAPI {
   }
 
   static async addAccount(data: Partial<AddAccountDTO>) {
-    const payload = mapAccountForm(data)
+    const { number: _number, ...payload } = mapAccountForm(data)
     if (!payload.name) throw new Error('账户名称不能为空')
-    if (!payload.number) throw new Error('账户编号不能为空')
     try {
       return await this.http.post('/account/add', payload)
     } catch (error) {

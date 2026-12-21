@@ -11,11 +11,13 @@ export interface Product {
   number: string
   spec?: string
   category?: string
+  categoryId?: string
   brand?: string
   unit?: string
   buy?: number
   sell?: number
   code?: string
+  barcode?: string
   location?: string
   stock?: number
   type?: number
@@ -121,6 +123,7 @@ function mapGoodsRow(row: any): Product {
     specification_model: row.spec ?? '',
     model: row.spec,
     category: row.categoryName ?? row.category ?? '',
+    categoryId: String(row.category ?? ''),
     brand: row.brand ?? '',
     unit: row.unit ?? '',
     goods_unit: row.unit ?? '',
@@ -139,7 +142,7 @@ function mapGoodsRow(row: any): Product {
   } as Product
 }
 
-function formatProductPayload(data: any): Record<string, any> {
+function formatProductPayload(data: any, editing = false): Record<string, any> {
   const num = (v: any, d = 0) => {
     const n = Number(v)
     return Number.isFinite(n) ? n : d
@@ -149,21 +152,21 @@ function formatProductPayload(data: any): Record<string, any> {
   const category = String(data.category ?? '').trim()
   const unit = String(data.unit ?? data.goods_unit ?? '个').trim()
   if (!name) throw new Error('商品名称不能为空')
-  if (!number) throw new Error('商品编号不能为空')
+  if (editing && !number) throw new Error('商品编号不能为空')
   if (!category) throw new Error('商品分类不能为空')
   if (!unit) throw new Error('商品单位不能为空')
 
   return {
     name,
-    number,
-    py: String(data.py ?? number ?? name).slice(0, 32),
+    ...(editing ? { number } : {}),
+    py: String(data.py || number || name).slice(0, 32),
     spec: data.spec ?? data.model ?? data.specification_model ?? '',
     category,
     brand: data.brand ?? '',
     unit,
     buy: num(data.buy ?? data.purchasePrice, 0),
     sell: num(data.sell ?? data.salesPrice, 0),
-    code: data.barcode ?? data.code ?? '',
+    code: data.barcode ?? (editing ? data.code : '') ?? '',
     location: data.location ?? '',
     stock: num(data.stock ?? data.stockThreshold, 0),
     type: num(data.type, 0),
@@ -243,7 +246,7 @@ export class ProductAPI {
   static async updateProduct(data: Product): Promise<ApiResponse<string>> {
     if (!data.id?.trim()) throw new Error('商品ID不能为空')
     try {
-      const payload = { id: data.id.trim(), ...formatProductPayload(data) }
+      const payload = { id: data.id.trim(), ...formatProductPayload(data, true) }
       const body = await this.http.put('/goods/update', payload)
       return this.ok<string>(body)
     } catch (error) {

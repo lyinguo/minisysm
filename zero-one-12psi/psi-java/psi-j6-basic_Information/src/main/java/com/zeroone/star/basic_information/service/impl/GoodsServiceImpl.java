@@ -181,9 +181,11 @@ public class GoodsServiceImpl extends ServiceImpl<GoodsMapper, Goods> implements
                 List<Goods> goodsList = new ArrayList<>();
 
                 // 遍历Excel中的每一行数据
-                java.util.Set<String> importedCodes = new java.util.HashSet<>();
+                if (successList.size() > 500) throw new IllegalArgumentException("每次最多导入 500 条商品数据");
+                List<String> codes = numberGuard.numbers("goods").complete(
+                        successList.stream().map(GoodsExcelDTO::getNumber).collect(Collectors.toList()));
                 for (GoodsExcelDTO excelData : successList) {
-                    if (!importedCodes.add(excelData.getNumber())) throw new IllegalArgumentException("文件内商品编号重复");
+                    excelData.setNumber(codes.get(goodsList.size()));
                     numberGuard.assertAvailable("goods", excelData.getNumber(), null);
                     // 把Excel数据转换成数据库实体
                     Goods dbEntity = msGoodsMapper.toEntity(excelData);

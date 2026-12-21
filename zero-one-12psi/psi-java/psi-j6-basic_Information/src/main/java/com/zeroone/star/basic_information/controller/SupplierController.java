@@ -44,6 +44,8 @@ import java.util.List;
 public class SupplierController implements SupplierApis {
     @Resource
     private com.zeroone.star.basic_information.service.SupplierGuard supplierGuard;
+    @Resource
+    private com.zeroone.star.basic_information.service.MasterNumberGuard numberGuard;
 
     @Resource
     private com.zeroone.star.basic_information.service.SupplierWorkbookService workbookService;
@@ -100,6 +102,7 @@ public class SupplierController implements SupplierApis {
     @Override
     @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class, isolation = org.springframework.transaction.annotation.Isolation.SERIALIZABLE)
     public JsonVO<String> addSupplier(@Validated @RequestBody SupplierAddDTO supplierAddDTO) {
+        supplierAddDTO.setNumber(numberGuard.forCreate("supplier", supplierAddDTO.getNumber()));
         prepareSupplier(supplierAddDTO, null);
         try {
             Supplier supplier = ms.addDtoToSupplier(supplierAddDTO);
@@ -118,10 +121,11 @@ public class SupplierController implements SupplierApis {
                 supplier.setContacts("[]");
             }
             if (supplierService.save(supplier)) {
-                return JsonVO.success(supplier.getId());
+                return JsonVO.create(supplier.getId(), 10000, "新增成功，供应商编号为 " + supplier.getNumber());
             }
-            return JsonVO.fail("保存供应商失败");
+            throw new IllegalStateException("保存供应商失败");
         } catch (Exception e) {
+            org.springframework.transaction.interceptor.TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
             log.error("添加供应商失败", e);
             return JsonVO.fail(e.getMessage() != null ? e.getMessage() : "添加供应商失败");
         }
@@ -132,6 +136,7 @@ public class SupplierController implements SupplierApis {
     @Override
     @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class, isolation = org.springframework.transaction.annotation.Isolation.SERIALIZABLE)
     public JsonVO<String> updateSupplier(@Validated @RequestBody SupplierDTO supplierDTO) {
+        numberGuard.numbers("supplier").lock();
         prepareSupplier(supplierDTO, supplierDTO.getId());
         Supplier supplier = ms.supplierDtoToSupplier(supplierDTO);
         // The entity has defaults for inserts. Do not post a balance or clear metadata on profile edits.
@@ -146,7 +151,7 @@ public class SupplierController implements SupplierApis {
 
     private void prepareSupplier(SupplierAddDTO dto, String id) {
         dto.setName(dto.getName().trim());
-        dto.setNumber(dto.getNumber().trim());
+        dto.setNumber(dto.getNumber() == null ? "" : dto.getNumber().trim());
         supplierGuard.check(id, dto.getName(), dto.getNumber(), dto.getFrame(), dto.getUser(), "");
     }
 

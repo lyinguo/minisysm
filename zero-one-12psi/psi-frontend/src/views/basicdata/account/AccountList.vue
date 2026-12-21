@@ -94,7 +94,10 @@
             <!-- 自定义单元格内容 -->
             <template #customercell="{ column, prop, row }">
               <!-- 账户余额显示 -->
-              <template v-if="prop === 'balance'">
+              <template v-if="prop === 'frame'">
+                {{ orgList.find(org => org.value === row.frame)?.label || row.frame }}
+              </template>
+              <template v-else-if="prop === 'balance'">
                 {{ formatPrice(row.balance) }}
               </template>
               <!-- 操作按钮显示 -->
@@ -148,55 +151,23 @@
           <el-input v-model="accountForm.name" placeholder="请输入账户名称" />
         </div>
         <div class="form-item">
-          <label class="required">账户编号</label>
-          <el-input v-model="accountForm.number" placeholder="请输入账户编号" />
+          <label>账户编号</label>
+          <span v-if="dialogType === 'add'">保存后自动生成</span>
+          <el-input v-else v-model="accountForm.number" placeholder="请输入账户编号" />
         </div>
       </div>
       <div class="form-grid">
         <div class="form-item">
           <label class="required">所属组织</label>
-          <el-select 
-            v-model="accountForm.frame" 
-            placeholder="请选择所属组织"
-            filterable
-            remote
-            :remote-method="handleOrgRemoteSearch"
-            @visible-change="handleOrgVisibleChange"
-            ref="orgSelectRef"
-            class="org-select"
-            popper-class="org-select-popper"
-          >
-            <template #default>
-              <div class="search-tip">
-                🔍 F1 输入内容回车搜索
-              </div>
-              <div v-for="org in filteredOrgList" :key="org" class="user-select-item">
-                <el-option :label="org" :value="org" />
-              </div>
-              <div class="pagination-container">
-                <el-button 
-                  size="small" 
-                  :disabled="orgPageData.currentPage === 1"
-                  @click="handleOrgPageChange(-1)"
-                >
-                  <i>←</i>
-                </el-button>
-                <span class="pagination-info">共{{ orgPageData.total }}条</span>
-                <el-button 
-                  size="small" 
-                  :disabled="orgPageData.currentPage >= orgPageData.totalPages"
-                  @click="handleOrgPageChange(1)"
-                >
-                  <i>→</i>
-                </el-button>
-              </div>
-            </template>
+          <el-select v-model="accountForm.frame" placeholder="请选择所属组织" filterable>
+            <el-option v-for="org in orgList" :key="org.value" :label="org.label" :value="org.value" />
           </el-select>
         </div>
         <div class="form-item">
           <label class="required">时间</label>
           <el-date-picker
             v-model="accountForm.time"
+            value-format="YYYY-MM-DD"
             type="date"
             placeholder="请选择时间"
             style="width: 100%"
@@ -215,9 +186,10 @@
           />
         </div>
         <div class="form-item">
-          <label class="required">当前余额</label>
+          <label>当前余额</label>
           <el-input-number
-            v-model="accountForm.balance"
+            :model-value="dialogType === 'add' ? accountForm.initial : accountForm.balance"
+            :controls="false" disabled
             :precision="2"
             :step="0.01"
             :min="0"
@@ -253,6 +225,7 @@
 </template>
 
 <script setup lang="ts">
+import { useMasterOptions } from '@/composables/useMasterOptions'
 import QuickLookup from '@/components/goodSearchConpoent/QuickLookup.vue'
 import { usePageRevisit } from '@/composables/usePageRevisit'
 import '../styles/common-styles.css'
@@ -292,37 +265,7 @@ const currentAccount = ref<Account | null>(null)
 const selectedAccounts = ref<Account[]>([])
 const loading = ref(false)
 
-// 组织列表数据
-const orgList = ref<string[]>([
-  '默认组织',
-  '四川',
-  '达利西亚',
-  '华北区域',
-  '华东区域',
-  '华南区域',
-  '西南区域',
-  '西北区域',
-  '东北区域',
-  '总部',
-  '研发中心',
-  '销售中心',
-  '财务部',
-  '人力资源部'
-])
-
-// 组织分页数据
-const orgPageData = reactive({
-  currentPage: 1,
-  pageSize: 6,
-  total: 0,
-  totalPages: 0
-})
-
-// 组织搜索关键词
-const orgSearchQuery = ref('')
-
-// 组织选择框引用
-const orgSelectRef = ref<InstanceType<typeof import('element-plus')['ElSelect']>>()
+const orgList = useMasterOptions('department')
 
 // 分页数据 - 使用 NormalTable 的 PageDTO 格式
 const tablePageData = ref<PageDTO<Account>>(createPageDTO())
@@ -330,7 +273,7 @@ const tablePageData = ref<PageDTO<Account>>(createPageDTO())
 // 表格列配置
 const tabdatacolumns: MyTableColumn[] = [
   { prop: 'name', label: '账户名称', width: 180 },
-  { prop: 'number', label: '账户编号', width: 150 },
+  { prop: 'number', label: '账户编号', width: 184 },
   { prop: 'frame', label: '所属组织', width: 120 },
   { prop: 'time', label: '时间', width: 120 },
   { prop: 'balance', label: '账户余额', width: 150 },
@@ -378,7 +321,7 @@ const searchForm = reactive<AccountQuery>({
 const accountForm = reactive({
   name: '',
   number: '',
-  frame: '默认组织',
+  frame: '',
   time: new Date().toISOString().split('T')[0],
   initial: 0,
   balance: 0,
@@ -521,81 +464,6 @@ onUnmounted(() => {
   document.removeEventListener('click', handleDocumentClick)
 })
 
-// 计算属性 - 过滤后的组织列表
-const filteredOrgList = computed(() => {
-  const filtered = orgSearchQuery.value
-    ? orgList.value.filter(org => 
-        org.toLowerCase().includes(orgSearchQuery.value.toLowerCase())
-      )
-    : orgList.value
-  
-  // 更新总数和总页数
-  orgPageData.total = filtered.length
-  orgPageData.totalPages = Math.ceil(filtered.length / orgPageData.pageSize)
-  
-  // 确保当前页不超过总页数
-  if (orgPageData.currentPage > orgPageData.totalPages && orgPageData.totalPages > 0) {
-    orgPageData.currentPage = orgPageData.totalPages
-  }
-  
-  // 返回当前页的数据
-  const startIndex = (orgPageData.currentPage - 1) * orgPageData.pageSize
-  const endIndex = startIndex + orgPageData.pageSize
-  return filtered.slice(startIndex, endIndex)
-})
-
-// 组织下拉框可见性变化处理
-const handleOrgVisibleChange = (visible: boolean) => {
-  if (visible) {
-    // 重置搜索和分页状态
-    orgSearchQuery.value = ''
-    orgPageData.currentPage = 1
-    
-    // 添加键盘事件监听
-    setTimeout(() => {
-      const input = document.querySelector('.org-select .el-input__inner')
-      if (input) {
-        input.addEventListener('keydown', handleOrgInputKeydown as EventListener)
-      }
-    }, 0)
-  } else {
-    // 移除键盘事件监听
-    const input = document.querySelector('.org-select .el-input__inner')
-    if (input) {
-      input.removeEventListener('keydown', handleOrgInputKeydown as EventListener)
-    }
-  }
-}
-
-// 组织输入框键盘事件处理
-const handleOrgInputKeydown = (event: Event) => {
-  const keyboardEvent = event as KeyboardEvent
-  if (keyboardEvent.key === 'Enter') {
-    handleOrgRemoteSearch((keyboardEvent.target as HTMLInputElement).value)
-  }
-}
-
-// 组织远程搜索处理
-const handleOrgRemoteSearch = (query: string) => {
-  // 模拟远程搜索延迟
-  setTimeout(() => {
-    orgSearchQuery.value = query
-    orgPageData.currentPage = 1
-  }, 300)
-}
-
-// 组织分页变化处理
-const handleOrgPageChange = (direction: number) => {
-  orgPageData.currentPage += direction
-  // 滚动到顶部
-  setTimeout(() => {
-    const popper = document.querySelector('.org-select-popper .el-select-dropdown__wrap')
-    if (popper) {
-      popper.scrollTop = 0
-    }
-  }, 0)
-}
-
 // 事件处理函数
 function handleDocumentClick(event: MouseEvent) {
   const target = event.target as HTMLElement
@@ -645,7 +513,7 @@ function handleAdd() {
   Object.assign(accountForm, {
     name: '',
     number: '',
-    frame: '默认组织',
+    frame: '',
     time: new Date().toISOString().split('T')[0],
     initial: 0,
     balance: 0,
@@ -740,7 +608,7 @@ function validateForm(): string[] {
     errors.push('请输入账户名称')
   }
   
-  if (!accountForm.number || accountForm.number.trim() === '') {
+  if (dialogType.value === 'edit' && !accountForm.number.trim()) {
     errors.push('请输入账户编号')
   }
   
@@ -782,11 +650,10 @@ async function handleSave() {
       // 准备新增数据，进行数据转换和安全处理
       const addData = {
         accountname: accountForm.name?.trim() || '',
-        accountnumber: accountForm.number?.trim() || '',
         frame: accountForm.frame?.trim() || '',
         time: accountForm.time || new Date().toISOString().split('T')[0],
         initial: Number(accountForm.initial || 0),
-        balance: Number(accountForm.balance || 0),
+        balance: Number(accountForm.initial || 0),
         data: accountForm.data?.trim() || ''
       }
       
@@ -802,7 +669,7 @@ async function handleSave() {
            safeResponse.ok === true || 
            (safeResponse.data && safeResponse.data.code === 10000))) {
         
-        ElMessage.success('新增成功')
+        ElMessage.success(safeResponse.message || '新增成功')
         dialogVisible.value = false
         await fetchAccountList() // 重新加载列表
       } else {
