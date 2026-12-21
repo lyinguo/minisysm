@@ -156,7 +156,7 @@
             </if>
             <!-- 客户 (模糊查询客户名称) -->
             <if test="query.customer != null and query.customer != ''">
-                AND i.customer LIKE CONCAT('%', #{query.customer}, '%')
+                AND (i.customer = #{query.customer} OR c.name = #{query.customer})
             </if>
             <!-- 单据编号 (模糊查询) -->
             <if test="query.number != null and query.number != ''">
@@ -168,19 +168,19 @@
             </if>
             <!-- 查询截止时间 (小于等于) -->
             <if test="query.endDate != null">
-                AND i.`time` &lt;= #{query.endDate}
+                AND i.`time` &lt; DATE_ADD(#{query.endDate}, INTERVAL 1 DAY)
             </if>
             <!-- 结算/资金账户 (模糊查询账户名称) -->
             <if test="query.account != null and query.account != ''">
-                AND i.account LIKE CONCAT('%', #{query.account}, '%')
+                AND (i.account = #{query.account} OR a.name = #{query.account})
             </if>
             <!-- 关联人员 (模糊查询人员名称) -->
             <if test="query.people != null and query.people != ''">
-                AND i.people LIKE CONCAT('%', #{query.people}, '%')
+                AND (i.people = #{query.people} OR p.name = #{query.people})
             </if>
             <!-- 制单人 (模糊查询人员名称) -->
             <if test="query.user != null and query.user != ''">
-                AND i.user LIKE CONCAT('%', #{query.user}, '%')
+                AND (i.user = #{query.user} OR u.name = #{query.user})
             </if>
             <!-- 审核状态 (精确匹配) -->
             <if test="query.examine != null">
@@ -200,12 +200,12 @@
     </select>
 
     <insert id="insertIce" parameterType="com.zeroone.star.finance.entity.Ice">
-        INSERT INTO zo_psi.ice (id, frame, customer, `time`, `number`, total, actual, money, account, people, `file`, `data`, more, examine, nucleus, `user`)
+        INSERT INTO ice (id, frame, customer, `time`, `number`, total, actual, money, account, people, `file`, `data`, more, examine, nucleus, `user`)
         VALUES
             (#{id}, #{frame}, #{customer}, #{time}, #{number}, #{total}, #{actual}, #{money}, #{account}, #{people}, #{file}, #{data}, #{more}, #{examine}, #{nucleus}, #{user})
     </insert>
     <insert id="batchBillInsert">
-        INSERT INTO zo_psi.ice_bill (id, pid, `type`, source, `time`, money)
+        INSERT INTO ice_bill (id, pid, `type`, source, `time`, money)
         VALUES
         <foreach collection="billList" item="bill" separator=",">
             (#{bill.id}, #{bill.pid}, #{bill.type}, #{bill.source}, #{bill.time}, #{bill.money})

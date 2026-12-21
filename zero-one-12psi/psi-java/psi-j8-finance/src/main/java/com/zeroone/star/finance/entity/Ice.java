@@ -7,6 +7,7 @@ import java.util.List;
 
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableField;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -65,6 +66,7 @@ public class Ice implements Serializable {
     /**
      * 核销金额
      */
+    @TableField(exist = false)
     private BigDecimal writeOffAmount;
 
     /**
@@ -110,11 +112,13 @@ public class Ice implements Serializable {
     /**
      * 核销单列表 (一对多)
      */
+    @TableField(exist = false)
     private List<IceBill> iceBills;
 
     /**
      * 明细信息列表 (一对多)
      */
+    @TableField(exist = false)
     private List<IceInfo> iceInfos;
 
 }

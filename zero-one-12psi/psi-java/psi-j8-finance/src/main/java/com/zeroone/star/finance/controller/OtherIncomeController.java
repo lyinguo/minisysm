@@ -199,15 +199,15 @@ public class OtherIncomeController implements OtherIncomeApis {
 
             if (iceList.size() != ids.size()) {
                 log.warn("examineOtherIncome: 部分记录未找到, 请求ids={}, 找到记录数={}", ids.size(), iceList.size());
+                return JsonVO.fail(null);
             }
 
             // 批量更新examine状态
-            for (Ice ice : iceList) {
-                ice.setExamine(examineValue);
-            }
-
-            // 执行批量更新
-            boolean updateResult = iceService.updateBatchById(iceList);
+            // Only change the review status. Never write a stale copy of the account or amount.
+            boolean updateResult = iceService.lambdaUpdate()
+                    .in(Ice::getId, ids)
+                    .set(Ice::getExamine, examineValue)
+                    .update();
 
             if (updateResult) {
                 log.info("examineOtherIncome: 批量更新成功, 更新记录数={}", iceList.size());

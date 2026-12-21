@@ -36,19 +36,19 @@ public interface IceMapper extends BaseMapper<Ice> {
      * */
     Ice selectOtherIncomeById(String id);
 
-    @Select("SELECT COUNT(*) FROM zo_psi.frame  WHERE id = #{id}")
+    @Select("SELECT COUNT(*) FROM frame  WHERE id = #{id}")
     int checkFrame(String id);
 
-    @Select("SELECT COUNT(*) FROM zo_psi.customer  WHERE id = #{id}")
+    @Select("SELECT COUNT(*) FROM customer  WHERE id = #{id}")
     int checkCustomer(String id);
 
-    @Select("SELECT COUNT(*) FROM zo_psi.account  WHERE id = #{id}")
+    @Select("SELECT COUNT(*) FROM account  WHERE id = #{id}")
     int checkAccount(String id);
 
-    @Select("SELECT COUNT(*) FROM zo_psi.people  WHERE id = #{id}")
+    @Select("SELECT COUNT(*) FROM people  WHERE id = #{id}")
     int checkPeople(String id);
 
-    @Select("SELECT COUNT(*) FROM zo_psi.user  WHERE id = #{id}")
+    @Select("SELECT COUNT(*) FROM `user` WHERE id = #{id}")
     int checkUser(String id);
 
 

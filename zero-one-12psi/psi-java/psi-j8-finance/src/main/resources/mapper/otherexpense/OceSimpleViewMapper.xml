@@ -12,7 +12,7 @@
             <if test="q.number   != null and q.number   != ''">AND o.number LIKE CONCAT('%', #{q.number}, '%')</if>
             <if test="q.data     != null and q.data     != ''">AND o.data LIKE CONCAT('%', #{q.data}, '%')</if>
             <if test="q.startDate != null">AND o.time &gt;= #{q.startDate}</if>
-            <if test="q.endDate   != null">AND o.time &lt;= #{q.endDate}</if>
+            <if test="q.endDate   != null">AND o.time &lt; DATE_ADD(#{q.endDate}, INTERVAL 1 DAY)</if>
             <if test="q.examine   != null">AND o.examine = #{q.examine}</if>
             <if test="q.nucleus   != null">AND o.nucleus = #{q.nucleus}</if>
         </where>
@@ -47,10 +47,10 @@
         LEFT JOIN account a ON a.id = o.account
         LEFT JOIN `user` u ON u.id = o.`user`
         <where>
-            <if test="q.supplier != null and q.supplier != ''">AND s.id = #{q.supplier}</if>
-            <if test="q.account  != null and q.account  != ''">AND a.id = #{q.account}</if>
-            <if test="q.people   != null and q.people   != ''">AND p.id = #{q.people}</if>
-            <if test="q.user     != null and q.user     != ''">AND u.id = #{q.user}</if>
+            <if test="q.supplier != null and q.supplier != ''">AND (s.id = #{q.supplier} OR s.name = #{q.supplier})</if>
+            <if test="q.account  != null and q.account  != ''">AND (a.id = #{q.account} OR a.name = #{q.account})</if>
+            <if test="q.people   != null and q.people   != ''">AND (p.id = #{q.people} OR p.name = #{q.people})</if>
+            <if test="q.user     != null and q.user     != ''">AND (u.id = #{q.user} OR u.name = #{q.user})</if>
         </where>
         ORDER BY o.time DESC, o.id DESC
     </select>
