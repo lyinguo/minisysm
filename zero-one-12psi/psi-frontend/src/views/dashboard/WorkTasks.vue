@@ -43,6 +43,16 @@ const target = ref('')
 const note = ref('')
 const label = (p: Person) => p.name + '（' + p.login + '） · ' + p.department
 const partner = computed(() => ['customer', 'supplier'].includes(selected.value?.kind || ''))
+const repeatedCodes = computed(() => {
+  const seen = new Set<string>()
+  const repeated = new Set<string>()
+  for (const row of result.value?.rows || []) {
+    const key = row.kind + '/' + row.code
+    if (seen.has(key)) repeated.add(key)
+    seen.add(key)
+  }
+  return repeated
+})
 const nextOwner = computed(() => result.value?.owners?.find(p => p.id === target.value))
 let version = 0
 
@@ -166,7 +176,10 @@ watch(() => route.query.owner, () => {
       <div v-else v-loading="busy" class="task-table">
         <div class="grid columns"><span>业务与编号</span><span>任务对象与跟进记录</span><span>负责人 / 组织</span><span>业务状态</span><span>操作</span></div>
         <article v-for="row in result?.rows" :key="row.kind + row.id" class="grid task-row">
-          <div><b>{{ row.category }}</b><small>{{ row.code }}</small></div>
+          <div>
+            <b>{{ row.category }}</b><small>{{ row.code }}</small>
+            <small v-if="repeatedCodes.has(row.kind + '/' + row.code)">记录 ID {{ row.id }}</small>
+          </div>
           <div><b>{{ row.title }}</b><small v-if="row.note" class="note">{{ row.note }}</small></div>
           <div><b>{{ row.ownerName }}（{{ row.login }}）</b><small>{{ row.department }}</small></div>
           <div><span class="stage">{{ row.stage }}</span><small v-if="row.followed">已跟进</small></div>
@@ -186,6 +199,7 @@ watch(() => route.query.owner, () => {
       width="min(480px, 94vw)" :close-on-click-modal="false">
       <div v-if="selected" class="editor">
         <strong>{{ selected.category }} · {{ selected.title }} · {{ selected.code }}</strong>
+        <span v-if="partner">档案 ID {{ selected.id }}</span>
         <span>当前负责人 {{ selected.ownerName }}（{{ selected.login }}）</span>
         <template v-if="assigning">
           <el-select v-model="target" aria-label="接手人" placeholder="选择接手人" filterable>

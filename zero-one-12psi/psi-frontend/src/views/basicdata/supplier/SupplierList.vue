@@ -12,6 +12,10 @@
         <el-button :icon="Refresh" @click="refresh">刷新</el-button>
       </div>
     </div>
+    <el-alert v-if="taskId" type="info" :closable="false">
+      当前仅显示任务关联的供应商 · 档案 ID {{ taskId }}
+      <el-button link type="primary" @click="reset">查看全部供应商</el-button>
+    </el-alert>
     <div v-if="expanded" class="filters">
       <OwnershipFields v-model:organization="search.frame" v-model:owner-user="search.belongUser"
         :directory="directory" :error="directoryError" :loading="loadingDirectory" filtering @retry="loadDirectory" />
@@ -173,6 +177,7 @@ const choices = useBusinessChoices()
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Plus, Refresh, RefreshLeft } from '@element-plus/icons-vue'
+import { taskPartner } from '@/utils/taskPartner'
 import { useRoute } from 'vue-router'
 import { usePageRevisit } from '@/composables/usePageRevisit'
 import ImportTemplatePicker from '@/views/sysmanage/import/ImportTemplatePicker.vue'
@@ -216,7 +221,10 @@ async function loadList(index = requestedPage.value, size = requestedSize.value,
   displayPage(index, size)
   loading.value = true
   try {
-    const { data } = await SupplierAPI.getSupplierList({ ...filters.value, pageIndex: index, pageSize: size })
+    const getPage = (pageIndex: number) => SupplierAPI.getSupplierList({ ...filters.value, pageIndex, pageSize: size })
+    const data = taskId.value
+      ? await taskPartner(taskId.value, getPage, () => version === requestVersion)
+      : (await getPage(index)).data
     if (version !== requestVersion) return
     if (!data) throw new Error('未收到供应商数据')
     const total = Number(data.total)
@@ -260,17 +268,23 @@ function jump() {
   turnPage(index)
 }
 function query() {
+  taskId.value = ''
   filters.value = { ...search, name: search.name.trim(), code: search.code.trim() }
   void loadList(1, requestedSize.value, true)
 }
 function reset() { Object.assign(search, emptySearch()); query() }
 function refresh() { void loadDirectory(); void loadList() }
 const route = useRoute()
+const taskId = ref('')
 function enterPage() {
-  if (route?.query?.partnerId && typeof route.query.number === 'string') {
+  taskId.value = typeof route?.query?.partnerId === 'string' ? route.query.partnerId : ''
+  if (taskId.value && typeof route.query.number === 'string') {
     void loadDirectory()
     Object.assign(search, emptySearch(), { code: route.query.number })
-    query()
+    selected.value = []
+    page.value = createPageDTO<Supplier>({ pageSize: requestedSize.value })
+    filters.value = { ...search }
+    void loadList(1, requestedSize.value, true)
   } else refresh()
 }
 onMounted(enterPage)

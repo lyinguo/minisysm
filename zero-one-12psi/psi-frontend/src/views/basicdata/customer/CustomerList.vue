@@ -105,6 +105,10 @@
       </div>
     </div>
 
+    <el-alert v-if="taskId" type="info" :closable="false">
+      当前仅显示任务关联的客户 · 档案 ID {{ taskId }}
+      <el-button link type="primary" @click="handleResetSearch">查看全部客户</el-button>
+    </el-alert>
     <el-divider class="custom-divider" />
 
     <!-- 主内容区域：表格 -->
@@ -373,6 +377,7 @@
 <script setup lang="ts">
 import { useBusinessChoices } from '@/composables/useBusinessSettings'
 const choices = useBusinessChoices()
+import { taskPartner } from '@/utils/taskPartner'
 import { useRoute } from 'vue-router'
 import { usePageRevisit } from '@/composables/usePageRevisit'
 import '../styles/common-styles.css'
@@ -625,9 +630,13 @@ function reloadPage() {
   void loadCustomerList()
 }
 const route = useRoute()
+const taskId = ref('')
 function enterPage() {
-  if (route?.query?.partnerId && typeof route.query.number === 'string') {
+  taskId.value = typeof route?.query?.partnerId === 'string' ? route.query.partnerId : ''
+  if (taskId.value && typeof route.query.number === 'string') {
     void loadDirectory()
+    selectedCustomers.value = []
+    tablePageData.value.rows = []
     resetSearch(route.query.number)
   } else reloadPage()
 }
@@ -656,7 +665,9 @@ async function loadCustomerList() {
       ownershipPending: searchForm.ownershipPending || undefined,
       data: searchForm.remark?.trim() || undefined
     }
-    const { data } = await CustomerAPI.getCustomerList(query)
+    const data = taskId.value
+      ? await taskPartner(taskId.value, pageIndex => CustomerAPI.getCustomerList({ ...query, pageIndex }), () => version === listRequest)
+      : (await CustomerAPI.getCustomerList(query)).data
     if (version !== listRequest) return
     if (!data) throw new Error('未收到客户列表，请刷新重试')
     const total = Number(data.total)
@@ -696,12 +707,16 @@ function handleDocumentClick(event: MouseEvent) {
 }
 
 function handleSearch() {
+  taskId.value = ''
   tablePageData.value.pageIndex = 1
   dropdownVisible.value = false
   loadCustomerList()
 }
 
-function handleResetSearch() { resetSearch('') }
+function handleResetSearch() {
+  taskId.value = ''
+  resetSearch('')
+}
 function resetSearch(code: string) {
   dropdownVisible.value = false
   Object.assign(searchForm, {
