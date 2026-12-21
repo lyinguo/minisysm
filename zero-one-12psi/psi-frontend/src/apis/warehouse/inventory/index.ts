@@ -1,11 +1,4 @@
-/*
- * @Author: f1-duanhong 1271736670@qq.com
- * @Date: 2025-10-29 07:53:32
- * @LastEditors: f1-duanhong 1271736670@qq.com
- * @LastEditTime: 2025-11-12 17:41:08
- * @FilePath: \psi-frontend\src\apis\warehouse\inventory\index.ts
- * @Description: 仓库管理-库存查询接口
- */
+import { stringify } from 'qs'
 import { useHttp, type RequestCallback } from '@/plugins/http'
 import type {
   PageDTO,
@@ -19,6 +12,9 @@ import type {
 const currBaseUrl = '/j2-store/inventory'
 const http = useHttp()
 
+// Spring binds list-valued @RequestParam by repeated keys, not warehouseIds[0].
+const paramsSerializer = { serialize: (params: Record<string, unknown>) => stringify(params, { arrayFormat: 'repeat' }) }
+
 // 通用请求处理函数（JSON 接口）
 const handleRequest = async <T>(
   request: Promise<any>,
@@ -27,7 +23,7 @@ const handleRequest = async <T>(
 ) => {
   try {
     const res = await request
-    if (res.data) {
+    if (res.code === 10000 && res.data) {
       success(res.data)
     } else {
       fail(res)
@@ -98,6 +94,7 @@ export const getInventoryList = async (
 ) => {
   return handleRequest(
     http.get<PageDTO<InventoryList>>(`${currBaseUrl}/query/list/select`, params, {
+      paramsSerializer,
       showLoading: true
     }),
     success,
@@ -118,6 +115,7 @@ export const getInventoryDetailList = async (
 ) => {
   return handleRequest(
     http.get<DetailPageDTO<InventoryDetailDTO>>(`${currBaseUrl}/query/list/select/detail`, params, {
+      paramsSerializer,
       showLoading: true
     }),
     success,
@@ -138,6 +136,7 @@ export const exportInventoryExcel = async (
 ) => {
   return handleBlobExport(
     http.getFile(`${currBaseUrl}/export`, params, {
+      paramsSerializer,
       showLoading: true,
       responseType: 'blob',
       timeout: 600000
@@ -168,6 +167,7 @@ export const exportInventoryDetailExcel = async (
         warehouseIds
       },
       {
+        paramsSerializer,
         showLoading: true,
         responseType: 'blob',
         timeout: 600000

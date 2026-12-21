@@ -1,5 +1,6 @@
 package com.zeroone.star.storemanagement.service.impl;
 
+import com.alibaba.excel.EasyExcel;
 import cn.hutool.core.date.DateTime;
 import cn.hutool.core.lang.Snowflake;
 import cn.hutool.core.util.IdUtil;
@@ -96,11 +97,6 @@ public class InventoryQueryServiceImpl implements IInventoryQueryService {
         //4.组装数据
         assembleInventoryData(goodsPage.getRecords(), attributes, warehouseStocks);
 
-        // 5. 根据库存状态过滤
-        if (query.getStockState() != null) {
-            filterByStockState(goodsPage.getRecords(), query.getStockState(), query.getWarehouseId());
-        }
-
         return PageDTO.create(goodsPage);
     }
 
@@ -138,217 +134,43 @@ public class InventoryQueryServiceImpl implements IInventoryQueryService {
     private void assembleInventoryData(List<InventoryListDTO> goodsList,
                                        List<AttrStockDTO> attributes,
                                        List<WarehouseStockDTO> warehouseStocks) {
-        //1.将库存信息构建两层Map：goodsId->attrId -> List<WarehouseStockDTO>
-        Map<String, Map<String, List<WarehouseStockDTO>>> warehouseGroupMap = warehouseStocks.stream()
-                .collect(Collectors.groupingBy(
-                        WarehouseStockDTO::getGoodsId,
-                        Collectors.groupingBy(WarehouseStockDTO::getAttrId)
-                ));
-
-        //2.将属性信息构建Map：goodsId->List<AttrStockDTO>
-        Map<String, List<AttrStockDTO>> goodsAttrMap = attributes.stream()
+        // Sum the room records independently of the attribute catalogue. Old stock may
+        // predate a new specification or still refer to a retired one.
+        Map<String, List<WarehouseStockDTO>> byGoods = warehouseStocks.stream()
+                .collect(Collectors.groupingBy(WarehouseStockDTO::getGoodsId));
+        Map<String, List<AttrStockDTO>> attrsByGoods = attributes.stream()
                 .collect(Collectors.groupingBy(AttrStockDTO::getPid));
-
-        //执行组装逻辑
         for (InventoryListDTO goods : goodsList) {
-            String goodsId = goods.getId();
-
-            //获取商品的所有库存分组
-            Map<String, List<WarehouseStockDTO>> goodsStockMap = warehouseGroupMap.getOrDefault(goodsId, new HashMap<>());
-
-            //判断是否有属性
-            boolean hasAttributes = goodsAttrMap.containsKey(goodsId);
-
-            if (hasAttributes) {
-                //有属性值
-                List<AttrStockDTO> goodAttrs = goodsAttrMap.get(goodsId);
-                List<AttrStockDTO> validAttrs = new ArrayList<>(); // 用于存储所有属性
-                List<WarehouseStockDTO> allWarehouseStocks = new ArrayList<>(); // 存储所有仓库库存信息
-
-                for (AttrStockDTO attr : goodAttrs) {
-                    //给每个属性设置库存
-                    List<WarehouseStockDTO> attrStocks = goodsStockMap.getOrDefault(attr.getAttrId(), new ArrayList<>());
-                    attr.setWarehouses(attrStocks);
-
-                    //计算属性总库存
-                    BigDecimal attrTotalStock = attrStocks.stream()
-                            .map(WarehouseStockDTO::getStockNum)
-                            .reduce(BigDecimal.ZERO, BigDecimal::add);
-                    attr.setTotalStock(attrTotalStock);
-
-                    // 确保所有属性都被保留
-                    validAttrs.add(attr);
-
-                    // 将属性库存信息添加到总仓库列表中
-                    allWarehouseStocks.addAll(attrStocks);
-                }
-                goods.setAttrs(validAttrs);
-
-                // 有属性时，warehouses按仓库分组计算库存总和
-                Map<String, WarehouseStockDTO> warehouseSumMap = new HashMap<>();
-                for (WarehouseStockDTO stock : allWarehouseStocks) {
-                    String warehouseId = stock.getWarehouseId();
-                    if (!warehouseSumMap.containsKey(warehouseId)) {
-                        // 创建新的仓库汇总对象
-                        WarehouseStockDTO sumStock = new WarehouseStockDTO();
-                        sumStock.setWarehouseId(warehouseId);
-                        sumStock.setWarehouseName(stock.getWarehouseName());
-                        sumStock.setGoodsId(goodsId);
-                        sumStock.setStockNum(BigDecimal.ZERO);
-                        warehouseSumMap.put(warehouseId, sumStock);
-                    }
-                    // 累加库存
-                    WarehouseStockDTO sumStock = warehouseSumMap.get(warehouseId);
-                    sumStock.setStockNum(sumStock.getStockNum().add(stock.getStockNum()));
-                }
-                goods.setGoodsWarehouses(new ArrayList<>(warehouseSumMap.values()));
-
-            } else {
-                //没有属性值
-                //设置商品库存列表
-                List<WarehouseStockDTO> goodsStock = goodsStockMap.getOrDefault("", new ArrayList<>());
-                goods.setGoodsWarehouses(goodsStock);
-                goods.setAttrs(new ArrayList<>());
+            List<WarehouseStockDTO> rooms = byGoods.getOrDefault(goods.getId(), Collections.emptyList());
+            goods.setGoodsWarehouses(sumByWarehouse(rooms));
+            Map<String, List<WarehouseStockDTO>> byAttr = rooms.stream()
+                    .collect(Collectors.groupingBy(WarehouseStockDTO::getAttrId));
+            List<AttrStockDTO> attrs = attrsByGoods.getOrDefault(goods.getId(), Collections.emptyList());
+            for (AttrStockDTO attr : attrs) {
+                List<WarehouseStockDTO> attrRooms = byAttr.getOrDefault(attr.getAttrId(), Collections.emptyList());
+                attr.setWarehouses(sumByWarehouse(attrRooms));
+                attr.setTotalStock(attrRooms.stream().map(WarehouseStockDTO::getStockNum)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add));
             }
+            goods.setAttrs(attrs);
         }
     }
 
-    /**
-     * 根据库存状态过滤
-     *
-     * @param goodsList            商品列表
-     * @param stockState           库存状态
-     * @param selectedWarehouseIds 选中的仓库ID列表
-     */
-    private void filterByStockState(List<InventoryListDTO> goodsList, Integer stockState, List<String> selectedWarehouseIds) {
-        if (stockState == 1) {
-            // 非零库存过滤
-            filterNonZeroStock(goodsList);
-        } else if (stockState == 2) {
-            // 预警库存过滤
-            filterWarningStock(goodsList, selectedWarehouseIds);
+    private List<WarehouseStockDTO> sumByWarehouse(List<WarehouseStockDTO> rooms) {
+        Map<String, WarehouseStockDTO> totals = new LinkedHashMap<>();
+        for (WarehouseStockDTO room : rooms) {
+            WarehouseStockDTO sum = totals.computeIfAbsent(room.getWarehouseId(), id -> {
+                WarehouseStockDTO row = new WarehouseStockDTO();
+                row.setWarehouseId(id);
+                row.setWarehouseName(room.getWarehouseName());
+                row.setGoodsId(room.getGoodsId());
+                row.setStockNum(BigDecimal.ZERO);
+                return row;
+            });
+            sum.setStockNum(sum.getStockNum().add(room.getStockNum()));
         }
-        // stockState == 0 常规库存，不进行过滤
+        return new ArrayList<>(totals.values());
     }
-
-    /**
-     * 预警库存过滤
-     */
-    private void filterWarningStock(List<InventoryListDTO> goodsList, List<String> selectedWarehouseIds) {
-        Iterator<InventoryListDTO> iterator = goodsList.iterator();
-        while (iterator.hasNext()) {
-            InventoryListDTO goods = iterator.next();
-            boolean hasWarning = false;
-
-            if (goods.getAttrs() != null && !goods.getAttrs().isEmpty()) {
-                // 有属性商品：检查每个属性是否有预警
-                Iterator<AttrStockDTO> attrIterator = goods.getAttrs().iterator();
-                while (attrIterator.hasNext()) {
-                    AttrStockDTO attr = attrIterator.next();
-
-                    // 传递选中的仓库ID
-                    boolean attrHasWarning = checkIfAttributeHasWarningStock(attr, goods.getStock(), selectedWarehouseIds);
-
-                    if (attrHasWarning) {
-                        hasWarning = true;
-                        // 有预警，保留该属性
-                    } else {
-                        // 没有预警，移除该属性
-                        attrIterator.remove();
-                    }
-                }
-                // 如果所有属性都被移除了，商品本身也没有预警
-                if (goods.getAttrs().isEmpty()) {
-                    hasWarning = false;
-                }
-            } else {
-                // 无属性商品：只要有一个库存记录 < 阈值就算预警
-                // 传递选中的仓库ID
-                hasWarning = checkIfGoodsHasWarningStock(goods, selectedWarehouseIds);
-            }
-
-            // 如果商品没有预警库存，移除该商品
-            if (!hasWarning) {
-                iterator.remove();
-            }
-        }
-    }
-
-    /**
-     * 检查有属性的商品是否是预警库存
-     */
-    private boolean checkIfAttributeHasWarningStock(AttrStockDTO attr, BigDecimal stockThreshold, List<String> selectedWarehouseIds) {
-        List<WarehouseStockDTO> attrStocks = attr.getWarehouses();
-
-        // 如果没有选中具体仓库，检查所有库存
-        if (selectedWarehouseIds == null || selectedWarehouseIds.isEmpty()) {
-            return attrStocks.stream()
-                    .anyMatch(stock -> stock.getStockNum().compareTo(stockThreshold) <= 0);
-        }
-
-        // 如果选中了具体仓库，只检查这些仓库的库存
-        return attrStocks.stream()
-                .filter(stock -> selectedWarehouseIds.contains(stock.getWarehouseId()))
-                .anyMatch(stock -> stock.getStockNum().compareTo(stockThreshold) <= 0);
-    }
-
-    /**
-     * 检查没有属性的商品是否有预警库存
-     */
-    private boolean checkIfGoodsHasWarningStock(InventoryListDTO goods, List<String> selectedWarehouseIds) {
-        List<WarehouseStockDTO> goodsStocks = goods.getGoodsWarehouses();
-
-        // 如果没有选中具体仓库，检查所有库存
-        if (selectedWarehouseIds == null || selectedWarehouseIds.isEmpty()) {
-            return goodsStocks.stream()
-                    .anyMatch(stock -> stock.getStockNum().compareTo(goods.getStock()) <= 0);
-        }
-
-        // 如果选中了具体仓库，只检查这些仓库的库存
-        return goodsStocks.stream()
-                .filter(stock -> selectedWarehouseIds.contains(stock.getWarehouseId()))
-                .anyMatch(stock -> stock.getStockNum().compareTo(goods.getStock()) <= 0);
-    }
-
-    /**
-     * 过滤非零库存
-     */
-    private void filterNonZeroStock(List<InventoryListDTO> goodsList) {
-        Iterator<InventoryListDTO> iterator = goodsList.iterator();
-        while (iterator.hasNext()) {
-            InventoryListDTO goods = iterator.next();
-            boolean hasStock = false;
-
-            if (goods.getAttrs() != null && !goods.getAttrs().isEmpty()) {
-                // 有属性商品：检查每个属性是否有库存
-                Iterator<AttrStockDTO> attrIterator = goods.getAttrs().iterator();
-                while (attrIterator.hasNext()) {
-                    AttrStockDTO attr = attrIterator.next();
-                    // 检查属性是否有非零库存
-                    boolean attrHasStock = attr.getWarehouses().stream()
-                            .anyMatch(stock -> stock.getStockNum().compareTo(BigDecimal.ZERO) != 0);
-
-                    if (attrHasStock) {
-                        hasStock = true;
-                        // 有库存，保留该属性
-                    } else {
-                        // 没有库存，移除该属性
-                        attrIterator.remove();
-                    }
-                }
-            } else {
-                // 无属性商品：检查商品是否有库存
-                hasStock = goods.getGoodsWarehouses().stream()
-                        .anyMatch(stock -> stock.getStockNum().compareTo(BigDecimal.ZERO) != 0);
-            }
-
-            // 如果商品没有库存，移除该商品
-            if (!hasStock) {
-                iterator.remove();
-            }
-        }
-    }
-
 
     /**
      * 获取库存详情数据（分页）
@@ -368,6 +190,16 @@ public class InventoryQueryServiceImpl implements IInventoryQueryService {
 
         return PageDTO.create(resultPage);
 
+    }
+
+    private <T> void writeInventorySheet(String name, ByteArrayOutputStream out, Class<T> type,
+                                         List<T> rows) throws java.io.IOException {
+        // The shared paged writer creates no worksheets for zero rows.
+        if (rows.isEmpty()) {
+            EasyExcel.write(out, type).sheet(name).doWrite(rows);
+        } else {
+            excel.export(name, out, type, rows);
+        }
     }
 
     /**
@@ -400,8 +232,9 @@ public class InventoryQueryServiceImpl implements IInventoryQueryService {
             if (warehouses == null || warehouses.isEmpty()) {
                 InventoryListExcelDTO exportDTO = new InventoryListExcelDTO();
                 BeanUtils.copyProperties(inventory, exportDTO);
-                exportDTO.setWarehouseName("无仓库数据");
-                exportDTO.setStockNum(BigDecimal.ZERO);
+                BigDecimal total = inventory.getTotalStock() == null ? BigDecimal.ZERO : inventory.getTotalStock();
+                exportDTO.setWarehouseName(total.signum() == 0 ? "虚拟待入库仓" : "虚拟仓 · 待核实");
+                exportDTO.setStockNum(total);
                 exportList.add(exportDTO);
             } else {
                 // 为每个仓库创建一条记录
@@ -417,7 +250,7 @@ public class InventoryQueryServiceImpl implements IInventoryQueryService {
         }
         
         // 生成Excel
-        excel.export("库存列表", out, InventoryListExcelDTO.class, exportList);
+        writeInventorySheet("库存列表", out, InventoryListExcelDTO.class, exportList);
 
         // 响应给前端
         HttpHeaders headers = new HttpHeaders();
@@ -436,12 +269,10 @@ public class InventoryQueryServiceImpl implements IInventoryQueryService {
 
         log.info("库存列表数据已导出");
         LogDO logDO = new LogDO();
-        // TODO 获取当前用户 开发表改类型
-//        logDO.setUser(userHolder.getCurrentUser().getUsername());
-        logDO.setUser("测试用户");
+        logDO.setUser(userHolder.getCurrentUser().getId());
         logDO.setTime(LocalDateTime.now());
         logDO.setInfo("导出库存列表");
-        logDO.setId(String.valueOf(snowflake.nextId() % 100000000));
+        logDO.setId(snowflake.nextIdStr());
         logMapper.insert(logDO);
         return res;
     }
@@ -487,7 +318,7 @@ public class InventoryQueryServiceImpl implements IInventoryQueryService {
         }
 
         // 生成Excel
-        excel.export("库存详情", out, InventoryDetailExcelDTO.class, inventoryDetailDTOS);
+        writeInventorySheet("库存详情", out, InventoryDetailExcelDTO.class, inventoryDetailDTOS);
 
         // 响应给前端
         HttpHeaders headers = new HttpHeaders();
@@ -505,12 +336,10 @@ public class InventoryQueryServiceImpl implements IInventoryQueryService {
         out.close();
         log.info("库存详情数据已导出");
         LogDO logDO = new LogDO();
-        // TODO 获取当前用户 开发表改类型
-//        logDO.setUser(userHolder.getCurrentUser().getUsername());
-        logDO.setUser("测试用户");
+        logDO.setUser(userHolder.getCurrentUser().getId());
         logDO.setTime(LocalDateTime.now());
         logDO.setInfo("导出库存详情");
-        logDO.setId(String.valueOf(snowflake.nextId() % 100000000));
+        logDO.setId(snowflake.nextIdStr());
         logMapper.insert(logDO);
         return res;
     }

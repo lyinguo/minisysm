@@ -37,6 +37,20 @@
         LEFT JOIN category c ON g.category = c.id
         <!--查询条件-->
         <where>
+            <!-- Match the selected warehouse before pagination. A missing record is not stock in that warehouse. -->
+            <if test="(query.warehouseId != null and query.warehouseId.size() > 0) or query.stockState == 1 or query.stockState == 2">
+                AND EXISTS (
+                    SELECT 1 FROM room selected_room WHERE selected_room.goods = g.id
+                    <if test="query.warehouseId != null and query.warehouseId.size() > 0">
+                        AND selected_room.warehouse IN
+                        <foreach collection="query.warehouseId" item="id" open="(" close=")" separator=",">
+                            #{id}
+                        </foreach>
+                    </if>
+                    <if test="query.stockState == 1">AND selected_room.nums != 0</if>
+                    <if test="query.stockState == 2">AND selected_room.nums &lt;= g.stock</if>
+                )
+            </if>
             <if test="query.goodsName != null and query.goodsName != ''">
                 AND g.name LIKE CONCAT('%', #{query.goodsName},'%')
             </if>
@@ -70,8 +84,8 @@
         SELECT
             a.id as attrId,
             a.name as attrName,
-            a.pid as pid
-        FROM attr a
+            g.id as pid
+        FROM attr a JOIN goods g ON g.id = a.pid
         WHERE a.pid IN
         <foreach collection="goodsIds" item="goodsId" open="(" close=")" separator=",">
             #{goodsId}
@@ -82,14 +96,15 @@
     <select id="selectWarehouseStockByGoodsIds" resultType="com.zeroone.star.project.dto.j2.store.WarehouseStockDTO">
         SELECT
             r.id as storedRecordId,
-            r.warehouse as warehouseId,
-            w.name as warehouseName,
-            r.goods as goodsId,
-            COALESCE(a.id, '') as attrId,  <!-- a.id -->
-            r.nums as stockNum
+            COALESCE(w.id, r.warehouse) as warehouseId,
+            COALESCE(NULLIF(TRIM(w.name), ''), CONCAT('虚拟仓 · ', COALESCE(NULLIF(TRIM(r.warehouse), ''), '待核实'))) as warehouseName,
+            g.id as goodsId,
+            COALESCE((SELECT MIN(a.id) FROM attr a WHERE a.pid = g.id AND a.name = r.attr), '') as attrId,
+            COALESCE(r.nums, 0) as stockNum
         FROM room r
+        <!-- Resolve legacy identifiers with the database collation, then group by the canonical ID in Java. -->
+        JOIN goods g ON r.goods = g.id
         LEFT JOIN warehouse w ON r.warehouse = w.id
-        LEFT JOIN attr a ON r.attr = a.name AND r.goods = a.pid
         WHERE r.goods IN
         <foreach collection="goodsIds" item="goodsId" open="(" close=")" separator=",">
             #{goodsId}
@@ -100,6 +115,7 @@
                 #{warehouseId}
             </foreach>
         </if>
+        ORDER BY g.id, warehouseName, warehouseId, r.id
     </select>
 
 </mapper>

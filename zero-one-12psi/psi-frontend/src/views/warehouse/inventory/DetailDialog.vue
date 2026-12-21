@@ -1,28 +1,22 @@
-<!--
- * @Author: f1-duanhong 1271736670@qq.com
- * @Date: 2025-10-29 07:56:03
- * @LastEditors: f1-duanhong 1271736670@qq.com
- * @LastEditTime: 2025-11-10 20:05:29
- * @FilePath: \psi-frontend\src\views\warehouse\inventory\DetailDialog.vue
- * @Description: 仓库管理-库存详情弹窗
--->
 <template>
   <div class="stockDetail">
     <el-dialog
       v-model="dialog"
       title="库存详情"
-      width="900px"
+      width="min(900px, 94vw)"
       @closed="handleClosed"
       :append-to-body="true"
       v-madeDialog
     >
-      <!-- 使用 NormalTable 组件 -->
+      <div class="detail-summary" v-if="goodsData">
+        <strong>{{ goodsData.name }}</strong>
+        <StockLocations :warehouses="goodsData.goodsWarehouses" :total="goodsData.totalStock" :unit="goodsData.unit" />
+      </div>
       <NormalTable
         height="380px"
         :tabdata="tableData"
         :tabdatacolumns="columns"
-        :emptyText="'暂无库存记录'"
-        @page-change="handlePageChange"
+        :emptyText="loadError ? '库存流水加载失败，请重新查询' : '暂无出入库流水'"
         @update:tabdata="handleTableDataUpdate"
       />
       <!-- 底部操作区域插槽 -->
@@ -34,7 +28,9 @@
             :config="searchConfig"
             @search="handleSearch"
           />
-          <el-button @click="handleExport">导出</el-button>
+          <el-button @click="handleExport">
+            {{ goodsData?.warehouseIds?.length ? '导出此仓该商品全部流水' : '导出该商品全部流水' }}
+          </el-button>
         </div>
       </template>
     </el-dialog>
@@ -43,6 +39,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, watch, nextTick } from 'vue'
+import StockLocations from './StockLocations.vue'
 import NormalTable from '@/components/normaltable/NormalTable.vue'
 import GoodSearchForm from '@/components/goodSearchConpoent/GoodSearchForm.vue'
 import type { PageDTO, MyTableColumn } from '@/components/normaltable/type'
@@ -50,14 +47,6 @@ import type { GoodSearchConfig, SearchFormData } from '@/components/goodSearchCo
 import { getInventoryDetailList } from '@/apis/warehouse/inventory/index'
 import type { InventoryDetailDTO, InventoryDetailRequest } from '@/apis/warehouse/inventory/type'
 import { formatDateTime } from '@/utils/time'
-
-// 定义导出数据类型
-interface ExportData {
-  searchParams: Record<string, unknown>
-  tableData: InventoryDetailDTO[]
-  goodsData?: any
-  formData: SearchFormData
-}
 
 // 定义props
 interface Props {
@@ -74,7 +63,7 @@ const props = withDefaults(defineProps<Props>(), {
 const emit = defineEmits<{
   (event: 'update:visible', value: boolean): void
   (event: 'closed'): void
-  (event: 'export', data: ExportData): void
+  (event: 'export'): void
 }>()
 
 // 弹窗显示状态
@@ -221,6 +210,8 @@ watch(dialog, (newVal) => {
 
 // 重置表格数据
 function resetTableData() {
+  requestVersion++
+  loadError.value = false
   tableData.pageIndex = 1
   tableData.pageSize = 20
   tableData.total = 0
@@ -239,8 +230,8 @@ function handleSearch(formData: SearchFormData) {
   searchParams.value = {
     documentNumber: formData.documentNumber,
     documentTypes: formData.documentTypes,
-    startDate: formData.startTime ? new Date(formData.startTime) : undefined,
-    endDate: formData.endTime ? new Date(formData.endTime) : undefined
+    startDate: formData.startDate || undefined,
+    endDate: formData.endDate || undefined
   }
 
   tableData.pageIndex = 1 // 搜索时重置到第一页
@@ -253,66 +244,34 @@ function handleTableDataUpdate(newData: PageDTO<InventoryDetailDTO>) {
   loadTableData()
 }
 
-// 处理页面变化
-function handlePageChange(pageData: PageDTO<InventoryDetailDTO>) {
-  Object.assign(tableData, pageData)
-  loadTableData()
-}
-
-// 加载表格数据
+const loadError = ref(false)
+let requestVersion = 0
 async function loadTableData() {
-  try {
-    // 构建请求参数
-    const requestParams: InventoryDetailRequest = {
-      goodsId: props.goodsData?.id || '', // 从商品数据获取商品ID
-      attrName: props.goodsData?.attrName, // 如果有辅助属性
-      pageIndex: tableData.pageIndex,
-      pageSize: tableData.pageSize,
-      ...searchParams.value
-    }
-
-    console.log('加载库存详情数据:', requestParams)
-
-    // 使用新的API调用方式
-    await new Promise((resolve, reject) => {
-      getInventoryDetailList(
-        requestParams,
-        (data) => {
-          console.log('库存详情API响应数据:', data)
-          tableData.rows = data.rows || []
-          tableData.total = data.total || 0
-          resolve(data)
-        },
-        (error) => {
-          console.error('获取库存详情失败:', error)
-          tableData.rows = []
-          tableData.total = 0
-          reject(error)
-        }
-      )
-    })
-  } catch (error) {
-    console.error('加载库存详情失败:', error)
+  if (!props.goodsData?.id) return
+  const version = ++requestVersion
+  loadError.value = false
+  const requestParams: InventoryDetailRequest = {
+    goodsId: props.goodsData.id,
+    attrName: props.goodsData.attrName,
+    warehouseIds: props.goodsData.warehouseIds,
+    pageIndex: tableData.pageIndex,
+    pageSize: tableData.pageSize,
+    ...searchParams.value
+  }
+  await getInventoryDetailList(requestParams, data => {
+    if (version !== requestVersion) return
+    tableData.rows = data.rows || []
+    tableData.total = data.total || 0
+  }, () => {
+    if (version !== requestVersion) return
     tableData.rows = []
     tableData.total = 0
-  }
+    loadError.value = true
+  })
 }
 
-// 处理导出
 function handleExport() {
-  const exportData: ExportData = {
-    searchParams: searchParams.value,
-    tableData: tableData.rows || [],
-    goodsData: props.goodsData,
-    formData: searchFormData.value
-  }
-
-  console.log('导出数据:', exportData)
-  emit('export', exportData)
-
-  // 实际导出逻辑
-  // 1. 可以调用后端导出接口
-  // 2. 或者前端生成Excel文件
+  emit('export')
 }
 
 // 处理弹窗关闭
@@ -333,12 +292,17 @@ defineExpose({
 </script>
 
 <style lang="scss" scoped>
-/* 操作按钮浮动 */
-.dialog-footer > span {
-  float: left;
+.detail-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 14px;
 }
 .footer-button {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   justify-content: space-between;
   align-items: center;
 }
