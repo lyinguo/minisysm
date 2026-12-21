@@ -79,6 +79,10 @@ router.beforeEach(async (to, from, next) => {
         return
       }
     }
+    if (store.followupOnly && to.name !== 'WorkTasks') {
+      next({ name: 'WorkTasks', replace: true })
+      return
+    }
     next()
   } else {
     next({ name: 'Login' })

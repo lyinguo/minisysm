@@ -41,7 +41,7 @@
         </el-table-column>
         <el-table-column label="所属用户（跟进人）" min-width="172">
           <template #default="{row}">
-            <span v-if="directory && !directory.matches(row.frame, row.user)" class="warning">归属待核实</span>
+            <span v-if="directory && !directory.matches(row.frame, row.user)" class="warning">归属异常</span>
             <span v-else>{{ owner(row) }}</span>
           </template>
         </el-table-column>
@@ -173,6 +173,7 @@ const choices = useBusinessChoices()
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Plus, Refresh, RefreshLeft } from '@element-plus/icons-vue'
+import { useRoute } from 'vue-router'
 import { usePageRevisit } from '@/composables/usePageRevisit'
 import ImportTemplatePicker from '@/views/sysmanage/import/ImportTemplatePicker.vue'
 import { exportRecords } from '@/utils/masterWorkbook'
@@ -201,8 +202,8 @@ const loading = ref(false)
 const { directory, loadingDirectory, directoryError, loadDirectory } = useOwnershipDirectory()
 let requestVersion = 0
 const formatAmount = (n: number) => n.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 4 })
-const department = (row: { frame: string }) => directory.value?.paths.get(row.frame) || (loadingDirectory.value ? '加载中…' : directoryError.value ? '暂不可用' : '待核实')
-const owner = (row: { user: string }) => directory.value?.users.get(row.user)?.label || (loadingDirectory.value ? '加载中…' : directoryError.value ? '暂不可用' : '待核实')
+const department = (row: { frame: string }) => directory.value?.paths.get(row.frame) || (loadingDirectory.value ? '加载中…' : directoryError.value ? '暂不可用' : '组织已失效')
+const owner = (row: { user: string }) => directory.value?.users.get(row.user)?.label || (loadingDirectory.value ? '加载中…' : directoryError.value ? '暂不可用' : '请重新分配')
 
 function displayPage(index: number, size: number) {
   requestedPage.value = index
@@ -264,8 +265,16 @@ function query() {
 }
 function reset() { Object.assign(search, emptySearch()); query() }
 function refresh() { void loadDirectory(); void loadList() }
-onMounted(refresh)
-usePageRevisit(refresh)
+const route = useRoute()
+function enterPage() {
+  if (route?.query?.partnerId && typeof route.query.number === 'string') {
+    void loadDirectory()
+    Object.assign(search, emptySearch(), { code: route.query.number })
+    query()
+  } else refresh()
+}
+onMounted(enterPage)
+usePageRevisit(enterPage)
 
 const blank = () => ({
   id: '', name: '', number: '', category: choices.value.srCategory[0], frame: '', user: '', bank: '', account: '', taxNo: '',
@@ -293,6 +302,10 @@ function showForm(type: typeof mode.value, values = blank()) {
   mode.value = type
   tab.value = 'basic'
   originalWarning.value = ''
+  if (type === 'add' && directory.value?.me) {
+    values.frame = directory.value.me.frame
+    values.user = directory.value.me.id
+  }
   form.value = values
   percent.value = ratePercent(values.rate)
   const parsed = readContacts(values.contacts)
@@ -301,7 +314,7 @@ function showForm(type: typeof mode.value, values = blank()) {
   contactsEdited.value = noteEdited.value = false
   const options = directory.value
   if (type !== 'add' && options && !options.matches(values.frame, values.user)) {
-    originalWarning.value = `原归属待核实。原组织「${options.paths.get(values.frame) || values.frame || '未填写'}」，原用户「${options.users.get(values.user)?.label || values.user || '未填写'}」。`
+    originalWarning.value = `原归属异常。原组织「${options.paths.get(values.frame) || values.frame || '未填写'}」，原用户「${options.users.get(values.user)?.label || values.user || '未填写'}」。`
     if (type === 'edit') {
       if (!options.paths.has(values.frame)) values.frame = ''
       values.user = ''
@@ -405,7 +418,8 @@ const importing = ref(false)
 const batchTab = ref('import')
 const batch = reactive({ frame: '', user: '' })
 function openBatch() {
-  batch.frame = batch.user = ''
+  batch.frame = directory.value?.me?.frame || ''
+  batch.user = directory.value?.me?.id || ''
   batchTab.value = selected.value.length ? 'export' : 'import'
   batchVisible.value = true
 }
@@ -442,7 +456,7 @@ function exportSelected() {
     const main = rows.find(contact => contact.isMain) ?? rows[0]
     return {
       供应商编号: row.number, 供应商名称: row.name, 供应商类别: row.category, 所属组织: department(row),
-      跟进人: directory.value?.matches(row.frame, row.user) ? owner(row) : '待核实',
+      跟进人: directory.value?.matches(row.frame, row.user) ? owner(row) : '请重新分配',
       应付余额: row.balance, 联系人: main?.name ?? '', 联系电话: main?.phone ?? '', 原联系资料: note, 备注: row.remark
     }
   }), '供应商数据.xlsx')

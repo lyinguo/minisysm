@@ -30,9 +30,9 @@
         </template>
         <strong>{{ pageTitle }}</strong>
       </div>
-      <el-button v-if="route.path !== indexPath" link class="back-home" aria-label="返回工作台"
+      <el-button v-if="!ustore.followupOnly && route.path !== indexPath" link class="back-home" aria-label="返回工作台"
         :icon="House" @click="navigate(indexPath)">工作台</el-button>
-      <NavigationSearch @navigate="navigate" />
+      <NavigationSearch v-if="!ustore.followupOnly" @navigate="navigate" />
       <el-tooltip content="重新加载当前页面" effect="light" placement="bottom">
         <el-button link class="nav-btn" aria-label="刷新当前页面" @click="handleReload">
           <el-icon size="18">
@@ -78,14 +78,18 @@
       :collapse-transition="false"
       @select="handleMenuSelect"
     >
-      <el-menu-item :index="indexPath">
+      <el-menu-item v-if="!ustore.followupOnly" :index="indexPath">
         <el-icon>
           <IconHomeFilled />
         </el-icon>
         <span>工作台</span>
       </el-menu-item>
+      <el-menu-item index="/work-tasks">
+        <el-icon><Tickets /></el-icon>
+        <span>{{ ustore.followupOnly ? '我的任务' : '任务表' }}</span>
+      </el-menu-item>
       <!-- 菜单为空时的提示 -->
-      <el-menu-item v-if="menus.length === 0" disabled>
+      <el-menu-item v-if="!ustore.followupOnly && menus.length === 0" disabled>
         <el-icon>
           <IconWarning />
         </el-icon>
@@ -191,7 +195,7 @@
         @tab-remove="closeTab"
       >
         <!-- 首页标签页 -->
-        <el-tab-pane :name="indexPath" style="height: 0">
+        <el-tab-pane v-if="!ustore.followupOnly" :name="indexPath" style="height: 0">
           <template #label>
             <el-icon>
               <IconHomeFilled />
@@ -249,7 +253,7 @@
         </el-tab-pane>
       </el-tabs>
 
-      <PageGuide v-if="route.path !== indexPath" />
+      <PageGuide v-if="route.path !== indexPath && route.name !== 'WorkTasks'" />
       <WorkspacePages />
     </div>
   </div>
@@ -264,6 +268,7 @@ import { useTabStore } from '@/stores/tab'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   ArrowDown,
+  Tickets,
   ArrowRight,
   Setting,
   Operation,
@@ -287,10 +292,10 @@ import PageGuide from '@/components/workspace/PageGuide.vue'
 // 应用名称
 import { clearSettings, refreshSettings, workspaceSettings } from '@/composables/useBusinessSettings'
 const appName = computed(() => workspaceSettings.value.name || import.meta.env.VITE_APP_TITLE || '进销存管理系统')
-void refreshSettings().catch(() => undefined)
 onUnmounted(clearSettings)
 // 当前用户信息
 const ustore = useUserStore()
+if (!ustore.followupOnly) void refreshSettings().catch(() => undefined)
 // 用户信息提示
 const { user, menus } = storeToRefs(ustore)
 const groupIcons: Record<string, typeof Setting> = {
@@ -323,7 +328,7 @@ watch(
   menus,
   (newMenus) => {
     // 只在菜单加载完成且为空时提示一次
-    if (newMenus.length === 0 && ustore.isLoaded && !hasShownEmptyMenuWarning.value) {
+    if (!ustore.followupOnly && newMenus.length === 0 && ustore.isLoaded && !hasShownEmptyMenuWarning.value) {
       ElMessage.warning({
         message: '当前用户暂无菜单权限，请联系管理员分配权限',
         duration: 5000

@@ -35,7 +35,7 @@
       </div>
       <p>Excel 另含客户类别、客户等级和备注，共 7 列。{{ scope === 'page' ? '仅导出当前页，不含其他页。' : '' }}</p>
       <p v-if="pendingCount" class="pending">
-        {{ pendingCount }} 家客户的归属待核实，Excel 会保留提示。可返回列表点击“去分配”。
+        {{ pendingCount }} 家客户的归属异常，Excel 会保留提示。可返回列表点击“去分配”。
       </p>
     </template>
 

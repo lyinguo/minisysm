@@ -20,9 +20,10 @@
       <el-table-column prop="username" label="用户账号" align="center" width="160" />
       <el-table-column prop="tel" label="手机号码" align="center" width="160" />
       <el-table-column prop="remark" label="备注信息" align="center" />
-      <el-table-column label="相关操作" align="center" width="180">
+      <el-table-column label="相关操作" align="center" fixed="right" width="220">
         <template #default="{ row }">
           <el-button-group>
+            <el-button size="small" :disabled="!row.assignable" @click="router.push({ name: 'WorkTasks', query: { owner: row.id } })">看任务</el-button>
             <el-button size="small" type="primary" @click="openDialogForEdit(row)">编辑</el-button>
             <el-button size="small" type="danger" @click="handleDelete(row)">删除</el-button>
           </el-button-group>
@@ -100,6 +101,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, onMounted, onBeforeUnmount, computed } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { extractErrorMessage } from '@/apis/utils/jsonResponse'
 import { Plus, Search } from '@element-plus/icons-vue'
@@ -117,6 +119,7 @@ import { getOrganizationTree } from '@/apis/advancedSettings/organization'
 import { getRoleNameList } from '@/apis/advancedSettings/userrole'
 import type { UserAddDTO, UserModDTO } from '@/apis/advancedSettings/user/type'
 
+const router = useRouter()
 // 搜索表单数据
 const searchForm = reactive({
   name: '',
@@ -242,12 +245,14 @@ const fetchUsers = (goFirst?: number): Promise<void> => {
       tableRows.value = (res.data.rows || []).map((u: any) => {
 
         const userId = u.id
+        const role = roleNameList.value.find(role => String(role.id) === String(u.role))
 
         return {
           id: userId,
           ...u,
           orgName: getOrgName(u.frame) || u.frame, // 使用组织名称，如果没有映射则显示ID
-          roleName: roleNameList.value.find(role => String(role.id) === String(u.role))?.name || u.role || '',
+          roleName: String(u.role) === '0' ? '超级管理员' : role?.name || '角色已失效，请重新设置',
+          assignable: String(u.role) === '0' || Boolean(role),
           username: u.user || '',
           remark: u.data || ''
         }

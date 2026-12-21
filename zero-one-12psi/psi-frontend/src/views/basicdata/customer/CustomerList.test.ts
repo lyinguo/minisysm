@@ -109,7 +109,9 @@ describe('customer details', () => {
       await state.handleSave()
       expect(http.put).not.toHaveBeenCalled()
       state.handleAdd()
-      expect(state.customerForm).toMatchObject({ organization: '', ownerUser: '' })
+      expect(state.customerForm).toMatchObject({ organization: 'b', ownerUser: 'u1' })
+      state.handleBatch()
+      expect(state.batchOwner).toEqual({ organization: 'b', ownerUser: 'u1' })
       expect(state.originalWarning).toBe('')
     } finally {
       wrapper.unmount()

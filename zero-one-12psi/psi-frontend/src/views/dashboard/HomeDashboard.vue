@@ -432,6 +432,12 @@ onBeforeUnmount(() => {
       :closable="false"
       show-icon
     />
+    <button class="task-entry" type="button" @click="router.push('/work-tasks')">
+      <el-icon><Tickets /></el-icon>
+      <strong>任务表</strong>
+      <span>按负责人查看往来单位、单据进度和跟进记录</span>
+      <el-icon><ArrowRight /></el-icon>
+    </button>
     <DocumentShortcuts :entries="destinations" />
     <section aria-label="今日经营概览">
       <div class="dashboard-section-heading">
@@ -603,6 +609,14 @@ h2 {
   font-weight: 660;
   line-height: 1.5;
 }
+.task-entry {
+  width: 100%; display: flex; align-items: center; gap: 12px; padding: 14px 18px;
+  border-radius: 12px; border: 1px solid #b9ded9; background: #f0fbf9; color: #09665f;
+  text-align: left; cursor: pointer;
+}
+.task-entry:hover { border-color: #15877e; }
+.task-entry strong { flex-shrink: 0; font-size: 16px; }
+.task-entry span { flex: 1; color: #405d64; }
 .dashboard-section-heading,
 .panel-title,
 .kpi-body,

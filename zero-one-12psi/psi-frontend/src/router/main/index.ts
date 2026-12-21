@@ -8,6 +8,12 @@ const homeRoute: RouteRecordRaw = {
   component: () => import('@/views/HomeView.vue'),
   children: [
     {
+      path: 'work-tasks',
+      name: 'WorkTasks',
+      meta: { label: '任务表', icon: 'mdi:clipboard-list-outline' },
+      component: () => import('@/views/dashboard/WorkTasks.vue')
+    },
+    {
       path: 'dashboard',
       name: 'Dashboard',
       meta: {

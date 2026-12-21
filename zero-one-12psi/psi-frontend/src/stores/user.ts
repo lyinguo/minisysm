@@ -535,6 +535,7 @@ export const useUserStore = defineStore('user', {
     isLoaded: (state) => state.loaded,
     // 获取当前用户
     getUser: (state) => state.user,
+    followupOnly: (state) => state.user?.roles?.includes('ROLE_PSI_FOLLOWUP') === true,
     // 获取菜单
     getMenus: (state) => state.menus
   },
@@ -563,6 +564,10 @@ export const useUserStore = defineStore('user', {
     },
     // 加载菜单
     async loadMenus() {
+      if (this.followupOnly) {
+        this.menus = []
+        return
+      }
       // 是否使用静态菜单（当后端接口不可用时设置为 true）
       const USE_STATIC_MENUS = false // TODO: 后端接口联调好后改为 false
 

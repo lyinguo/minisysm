@@ -6,7 +6,7 @@
         <el-input v-model="searchForm.name" aria-label="搜索客户名称" placeholder="搜索客户名称" clearable style="width:220px" @keyup.enter="handleSearch" />
         <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
         <el-button :icon="RefreshLeft" @click="handleResetSearch">重置</el-button>
-        <el-checkbox v-model="searchForm.ownershipPending" @change="handleSearch">仅看归属待核实</el-checkbox>
+        <el-checkbox v-model="searchForm.ownershipPending" @change="handleSearch">仅看归属异常</el-checkbox>
         <div class="dropdown-menu">
           <el-button class="dropdown-button" :aria-expanded="dropdownVisible" @click="dropdownVisible = !dropdownVisible">更多筛选</el-button>
           <div v-if="dropdownVisible" class="dropdown-content" @click.stop>
@@ -373,6 +373,7 @@
 <script setup lang="ts">
 import { useBusinessChoices } from '@/composables/useBusinessSettings'
 const choices = useBusinessChoices()
+import { useRoute } from 'vue-router'
 import { usePageRevisit } from '@/composables/usePageRevisit'
 import '../styles/common-styles.css'
 import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
@@ -434,7 +435,7 @@ const originalWarning = computed(() => {
   const organization = options.paths.get(original.organization) || original.organization || '未填写'
   const user = options.users.get(original.ownerUser)
   const department = user && options.paths.get(user.frame)
-  return `原归属待核实。原组织「${organization}」，原用户「${user?.label || original.ownerUser || '未填写'}」` +
+  return `原归属异常。原组织「${organization}」，原用户「${user?.label || original.ownerUser || '未填写'}」` +
     (department ? `（现属${department}）` : '') + '。请确认负责团队后保存。'
 })
 
@@ -623,9 +624,16 @@ function reloadPage() {
   void loadDirectory()
   void loadCustomerList()
 }
-usePageRevisit(reloadPage)
+const route = useRoute()
+function enterPage() {
+  if (route?.query?.partnerId && typeof route.query.number === 'string') {
+    void loadDirectory()
+    resetSearch(route.query.number)
+  } else reloadPage()
+}
+usePageRevisit(enterPage)
 onMounted(() => {
-  reloadPage()
+  enterPage()
   document.addEventListener('click', handleDocumentClick)
 })
 
@@ -693,11 +701,12 @@ function handleSearch() {
   loadCustomerList()
 }
 
-function handleResetSearch() {
+function handleResetSearch() { resetSearch('') }
+function resetSearch(code: string) {
   dropdownVisible.value = false
   Object.assign(searchForm, {
     name: '',
-    code: '',
+    code,
     category: '',
     level: '',
     contactPerson: '',
@@ -728,8 +737,8 @@ function handleAdd() {
     name: '',
     code: '',
     py: '',
-    organization: '',
-    ownerUser: '',
+    organization: directory.value?.me?.frame || '',
+    ownerUser: directory.value?.me?.id || '',
     category: choices.value.crCategory[0],
     level: choices.value.crGrade[0],
     bank: '',
@@ -1032,8 +1041,8 @@ function handleRefresh() {
 // 批量操作相关函数
 function handleBatch() {
   batchActiveTab.value = selectedCustomers.value.length ? 'export' : 'import'
-  batchOwner.organization = ''
-  batchOwner.ownerUser = ''
+  batchOwner.organization = directory.value?.me?.frame || ''
+  batchOwner.ownerUser = directory.value?.me?.id || ''
   batchDialogVisible.value = true
 }
 

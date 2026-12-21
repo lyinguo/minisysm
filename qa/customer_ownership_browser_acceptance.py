@@ -104,10 +104,10 @@ def exercise(page, suite):
         grid.locator('.el-table__row').first.wait_for()
         print('PASS page 2 populated')
     with page.expect_response('**/customer/query-all*') as result:
-        grid.get_by_text('仅看归属待核实').click()
+        grid.get_by_text('仅看归属异常').click()
     assert 'ownershipPending=true' in result.value.url
     with page.expect_response('**/customer/query-all*'):
-        grid.get_by_text('仅看归属待核实').click()
+        grid.get_by_text('仅看归属异常').click()
     number = 'QAB' + uuid4().hex[:12]
     grid.get_by_role('button', name='新增', exact=True).click()
     dialog.get_by_placeholder('请输入客户名称').fill(number)
@@ -174,10 +174,10 @@ def exercise(page, suite):
         grid.locator('.search-button-row').get_by_role('button', name='重置', exact=True).click()
     search.fill(number)
     with page.expect_response('**/customer/query-all*'):
-        grid.get_by_text('仅看归属待核实').click()
+        grid.get_by_text('仅看归属异常').click()
     row.locator('.el-checkbox').click()
     grid.get_by_text('导入 / 导出', exact=True).click()
-    expect(panel.locator('p.pending')).to_contain_text('1 家客户的归属待核实')
+    expect(panel.locator('p.pending')).to_contain_text('1 家客户的归属异常')
     expect(panel.locator('tbody')).to_contain_text('组织不一致')
     with page.expect_download() as mismatch:
         download_button.click()
@@ -217,7 +217,7 @@ def exercise(page, suite):
     print('PASS download real Excel template, fill, upload and verify ownership in MySQL')
 
     with page.expect_response('**/customer/query-all*'):
-        grid.get_by_text('仅看归属待核实').click()
+        grid.get_by_text('仅看归属异常').click()
     grid.locator('.el-table__row').filter(has_text=imported).locator('.el-checkbox').click()
     grid.get_by_text('导入 / 导出', exact=True).click()
     expect(dialog.get_by_role('tab', name='导出数据')).to_have_attribute('aria-selected', 'true')
