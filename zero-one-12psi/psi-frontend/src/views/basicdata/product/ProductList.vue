@@ -114,6 +114,13 @@
       </div>
     </div>
 
+    <div v-if="lastCreated" class="created-product" role="status">
+      <span>已新增 <strong>{{ lastCreated.name }}</strong></span>
+      <code>{{ lastCreated.number }}</code>
+      <el-button link type="primary" @click="copyNumber(lastCreated.number)">复制编号</el-button>
+      <el-button link type="primary" @click="findByNumber(lastCreated.number)">按编号查看</el-button>
+      <el-button link @click="lastCreated = null">收起</el-button>
+    </div>
     <el-divider class="custom-divider" />
 
     <!-- 主内容区域：表格和右侧操作栏 -->
@@ -142,7 +149,7 @@
   <!-- 商品编辑对话框 -->
   <el-dialog
     v-model="dialogVisible"
-    title="商品详情"
+    :title="productForm.id ? '商品详情' : '新增商品'"
     width="800px"
     :before-close="handleDialogClose"
   >
@@ -157,8 +164,18 @@
             </div>
             <div class="form-item">
               <label>商品编号</label>
-              <span v-if="!productForm.id">保存后自动生成</span>
-              <el-input v-else v-model="productForm.code" placeholder="请输入商品编号" />
+              <template v-if="!productForm.id">
+                <span class="automatic-number">保存后自动生成</span>
+                <small>SP + 年月日时分秒 + 当日 6 位流水号</small>
+              </template>
+              <template v-else-if="!editingNumber">
+                <code>{{ productForm.code || '未设置' }}</code>
+                <div>
+                  <el-button v-if="productForm.code" link type="primary" @click="copyNumber(productForm.code)">复制编号</el-button>
+                  <el-button link @click="editingNumber = true">修改编号</el-button>
+                </div>
+              </template>
+              <el-input v-else v-model="productForm.code" maxlength="32" placeholder="请输入商品编号" />
             </div>
             <div class="form-item">
               <label>商品型号</label>
@@ -204,7 +221,7 @@
             </div>
             <div class="form-item">
               <label>商品条码</label>
-              <el-input v-model="productForm.barcode" placeholder="请输入商品条码" />
+              <el-input v-model="productForm.barcode" placeholder="可选，填写包装上的条码" />
             </div>
           </div>
           <div class="form-grid">
@@ -578,8 +595,8 @@
 
     <template #footer>
       <div style="display: flex; justify-content: flex-end; gap: 10px">
-        <el-button @click="handleDialogClose">取消</el-button>
-        <el-button type="primary" @click="handleSave">保存</el-button>
+        <el-button :disabled="saving" @click="handleDialogClose">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="handleSave">保存</el-button>
       </div>
     </template>
   </el-dialog>
@@ -598,7 +615,7 @@
       <el-tab-pane label="导入数据" name="import">
         <div class="import-content">
           <ol class="import-instructions">
-            <li>商品编号留空自动生成，已有编号可保留，不能重复。</li>
+            <li>商品编号留空后按导入顺序自动生成，已有编号可保留，不能重复。</li>
             <li>您需要下载数据模板后使用Excel录入数据。</li>
             <li>录入数据时，请勿修改首行数据标题以及排序。</li>
             <li>请查询使用文档获取字段格式内容以及相关导入须知。</li>
@@ -632,7 +649,7 @@ import { useMasterOptions } from '@/composables/useMasterOptions'
 import QuickLookup from '@/components/goodSearchConpoent/QuickLookup.vue'
 import { usePageRevisit } from '@/composables/usePageRevisit'
 import '../styles/common-styles.css'
-import { ref, computed, reactive, onMounted } from 'vue'
+import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox, ElCascader } from 'element-plus'
 import { Plus, Refresh, Collection, Search, Delete } from '@element-plus/icons-vue'
 import NormalTable from '@/components/normaltable/NormalTable.vue'
@@ -669,6 +686,28 @@ const dropdownVisible = ref(false)
 
 // 对话框可见性
 const dialogVisible = ref(false)
+const saving = ref(false)
+const editingNumber = ref(false)
+const lastCreated = ref<{ id: string; name: string; number: string } | null>(null)
+
+async function copyNumber(number: string) {
+  try {
+    await navigator.clipboard.writeText(number)
+    ElMessage.success('已复制商品编号')
+  } catch {
+    ElMessage.warning('复制受限，请选中编号手动复制')
+  }
+}
+
+async function showCreated(id: string) {
+  // Fetch the assigned number by ID even when a filter excludes this product.
+  try {
+    const row = (await ProductAPI.getProductDetail(id)).data
+    if (row?.number) lastCreated.value = { id, number: row.number, name: row.name }
+  } catch {
+    ElMessage.warning('商品已保存，未能读取编号，可按商品名称查询')
+  }
+}
 
 // 批量操作对话框可见性
 const batchDialogVisible = ref(false)
@@ -820,77 +859,13 @@ const handleDiscountTableOperate = (
   console.log('Table operation:', evtName, row)
 }
 
-// 表格数据
-const tableData = ref([
-  {
-    id: '1',
-    name: '商品名称1',
-    code: 'SP001',
-    model: 'M001',
-    category: '类别1',
-    brand: '品牌1',
-    type: '类型1',
-    unit: '个',
-    barcode: '1234567890',
-    remark: '备注1'
-  },
-  {
-    id: '2',
-    name: '商品名称2',
-    code: 'SP002',
-    model: 'M002',
-    category: '类别2',
-    brand: '品牌2',
-    type: '类型2',
-    unit: '件',
-    barcode: '0987654321',
-    remark: '备注2'
-  },
-  {
-    id: '3',
-    name: '商品名称3',
-    code: 'SP003',
-    model: 'M003',
-    category: '类别3',
-    brand: '品牌3',
-    type: '类型3',
-    unit: '箱',
-    barcode: '1122334455',
-    remark: '备注3'
-  },
-  {
-    id: '4',
-    name: '商品名称4',
-    code: 'SP004',
-    model: 'M004',
-    category: '类别4',
-    brand: '品牌4',
-    type: '类型4',
-    unit: '个',
-    barcode: '5544332211',
-    remark: '备注4'
-  },
-  {
-    id: '5',
-    name: '商品名称5',
-    code: 'SP005',
-    model: 'M005',
-    category: '类别5',
-    brand: '品牌5',
-    type: '类型5',
-    unit: '件',
-    barcode: '1234567895',
-    remark: '备注5'
-  }
-])
-
 // 商品类别树形数据
 const categoryOptions = useMasterOptions('category')
 
 // 表格列配置
 const tabdatacolumns: MyTableColumn[] = [
   { prop: 'name', label: '商品名称', width: 180 },
-  { prop: 'code', label: '商品编号', width: 184 },
+  { prop: 'code', label: '商品编号', width: 238 },
   { prop: 'model', label: '商品型号', width: 120 },
   { prop: 'category', label: '商品类别', width: 100 },
   { prop: 'brand', label: '商品品牌', width: 100 },
@@ -945,26 +920,6 @@ const handleTableOperClick = (index: number, row: Product, evtname: string) => {
   }
 }
 
-// 计算过滤后的商品
-const filteredProducts = computed(() => {
-  return tableData.value.filter((product) => {
-    const categoryValue = Array.isArray(searchForm.category)
-      ? searchForm.category[searchForm.category.length - 1]
-      : searchForm.category
-
-    return (
-      (!searchForm.name || product.name.includes(searchForm.name)) &&
-      (!searchForm.code || product.code.includes(searchForm.code)) &&
-      (!searchForm.model || product.model.includes(searchForm.model)) &&
-      (!categoryValue || product.category.includes(categoryValue)) &&
-      (!searchForm.brand || product.brand.includes(searchForm.brand)) &&
-      (!searchForm.type || product.type.includes(searchForm.type)) &&
-      (!searchForm.barcode || product.barcode.includes(searchForm.barcode)) &&
-      (!searchForm.remark || product.remark.includes(searchForm.remark))
-    )
-  })
-})
-
 // 更新表格数据
 const updateTableData = async () => {
   try {
@@ -1014,11 +969,14 @@ const handleSearch = () => {
 }
 
 // 重置搜索
-const handleResetSearch = () => {
+const handleResetSearch = () => findByNumber('')
+
+function findByNumber(number: string) {
   dropdownVisible.value = false
   Object.keys(searchForm).forEach((key) => {
     searchForm[key as keyof typeof searchForm] = ''
   })
+  searchForm.code = number
   tablePageData.value.pageIndex = 1
   updateTableData()
 }
@@ -1204,12 +1162,14 @@ const handleAttachmentUpload = () => {
 
 // 处理对话框关闭
 const handleDialogClose = () => {
+  if (saving.value) return
   dialogVisible.value = false
   resetProductForm()
 }
 
 // 处理保存
 const handleSave = async () => {
+  if (saving.value) return
   if (
     !productForm.name ||
     (!!productForm.id && !productForm.code.trim()) ||
@@ -1231,11 +1191,12 @@ const handleSave = async () => {
     return
   }
 
+  saving.value = true
   try {
     // 构建请求数据，确保正确的字段映射
     const requestData: AddProductRequest = {
       name: productForm.name,
-      code: productForm.code,
+      code: productForm.code.trim(),
       model: productForm.model || undefined,
       category: productForm.category,
       brand: productForm.brand || undefined,
@@ -1273,6 +1234,9 @@ const handleSave = async () => {
       // 新增商品
       const result = await ProductAPI.addProduct(requestData)
       ElMessage.success(result.message || '商品新增成功')
+      lastCreated.value = null
+      tablePageData.value.pageIndex = 1
+      if (result.data) await showCreated(result.data)
     } else {
       // 编辑商品 - 构建Product对象
       const updateData: ApiProduct = {
@@ -1293,6 +1257,7 @@ const handleSave = async () => {
         data: requestData.remark
       }
       await ProductAPI.updateProduct(updateData)
+      if (lastCreated.value?.id === productForm.id) lastCreated.value = null
       ElMessage.success('商品更新成功')
     }
 
@@ -1300,6 +1265,8 @@ const handleSave = async () => {
     updateTableData()
   } catch (error) {
     handleApiError(error, productForm.id ? '更新商品' : '新增商品')
+  } finally {
+    saving.value = false
   }
 }
 
@@ -1316,9 +1283,11 @@ const handleView = async (product: Product) => {
     }
 
     // 填充表单数据，确保字段类型正确
+    editingNumber.value = false
+    activeTab.value = 'basic'
     productForm.id = detailData.id
     productForm.name = String(detailData.name || '')
-    productForm.code = String(detailData.code || detailData.number || '')
+    productForm.code = String(detailData.number || '')
     productForm.model = String(detailData.spec || '')
     productForm.category = String(detailData.categoryId || detailData.category || '')
     productForm.brand = String(detailData.brand || '')
@@ -1405,12 +1374,10 @@ const handleDelete = (product: Product) => {
         // 调用删除API
         await ProductAPI.deleteProduct([product.id])
 
-        const index = tableData.value.findIndex((item) => item.id === product.id)
-        if (index > -1) {
-          tableData.value.splice(index, 1)
-          ElMessage.success('删除成功')
-          updateTableData()
-        }
+        if (lastCreated.value?.id === product.id) lastCreated.value = null
+        ElMessage.success('删除成功')
+        if (tablePageData.value.rows?.length === 1 && tablePageData.value.pageIndex > 1) tablePageData.value.pageIndex--
+        updateTableData()
       } catch (error) {
         handleApiError(error, '删除商品')
       }
@@ -1437,6 +1404,29 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.created-product {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 10px 16px;
+  background: #eaf7f4;
+  border-radius: 8px;
+  color: #225c56;
+  overflow-wrap: anywhere;
+}
+.created-product .el-button { margin-left: 0; }
+.created-product code, .form-item code {
+  color: #155e57;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+.automatic-number { color: #147468; font-size: 14px; line-height: 32px; }
+.form-item small { color: #58697d; font-size: 12px; line-height: 1.4; }
+.form-item, .table-section { min-width: 0; }
+
 .custom-table-container {
   width: 100%;
   overflow-x: auto;

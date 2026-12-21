@@ -34,7 +34,7 @@ export const templates: BusinessTemplate[] = [
   {
     type: 'product', name: '商品', path: '/product-manage', entry: '批量',
     effect: '新增商品档案，采购、销售和出入库时可选。不会增加实际库存。',
-    instructions: '商品编号留空自动生成，已有编号不能重复。使用已有商品类别。价格填数字，商品类型填系统使用的整数值。库存阈值是预警数量。',
+    instructions: '商品编号留空会按导入顺序生成时间戳和当日流水号，已有编号不能重复。使用已有商品类别。价格填数字，商品类型填系统使用的整数值。库存阈值是预警数量。',
     headers: productHeaders,
     required: ['商品名称', '商品类别', '购货价格', '销货价格', '零售价格', '库存阈值', '商品类型'],
     example: { 商品名称: '示例笔记本', 商品型号: 'A5', 商品类别: '文具', 商品单位: '本',

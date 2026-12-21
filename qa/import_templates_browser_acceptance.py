@@ -143,7 +143,8 @@ def exercise(pw, page, isolated):
         assert body['code'] == 10000, (table, body['code'], body.get('message'))
         prefix = {'客户': 'KH', '供应商': 'GYS', '仓库': 'CK', '商品': 'SP'}[name]
         generated = sql(state, f"SELECT number FROM {table} WHERE name='{name}{number}'")
-        assert re.fullmatch(prefix + r'\d{8}-\d{6}', generated), (table, generated)
+        digits = r'\d{14}' if table == 'goods' else r'\d{8}'
+        assert re.fullmatch(prefix + digits + r'-\d{6}', generated), (table, generated)
         assert int(sql(state, f"SELECT COUNT(*) FROM {table}")) == count + 1
         print('PASS', name, 'isolated workbook import and persistence', flush=True)
 

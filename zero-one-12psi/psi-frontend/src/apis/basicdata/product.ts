@@ -118,7 +118,7 @@ function mapGoodsRow(row: any): Product {
     name: row.name ?? '',
     py: row.py ?? '',
     number: row.number ?? '',
-    code: row.number ?? row.code ?? '',
+    code: row.number ?? '',
     spec: row.spec ?? '',
     specification_model: row.spec ?? '',
     model: row.spec,
@@ -258,7 +258,7 @@ export class ProductAPI {
     const safeIds = (Array.isArray(ids) ? ids : [ids]).map((id) => id?.trim()).filter(Boolean) as string[]
     if (!safeIds.length) throw new Error('商品ID不能为空')
     try {
-      const body = await this.http.delete('/goods/remove', { data: safeIds })
+      const body = await this.http.delete('/goods/remove', safeIds)
       return this.ok<string>(body)
     } catch (error) {
       throw new Error(extractErrorMessage(error))

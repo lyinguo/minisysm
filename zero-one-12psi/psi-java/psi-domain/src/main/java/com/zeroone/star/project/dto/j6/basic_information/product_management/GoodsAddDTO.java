@@ -25,7 +25,7 @@ public class GoodsAddDTO {
     @ApiModelProperty(value = "拼音", example = "pgsjpg")
     private String py = "";  // 数据库 NOT NULL，设置默认值
 
-    @ApiModelProperty(value = "商品编号，新增时留空由系统分配")
+    @ApiModelProperty(value = "商品编号，留空自动生成 SP + 年月日时分秒 + 当日六位流水号")
     private String number;
 
     @ApiModelProperty(value = "规格", example = "256G")

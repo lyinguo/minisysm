@@ -50,6 +50,16 @@ public class GoodsServiceImpl extends ServiceImpl<GoodsMapper, Goods> implements
     @Resource
     CategoryMapper categoryMapper;
 
+    private static void matchNumber(QueryWrapper<Goods> wrapper, String number) {
+        if (StringUtils.isEmpty(number)) return;
+        String term = number.trim();
+        if (term.matches("(?i)SP[0-9]{14}-[0-9]{6}")) {
+            wrapper.eq("number", term);
+        } else {
+            wrapper.like("number", term);
+        }
+    }
+
     @Override
     public PageDTO<GoodsDTO> listGoods(GoodsQuery query) {
         // 构建分页查询对象
@@ -58,7 +68,7 @@ public class GoodsServiceImpl extends ServiceImpl<GoodsMapper, Goods> implements
         // 构建查询条件
         QueryWrapper<Goods> queryWrapper = new QueryWrapper<>();
         queryWrapper.like(!StringUtils.isEmpty(query.getName()), "name", query.getName());
-        queryWrapper.like(!StringUtils.isEmpty(query.getNumber()), "number", query.getNumber());
+        matchNumber(queryWrapper, query.getNumber());
         queryWrapper.eq(!StringUtils.isEmpty(query.getCategory()), "category", query.getCategory());
         queryWrapper.eq(!StringUtils.isEmpty(query.getBrand()), "brand", query.getBrand());
         queryWrapper.eq(query.getType() != null, "type", query.getType());
@@ -67,7 +77,7 @@ public class GoodsServiceImpl extends ServiceImpl<GoodsMapper, Goods> implements
             queryWrapper.and(criteria -> criteria.like("name", query.getKeyword()).or().like("number", query.getKeyword()).or().like("code", query.getKeyword()));
         }
         queryWrapper.like(!StringUtils.isEmpty(query.getSpec()), "spec", query.getSpec());
-        queryWrapper.orderByDesc("id");
+        queryWrapper.orderByDesc("number", "id");
 
         // 分页查询
         Page<Goods> pageRes = baseMapper.selectPage(page, queryWrapper);
@@ -123,7 +133,7 @@ public class GoodsServiceImpl extends ServiceImpl<GoodsMapper, Goods> implements
         // 构建查询条件
         QueryWrapper<Goods> queryWrapper = new QueryWrapper<>();
         queryWrapper.like(!StringUtils.isEmpty(query.getName()), "name", query.getName());
-        queryWrapper.like(!StringUtils.isEmpty(query.getNumber()), "number", query.getNumber());
+        matchNumber(queryWrapper, query.getNumber());
         queryWrapper.eq(!StringUtils.isEmpty(query.getCategory()), "category", query.getCategory());
         queryWrapper.eq(!StringUtils.isEmpty(query.getBrand()), "brand", query.getBrand());
         queryWrapper.eq(query.getType() != null, "type", query.getType());
@@ -131,7 +141,7 @@ public class GoodsServiceImpl extends ServiceImpl<GoodsMapper, Goods> implements
             queryWrapper.and(criteria -> criteria.like("name", query.getKeyword()).or().like("number", query.getKeyword()).or().like("code", query.getKeyword()));
         }
         queryWrapper.like(!StringUtils.isEmpty(query.getSpec()), "spec", query.getSpec());
-        queryWrapper.orderByDesc("id");
+        queryWrapper.orderByDesc("number", "id");
 
         // 分页查询
         Page<Goods> pageRes = baseMapper.selectPage(page, queryWrapper);
