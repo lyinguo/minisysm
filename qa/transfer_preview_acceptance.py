@@ -63,7 +63,7 @@ def ledger(s, payload, identifier, saved):
         result = snapshot(s, payload)[1]
         observed.append(result)
         print('QA review', target, 'code', answer['code'], 'observed', result)
-    assert observed[:3] == expected and observed[3][:3] == (0, 100, 40), 'FAILED transfer posting / idempotency / reversal'
+    assert observed[:3] == expected and observed[3] == (0, 100, 40, 0), 'FAILED transfer posting / idempotency / reversal'
 
 
 def browser_check(s, payload):
@@ -83,7 +83,7 @@ def browser_check(s, payload):
             path = urlsplit(req.url).path
             if not req.url.startswith(ROOT + '/'):
                 return route.abort()
-            if req.method == 'GET' and path in ('/api/allot/getAllotList', '/api/allot/getAllotDetail'):
+            if req.method == 'GET' and path.startswith('/api/allot/'):
                 return route.fulfill(json=s.request('GET', req.url[len(ROOT + '/api'):], service='transfer'))
             if req.method in ('GET', 'HEAD') or (path == '/api/login/auth-login' and req.method == 'POST'):
                 return route.continue_()
@@ -95,19 +95,20 @@ def browser_check(s, payload):
         page.goto(ROOT + '/login', wait_until='domcontentloaded')
         sign_in(page)
         page.locator('.dashboard-section-heading').first.wait_for()
-        with page.expect_response('**/api/account/list*') as pending:
+        with page.expect_response('**/api/allot/cash-options*') as pending:
             page.goto(ROOT + '/transfer-account', wait_until='domcontentloaded')
-        accounts = pending.value.json()['data']['rows']
+        accounts = pending.value.json()['data']['accounts']
         source = next(i for i, row in enumerate(accounts) if Decimal(str(row.get('balance') or 0)) > 1)
         target = next(i for i, row in enumerate(accounts) if row['id'] != accounts[source]['id'])
         preview = page.locator('.transfer-preview')
-        expect(preview).to_contain_text('正式转账已暂停')
+        expect(preview).to_contain_text('保存不扣款')
         for i, index in enumerate([source, target]):
-            preview.locator('.el-select').nth(i).click()
+            preview.locator('.cash-account').nth(i).click()
             items = page.locator('.el-select-dropdown__item:visible')
-            items.nth(index).click()
+            preview.locator('.cash-account input').nth(i).fill(accounts[index]['number'])
+            items.filter(has_text=accounts[index]['number']).first.click()
             items.first.wait_for(state='hidden')
-        amount = preview.get_by_placeholder('填写试算金额')
+        amount = preview.get_by_placeholder('填写金额')
         amount.fill('-1')
         expect(preview).to_contain_text('请填写大于零')
         amount.fill('1')
@@ -125,6 +126,7 @@ def browser_check(s, payload):
         expect(cells.nth(0)).to_contain_text('QA Purchase Posting Account')
         expect(cells.nth(1)).to_contain_text('QA Transfer Destination')
         expect(cells.nth(2)).to_contain_text('17')
+        expect(page.locator('.cash-review:visible')).to_contain_text('待审核')
         for label in ('保存', '审核', '反审核', '删除'):
             assert page.get_by_role('button', name=label, exact=True).count() == 0
         assert not errors, errors

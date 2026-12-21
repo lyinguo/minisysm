@@ -10,6 +10,7 @@ import com.zeroone.star.project.j7.money.transfer.AllotApis;
 import com.zeroone.star.project.query.j7.money.transfer.AllotExamineQuery;
 import com.zeroone.star.project.query.j7.money.transfer.AllotQuery;
 import com.zeroone.star.project.vo.JsonVO;
+import com.zeroone.star.project.components.cash.CashLedger;
 import com.zeroone.star.project.vo.ResultStatus;
 import io.swagger.annotations.Api;
 import io.swagger.annotations.ApiOperation;
@@ -41,7 +42,9 @@ import java.util.Map;
 @RestController
 @RequestMapping("/allot")
 @Api(tags = "转账单")
-public class AllotController implements AllotApis {
+public class AllotController extends com.zeroone.star.project.components.cash.CashEndpoints implements AllotApis {
+    @Override protected CashLedger.Kind kind() { return CashLedger.Kind.TRANSFER; }
+
     @Resource
     IAllotService allotService;
 
@@ -136,7 +139,7 @@ public class AllotController implements AllotApis {
         String res= null;
         try {
             res = allotService.saveAllot(addAllotDTO);
-        } catch (RuntimeException e) {
+        } catch (IllegalArgumentException e) {
            return JsonVO.create(null,ResultStatus.FAIL.getCode(),e.getMessage());
         }
         return JsonVO.success(res);
@@ -161,7 +164,7 @@ public class AllotController implements AllotApis {
         List<String> successIds=new ArrayList<>();
         try {
             successIds=allotService.removeAllots(ids);
-        } catch (RuntimeException e) {
+        } catch (IllegalArgumentException e) {
             //传入了错误id
             return JsonVO.create(null,ResultStatus.FAIL.getCode(),e.getMessage());
         }
@@ -179,7 +182,7 @@ public class AllotController implements AllotApis {
         List<String> successIds=new ArrayList<>();
         try {
             successIds=allotService.examine(query,ids);
-        } catch (RuntimeException e) {
+        } catch (IllegalArgumentException e) {
             //
             return  JsonVO.create(null,ResultStatus.FAIL.getCode(), e.getMessage());
         }
@@ -194,9 +197,11 @@ public class AllotController implements AllotApis {
     @PutMapping("/updateAllot")
     @Override
     public JsonVO<String> updateAllot(@Validated @RequestBody AllotModifyDTO allotModifyDTO) {
-        if(allotService.updateAllot(allotModifyDTO)) {
+        try {
+            allotService.updateAllot(allotModifyDTO);
             return JsonVO.success("修改成功");
+        } catch (IllegalArgumentException rejected) {
+            return JsonVO.create(null,400,rejected.getMessage());
         }
-        return JsonVO.fail("修改失败");
     }
 }

@@ -2,6 +2,7 @@
 import { onMounted, reactive, ref, shallowRef } from 'vue'
 import { ElMessage } from 'element-plus'
 import { TransferAPI } from '@/apis/finance'
+import CashReview from '../CashReview.vue'
 import { usePageRevisit } from '@/composables/usePageRevisit'
 import QuickLookup from '@/components/goodSearchConpoent/QuickLookup.vue'
 import TransferFormDetail from './transferFormDetail.vue'
@@ -62,8 +63,8 @@ usePageRevisit(load)
 
 <template>
   <section class="transfer-register">
-    <el-alert type="warning" :closable="false" show-icon
-      title="这里仅供查单。历史转账可能重复扣款，请核对账户流水，不能仅凭审核状态判断是否转账。" />
+    <el-alert type="info" :closable="false" show-icon
+      title="点“查看明细”核对账户和入账状态。历史转账缺少凭据时，请核对两边的流水。" />
     <header>
       <QuickLookup v-model="filters.number" label="单据编号" @search="search" @reset="reset" />
       <el-date-picker v-model="filters.dates" type="daterange" value-format="YYYY-MM-DD"
@@ -98,6 +99,7 @@ usePageRevisit(load)
     </footer>
     <el-dialog v-model="opened" title="转账单明细" width="min(820px, 94vw)" destroy-on-close append-to-body>
       <TransferFormDetail v-if="opened" :key="current" :id="current" />
+      <CashReview v-if="opened" :id="current" kind="transfer" @changed="opened = false; load()" @discarded="opened = false; load()" />
     </el-dialog>
   </section>
 </template>

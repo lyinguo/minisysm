@@ -2,42 +2,67 @@
 import { computed, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { generateBillNumber } from '@/utils/billNumber'
+import { label, useCashDraft, type Choice } from './cashDraft'
 import Customer from '@/components/goodSearchConpoent/Customer.vue'
 import Supplier from '@/components/goodSearchConpoent/Supplier.vue'
-import Account from '@/components/goodSearchConpoent/Account.vue'
-import PeopleList from '@/components/goodSearchConpoent/PeopleList.vue'
+import CashReview from './CashReview.vue'
 
 const props = defineProps<{ income: boolean }>()
 const title = props.income ? '收入' : '支出'
 const paid = props.income ? '预计收款' : '预计付款'
-const categories = props.income
-  ? ['服务收入', '其他业务收入', '营业外收入']
-  : ['人力成本', '租金支出', '水电物业费', '运输物流费', '其他支出']
-const labels = { party: props.income ? '客户' : '供应商', account: '结算账户', people: '关联人员' }
-type Picker = keyof typeof labels
-const picker = ref<Picker>('party')
+const kind = props.income ? 'income' : 'expense'
+const { options, error, busy, saved, load, save } = useCashDraft(kind)
+const choices = (items?: Choice[]) => (items || []).map(item => ({ value: item.id, label: label(item) }))
+const accounts = computed(() => choices(options.value?.accounts))
 const picking = ref(false)
+const partyLabel = computed(() => props.income ? '客户' : '供应商')
+function selectParty(choice: { id: string; name: string }) {
+  form.party = String(choice.id)
+  form.partyName = choice.name
+  picking.value = false
+}
+const people = computed(() => choices(options.value?.people))
+const find = (choices: Choice[] | undefined, id: string) => choices?.find(c => c.id === id)?.name || ''
 const more = ref<HTMLDetailsElement>()
 function freshForm() {
   return {
     date: new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()),
     number: generateBillNumber(props.income ? 'QTSRD' : 'QTZCD'),
-    party: '', account: '', people: '', note: '', actual: '', payment: ''
+    party: '', partyName: '', account: '', people: '', note: ''
   }
 }
 const form = reactive(freshForm())
 let rowKey = 0
 const blank = () => ({ id: ++rowKey, category: '', amount: '', note: '' })
 const rows = ref([blank()])
-const valid = (amount: string) => /^\d{1,12}(?:\.\d{1,2})?$/.test(amount)
+const valid = (amount: string) => /^\d{1,8}(?:\.\d{1,2})?$/.test(amount)
 const cents = computed(() => rows.value.reduce((sum, row) => sum + Math.round(Number(row.amount) * 100), 0))
 const total = computed(() => {
   if (rows.value.some(row => row.amount && !valid(row.amount)) || !Number.isSafeInteger(cents.value)) return ''
   return (cents.value / 100).toFixed(2)
 })
-function select(result: { name?: string }) {
-  if (result.name) form[picker.value] = result.name
-  picking.value = false
+function create() {
+  if (!options.value) return
+  if (!form.date || !form.account) return ElMessage.warning('请选择日期和结算账户')
+  if (!total.value || rows.value.some(r => !r.category || !valid(r.amount) || Number(r.amount) <= 0))
+    return ElMessage.warning('请逐行选择类别，填写大于零的实际收付金额')
+  const value = Number(total.value)
+  const header = {
+    frame: options.value.frame, user: options.value.user, number: form.number,
+    time: form.date + (props.income ? ' ' : 'T') + '00:00:00',
+    total: value, actual: value, money: value, account: form.account,
+    people: form.people || null, file: '[]', data: form.note
+  }
+  const lines = rows.value.map(r => ({ iet: r.category, money: Number(r.amount), data: r.note }))
+  save(props.income
+    ? { ...header, customer: form.party || null, info: lines }
+    : { otherExpense: { ...header, supplier: form.party || null }, otherExpenseInfoList: lines })
+}
+function another() {
+  rows.value = [blank()]
+  Object.assign(form, freshForm())
+  saved.value = ''
+  load()
 }
 async function clear() {
   try {
@@ -55,7 +80,7 @@ async function download() {
     ElMessage.warning('请检查第 ' + (missing + 1) + ' 行，选择类别并填写非负金额，最多两位小数')
     return
   }
-  if (!total.value || (form.actual && !valid(form.actual)) || (form.payment && !valid(form.payment))) {
+  if (!total.value) {
     if (more.value) more.value.open = true
     ElMessage.warning('请检查合计与补充信息中的金额，最多两位小数')
     return
@@ -63,15 +88,15 @@ async function download() {
   const { utils, writeFile } = await import('xlsx')
   const book = utils.book_new()
   const sheet = utils.json_to_sheet(rows.value.map(row => ({
-    试算编号: form.number, 日期: form.date, [labels.party]: form.party,
-    [title + '类别']: row.category, 金额: Number(row.amount), 备注: row.note, 状态: '试算，未入账'
+    试算编号: form.number, 日期: form.date, [props.income ? '客户' : '供应商']: form.partyName,
+    [title + '类别']: find(options.value?.categories, row.category), 金额: Number(row.amount), 备注: row.note, 状态: '试算，未入账'
   })))
   sheet['!cols'] = [36, 15, 22, 22, 16, 32, 20].map(wch => ({ wch }))
   utils.book_append_sheet(book, sheet, title + '试算')
   const summary = utils.json_to_sheet([{
-    试算编号: form.number, 合计: Number(total.value), 实际金额: Number(form.actual || total.value),
-    [paid]: Number(form.payment || form.actual || total.value), 结算账户: form.account,
-    关联人员: form.people, 备注: form.note, 状态: '试算，未入账'
+    试算编号: form.number, 合计: Number(total.value), 实际金额: Number(total.value),
+    [paid]: Number(total.value), 结算账户: find(options.value?.accounts, form.account),
+    关联人员: find(options.value?.people, form.people), 备注: form.note, 状态: '试算，未入账'
   }])
   summary['!cols'] = [36, 16, 16, 16, 24, 20, 32, 20].map(wch => ({ wch }))
   utils.book_append_sheet(book, summary, '汇总')
@@ -81,22 +106,41 @@ async function download() {
 
 <template>
   <section class="cash-preview">
-    <el-alert type="warning" :closable="false" show-icon
-      :title="'本页仅供试算，不会保存单据或改变账户余额。' + (income ? '客户付货款，请用收款单。' : '向供应商付货款，请用付款单。')" />
+    <el-alert v-if="error" type="error" :closable="false" :title="error">
+      <el-button link @click="load">重新加载资料</el-button>
+    </el-alert>
+    <el-alert v-else type="info" :closable="false" show-icon
+      :title="'仅登记已实际' + (income ? '收到的其他收入。客户付货款请用收款单。' : '付出的其他支出。供应商货款请用付款单。') + '保存草稿后，审核才入账。'" />
+    <template v-if="saved">
+      <CashReview :id="saved" @discarded="another" :kind="kind" />
+      <el-button @click="another">再记一笔</el-button>
+    </template>
+    <div v-else v-loading="busy">
     <header>
-      <label>试算日期<el-date-picker v-model="form.date" type="date" value-format="YYYY-MM-DD" :clearable="false" /></label>
-      <label class="number">试算编号<el-input readonly :title="form.number" :model-value="form.number" /></label>
+      <label>单据日期<el-date-picker v-model="form.date" type="date" value-format="YYYY-MM-DD" :clearable="false" /></label>
+      <label class="number">单据编号<el-input readonly :title="form.number" :model-value="form.number" /></label>
+      <label>结算账户
+        <el-select-v2 v-model="form.account" class="cash-account" :options="accounts" filterable clearable placeholder="选择结算账户" />
+      </label>
+      <label>{{ partyLabel }}（选填）
+        <el-input readonly clearable :model-value="form.partyName" :placeholder="'请选择' + partyLabel"
+          @click="picking = true" @keydown.enter="picking = true">
+          <template #suffix>
+            <el-button v-if="form.party" link @click.stop="form.party = form.partyName = ''">清除</el-button>
+          </template>
+        </el-input>
+      </label>
       <div class="buttons">
         <el-button @click="clear">清空试算</el-button>
-        <el-button type="primary" @click="download">下载试算表</el-button>
+        <el-button @click="download">下载试算表</el-button>
       </div>
     </header>
     <el-table :data="rows" row-key="id" max-height="380">
       <el-table-column type="index" label="序号" width="62" />
       <el-table-column :label="title + '类别'" min-width="180">
         <template #default="{ row }">
-          <el-select v-model="row.category" filterable allow-create default-first-option clearable placeholder="选择或输入类别">
-            <el-option v-for="name in categories" :key="name" :label="name" :value="name" />
+          <el-select v-model="row.category" filterable clearable placeholder="选择收支类别">
+            <el-option v-for="c in options?.categories" :key="c.id" :label="c.name" :value="c.id" />
           </el-select>
         </template>
       </el-table-column>
@@ -117,28 +161,24 @@ async function download() {
     </el-table>
     <footer>
       <el-button type="primary" plain @click="rows.push(blank())">添加一行</el-button>
+      <span v-if="options && !options.categories?.length">请先在辅助资料中新增对应收支类别</span>
       <strong aria-live="polite">{{ title }}合计 {{ total ? '¥' + total : '请检查金额' }}</strong>
+      <el-button type="primary" :disabled="!options" @click="create">保存草稿</el-button>
     </footer>
     <details ref="more">
-      <summary>补充{{ labels.party }}、账户和预计{{ income ? '收款' : '付款' }}金额（选填）</summary>
+      <summary>人员与备注（选填）</summary>
       <div class="optional">
-        <label v-for="(label, key) in labels" :key="key">{{ label }}
-          <span>
-            <el-button @click="picker = key; picking = true">{{ form[key] || '选择' + label }}</el-button>
-            <el-button v-if="form[key]" link @click="form[key] = ''">清除</el-button>
-          </span>
+        <label>人员
+          <el-select-v2 v-model="form.people" :options="people" filterable clearable placeholder="选择关联人员" />
         </label>
-        <label>实际金额<el-input v-model.trim="form.actual" inputmode="decimal" :placeholder="total" /></label>
-        <label>{{ paid }}<el-input v-model.trim="form.payment" inputmode="decimal" :placeholder="form.actual || total" /></label>
-        <label>备注<el-input v-model="form.note" placeholder="整张试算表的备注" /></label>
+        <label>备注<el-input v-model="form.note" placeholder="整张单的备注" maxlength="256" /></label>
       </div>
     </details>
-    <el-dialog v-model="picking" :title="'选择' + labels[picker]" width="min(740px, 95vw)" append-to-body destroy-on-close>
-      <Account v-if="picker === 'account'" @search="select" />
-      <PeopleList v-else-if="picker === 'people'" @search="select" />
-      <Customer v-else-if="income" @search="select" />
-      <Supplier v-else @search="select" />
+    <el-dialog v-model="picking" :title="'选择' + partyLabel" width="min(740px, 95vw)" append-to-body destroy-on-close>
+      <Customer v-if="income" @search="selectParty" />
+      <Supplier v-else @search="selectParty" />
     </el-dialog>
+    </div>
   </section>
 </template>
 
@@ -148,6 +188,8 @@ header, footer, .optional { display: flex; flex-wrap: wrap; align-items: end; ga
 label { display: grid; gap: 6px; font-size: 14px; max-width: 100%; color: #44526a; }
 .number { width: min(305px, 100%); }
 .buttons { margin-left: auto; }
+label > .el-select { width: min(260px, 100%); }
+label:has(.el-select) { width: min(260px, 100%); }
 footer { align-items: center; justify-content: space-between; color: #163769; }
 small { color: #b03326; }
 details { border-top: 1px solid #e1e7ef; padding-top: 16px; }

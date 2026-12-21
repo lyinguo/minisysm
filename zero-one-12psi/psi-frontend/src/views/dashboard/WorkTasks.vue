@@ -53,6 +53,8 @@ const repeatedCodes = computed(() => {
   }
   return repeated
 })
+const owners = computed(() => (result.value?.owners || []).map(p => ({ value: p.id, label: label(p) })))
+const recipients = computed(() => owners.value.map(p => ({ ...p, disabled: p.value === selected.value?.ownerId })))
 const nextOwner = computed(() => result.value?.owners?.find(p => p.id === target.value))
 let version = 0
 
@@ -150,10 +152,8 @@ watch(() => route.query.owner, () => {
     </header>
     <div class="panel">
       <div class="filters">
-        <el-select v-if="result?.admin" v-model="owner" clearable filterable aria-label="任务负责人"
-          placeholder="全部负责人" style="width: 280px" @change="search">
-          <el-option v-for="p in result.owners" :key="p.id" :value="p.id" :label="label(p)" />
-        </el-select>
+        <el-select-v2 v-if="result?.admin" v-model="owner" :options="owners" clearable filterable aria-label="任务负责人"
+          placeholder="全部负责人" style="width: 280px" @change="search" />
         <el-select v-model="kind" clearable aria-label="业务类型" placeholder="全部业务" style="width: 172px" @change="search">
           <el-option-group v-for="group in groups" :key="group.name" :label="group.name">
             <el-option v-for="(name, key) in group.types" :key="key" :label="name" :value="key" />
@@ -202,10 +202,7 @@ watch(() => route.query.owner, () => {
         <span v-if="partner">档案 ID {{ selected.id }}</span>
         <span>当前负责人 {{ selected.ownerName }}（{{ selected.login }}）</span>
         <template v-if="assigning">
-          <el-select v-model="target" aria-label="接手人" placeholder="选择接手人" filterable>
-            <el-option v-for="p in result?.owners" :key="p.id" :label="label(p)" :value="p.id"
-              :disabled="p.id === selected.ownerId" />
-          </el-select>
+          <el-select-v2 v-model="target" :options="recipients" aria-label="接手人" placeholder="选择接手人" filterable />
           <p>{{ partner ? '将同步修改该档案的负责人和所属组织，未单独转交的购销单据也会随之转交。' : '仅变更这项任务的负责人，原单及制单人保持不变。' }}</p>
         </template>
         <template v-else>

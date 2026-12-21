@@ -94,7 +94,7 @@ def exercise(s, key, table):
         if action:
             posted = delta == (17 if key == 'income' else -17) and ledger == 1
         else:
-            assert delta == 0
+            assert delta == 0 and ledger == 0
     print(key, 'PASS draft, day filter, approval flags and reversal.', 'PASS' if posted else 'FAILED', 'posting')
     return number, posted
 
@@ -116,6 +116,8 @@ def verify_ui(suite, results):
             path = urlsplit(request.url).path
             if not request.url.startswith(ROOT + '/'):
                 return route.abort()
+            if request.method == 'GET' and path.endswith(('/cash-options','/cash-state')):
+                return route.fulfill(json=suite.request('GET',request.url[len(ROOT+'/api'):],service='finance'))
             if path in ('/api/finance/other-income/list', '/api/finance/other-expense/list') and request.method == 'GET':
                 key = path.split('-')[1].split('/')[0]
                 url = request.url[len(ROOT + '/api'):]
@@ -149,7 +151,7 @@ def verify_ui(suite, results):
             url = ROOT + '/other-' + key
             page.goto(url, wait_until='domcontentloaded')
             preview = page.locator('.cash-preview')
-            expect(preview).to_contain_text('本页仅供试算')
+            expect(preview).to_contain_text('保存草稿后，审核才入账')
             amounts = preview.get_by_placeholder('填写金额')
             for i, value in enumerate(('17', '5.78')):
                 if i:
@@ -160,7 +162,7 @@ def verify_ui(suite, results):
                 amounts.nth(i).fill(value)
             expect(preview.locator('footer')).to_contain_text('22.78')
             preview.locator('summary').click()
-            preview.get_by_placeholder('整张试算表的备注').fill('QA preview note')
+            preview.get_by_placeholder('整张单的备注').fill('QA preview note')
             download(preview.get_by_text('下载试算表', exact=True), '试算，未入账')
             for choice in ('取消', '清空'):
                 preview.get_by_text('清空试算', exact=True).click()

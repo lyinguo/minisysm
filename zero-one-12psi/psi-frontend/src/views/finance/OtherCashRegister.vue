@@ -4,9 +4,11 @@ import { ElMessage } from 'element-plus'
 import { OtherExpenseDocAPI, OtherIncomeDocAPI } from '@/apis/finance/otherDocuments'
 import GoodSearchForm from '@/components/goodSearchConpoent/GoodSearchForm.vue'
 import type { SearchFormData, GoodSearchConfig } from '@/components/goodSearchConpoent/type'
+import CashReview from './CashReview.vue'
 import { usePageRevisit } from '@/composables/usePageRevisit'
 
 type RecordRow = {
+  id: string
   number: string; time: string; customer?: string; supplier?: string; account?: string; frame?: string
   people?: string; user?: string; data?: string; examine: number; nucleus: number
   total: number; actual: number; money: number; writeOffAmount?: number
@@ -108,7 +110,7 @@ usePageRevisit(load)
         <el-button :loading="busy" @click="load">刷新</el-button>
       </div>
     </header>
-    <p>这里仅供查单。单据审核状态不能证明资金已经到账或付出，请核对账户流水。</p>
+    <p>点“详情”核对账户、审核入账或撤销。历史单据缺少凭据时只可查阅。</p>
     <el-table v-loading="busy" :data="rows" height="100%" empty-text="没有符合条件的记录，可重置筛选后再查">
       <el-table-column label="单号 / 日期" min-width="200">
         <template #default="{ row }">{{ row.number }}<small>{{ row.time }}</small></template>
@@ -151,6 +153,8 @@ usePageRevisit(load)
         <dt>制单人</dt><dd>{{ selected.user || '—' }}</dd>
         <dt>备注</dt><dd>{{ selected.data || '无' }}</dd>
       </dl>
+      <CashReview v-if="opened && selected?.id" :id="selected.id" :kind="income ? 'income' : 'expense'"
+        @changed="opened = false; load()" @discarded="opened = false; load()" />
     </el-dialog>
   </section>
 </template>

@@ -24,7 +24,7 @@ export function queryPeriods(params: {
   pageSize: number
 }): Promise<PeriodRecordPageRespVO> {
   const http = useHttp()
-  return http.get<PeriodRecordPageRespVO>(currBaseUrl + '/query', { params }) as Promise<PeriodRecordPageRespVO>
+  return http.get<PeriodRecordPageRespVO>(currBaseUrl + '/query', params) as Promise<PeriodRecordPageRespVO>
 }
 
 /**

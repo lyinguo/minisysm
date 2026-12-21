@@ -1,6 +1,5 @@
 package com.zeroone.star.finance.controller;
 
-import com.zeroone.star.finance.entity.Ice;
 import com.zeroone.star.finance.service.IIceService;
 import com.zeroone.star.finance.service.IOtherIncomeService;
 import com.zeroone.star.project.dto.PageDTO;
@@ -8,6 +7,7 @@ import com.zeroone.star.project.dto.j8.finance.otherincome.*;
 import com.zeroone.star.project.j8.finance.OtherIncomeApis;
 import com.zeroone.star.project.query.j8.finance.otherincome.OtherIncomeQuery;
 import com.zeroone.star.project.vo.JsonVO;
+import com.zeroone.star.project.components.cash.CashLedger;
 import io.swagger.annotations.Api;
 import io.swagger.annotations.ApiOperation;
 import io.swagger.annotations.ApiParam;
@@ -44,7 +44,9 @@ import java.util.stream.Collectors;
 @RestController
 @RequestMapping("/finance/other-income")
 @Api(tags = "资金管理 - 其它收入单")
-public class OtherIncomeController implements OtherIncomeApis {
+public class OtherIncomeController extends com.zeroone.star.project.components.cash.CashEndpoints implements OtherIncomeApis {
+    @Override protected CashLedger.Kind kind() { return CashLedger.Kind.INCOME; }
+
 
     private static final Logger log = LoggerFactory.getLogger(OtherIncomeController.class);
 
@@ -88,9 +90,9 @@ public class OtherIncomeController implements OtherIncomeApis {
     public JsonVO<String> addIncome(@Validated @RequestBody AddOtherIncomeDTO dto) {
         String id;
         try {
-            id = incomeOrderService.addIncomeOrder(dto);
+            id = saveIncome(dto,null);
         } catch (IllegalArgumentException e) {
-            return JsonVO.fail(e.getMessage());
+            return JsonVO.create(null,400,e.getMessage());
         }
         return JsonVO.success(id);
     }
@@ -106,7 +108,8 @@ public class OtherIncomeController implements OtherIncomeApis {
     @ApiOperation("修改收入单")
     public JsonVO<String> reviseIncome(@Validated @RequestBody AddOtherIncomeDTO dto) {
         try {
-            String id = otherIncomeService.reviseOtherIncome(dto);
+            if (dto.getId()==null || dto.getId().trim().isEmpty()) return JsonVO.create(null,400,"请选择收入单");
+            String id = saveIncome(dto,dto.getId());
             return JsonVO.success(id);
         } catch (Exception e) {
             log.error("revise failed", e);
@@ -115,11 +118,12 @@ public class OtherIncomeController implements OtherIncomeApis {
     }
 
 
-    /**
-     * ice表服务
-     */
-    @Resource
-    private IIceService iceService;
+    private String saveIncome(AddOtherIncomeDTO d,String id) {
+        return cash.save(kind(),id,new CashLedger.Draft(d.getNumber(),d.getTime(),d.getFrame(),d.getPeople(),
+                d.getCustomer(),d.getAccount(),d.getTotal(),d.getActual(),d.getMoney(),d.getFile(),d.getData(),
+                d.getInfo().stream().map(l->new CashLedger.Line(l.getIet(),null,l.getMoney(),l.getData(),null))
+                        .collect(Collectors.toList())));
+    }
 
     /**
      * 5.审核/反审核收入单（支持批量）
@@ -149,6 +153,7 @@ public class OtherIncomeController implements OtherIncomeApis {
             if (idsObj instanceof List) {
                 @SuppressWarnings("unchecked")
                 List<Object> idList = (List<Object>) idsObj;
+                if (idList.contains(null)) return JsonVO.create(null,400,"单据编号不能为空");
                 ids = idList.stream()
                         .filter(id -> id != null)
                         .map(Object::toString)
@@ -184,49 +189,13 @@ public class OtherIncomeController implements OtherIncomeApis {
                 return JsonVO.fail(null);
             }
 
-            // 转换为Boolean类型（Ice实体中examine是Boolean类型）
-            Integer examineValue = examineInt;
-
-            log.info("examineOtherIncome: 开始批量更新审核状态, ids={}, examine={}", ids, examineValue);
-
-            // 查询所有需要更新的记录
-            List<Ice> iceList = iceService.listByIds(ids);
-
-            if (iceList == null || iceList.isEmpty()) {
-                log.warn("examineOtherIncome: 未找到对应的记录, ids={}", ids);
-                return JsonVO.fail(null);
-            }
-
-            if (iceList.size() != ids.size()) {
-                log.warn("examineOtherIncome: 部分记录未找到, 请求ids={}, 找到记录数={}", ids.size(), iceList.size());
-                return JsonVO.fail(null);
-            }
-
-            // 批量更新examine状态
-            // Only change the review status. Never write a stale copy of the account or amount.
-            boolean updateResult = iceService.lambdaUpdate()
-                    .in(Ice::getId, ids)
-                    .set(Ice::getExamine, examineValue)
-                    .update();
-
-            if (updateResult) {
-                log.info("examineOtherIncome: 批量更新成功, 更新记录数={}", iceList.size());
-
-                // 构建返回DTO（返回第一个更新的记录信息作为示例）
-                OtherIncomeCheckOrUncheckDTO resultDTO = new OtherIncomeCheckOrUncheckDTO();
-                // Ice的id是String类型，DTO的id也是String类型，直接赋值
-                resultDTO.setId(iceList.get(0).getId());
-                resultDTO.setExamine(examineInt);
-
-                return JsonVO.success(resultDTO);
-            } else {
-                log.error("examineOtherIncome: 批量更新失败");
-                return JsonVO.fail(null);
-            }
-
-        } catch (Exception e) {
-            log.error("examineOtherIncome: 更新审核状态时发生异常", e);
-            return JsonVO.fail(null);
+            cash.review(kind(),ids,examineInt==1,null);
+            OtherIncomeCheckOrUncheckDTO result = new OtherIncomeCheckOrUncheckDTO();
+            result.setId(ids.get(0));
+            result.setExamine(examineInt);
+            return JsonVO.success(result);
+        } catch (IllegalArgumentException rejected) {
+            return JsonVO.create(null,400,rejected.getMessage());
         }
     }
 
@@ -242,7 +211,7 @@ public class OtherIncomeController implements OtherIncomeApis {
             @RequestBody @ApiParam(value = "删除的id列表", required = true, example = "[\"ice001\",\"ice002\"]")
             List<String> ids) {
         try {
-            int n = otherIncomeService.batchDeleteOtherIncome(ids);
+            int n = cash.delete(kind(),ids).size();
             return JsonVO.success("已删除 " + n + " 条");
         } catch (IllegalStateException e) {
             return JsonVO.fail(e.getMessage());

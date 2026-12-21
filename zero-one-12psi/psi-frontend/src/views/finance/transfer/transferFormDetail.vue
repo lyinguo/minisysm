@@ -25,9 +25,8 @@ onMounted(load)
       <h3>{{ bill.number }} · {{ bill.time }} · ¥{{ bill.total }}</h3>
       <p>以下为原单信息，实际转账请核对两个账户的流水。</p>
       <el-table :data="bill.allotInfoDTOList || []" empty-text="这张单据没有可查看的明细">
-        <!-- The legacy detail API returns source in tat and destination in account. -->
-        <el-table-column prop="tat" label="转出账户" min-width="145" />
-        <el-table-column prop="account" label="转入账户" min-width="145" />
+        <el-table-column prop="account" label="转出账户" min-width="145" />
+        <el-table-column prop="tat" label="转入账户" min-width="145" />
         <el-table-column prop="money" label="金额（元）" align="right" min-width="110" />
         <el-table-column prop="settle" label="结算号" min-width="110" />
         <el-table-column prop="data" label="备注" min-width="110" />

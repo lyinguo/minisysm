@@ -7,6 +7,7 @@ import com.zeroone.star.project.dto.j8.finance.otherexpense.*;
 import com.zeroone.star.project.j8.finance.OtherExpenseApis;
 import com.zeroone.star.project.query.j8.finance.othexpense.OtherExpenseQuery;
 import com.zeroone.star.project.vo.JsonVO;
+import com.zeroone.star.project.components.cash.CashLedger;
 import com.zeroone.star.project.vo.ResultStatus;
 import io.swagger.annotations.Api;
 import io.swagger.annotations.ApiOperation;
@@ -20,6 +21,7 @@ import org.springframework.web.multipart.MultipartFile;
 import javax.annotation.Resource;
 import java.util.Collections;
 import java.util.List;
+import java.util.stream.Collectors;
 
 /**
  * 其它支出单controller层
@@ -39,7 +41,9 @@ import java.util.List;
 @RestController
 @RequestMapping("/finance/other-expense")
 @Api(tags = "资金管理 - 其它支出单")
-public class OtherExpenseController implements OtherExpenseApis {
+public class OtherExpenseController extends com.zeroone.star.project.components.cash.CashEndpoints implements OtherExpenseApis {
+    @Override protected CashLedger.Kind kind() { return CashLedger.Kind.EXPENSE; }
+
     @Resource
     private OtherExpenseService otherExpenseService;
 
@@ -82,21 +86,24 @@ public class OtherExpenseController implements OtherExpenseApis {
     @PostMapping("/add")
     @ApiOperation("新增支出单")
     public JsonVO<String> addOtherExpense(@RequestBody @Validated OtherExpenseViewSampleDTO dto) {
-        // dto 内封装了主表与子表数据
-        // 调用 Service 层处理业务逻辑
-        OtherExpenseViewDTO main = dto.getOtherExpense();
-        List<OtherExpenseInfoViewDTO> details = dto.getOtherExpenseInfoList();
+        return saveExpense(dto,false);
+    }
 
+    private JsonVO<String> saveExpense(OtherExpenseViewSampleDTO dto,boolean update) {
+        OtherExpenseViewDTO d=dto.getOtherExpense();
+        List<OtherExpenseInfoViewDTO> lines=dto.getOtherExpenseInfoList();
+        if (d==null || lines==null || update && (d.getId()==null || d.getId().trim().isEmpty()))
+            return JsonVO.create(null,400,"请核对支出单和明细");
+        if (lines.stream().anyMatch(l->l==null || (l.getSource()!=null && !l.getSource().isEmpty() && !"0".equals(l.getSource()))))
+            return JsonVO.create(null,400,"关联采购费用请在原业务单据中处理");
         try {
-            boolean ok = otherExpenseService.addOtherExpense(main, details);
-            if (ok) {
-                return JsonVO.success("新增支出单成功");
-            } else {
-                return JsonVO.create("新增支出单失败", ResultStatus.SERVER_ERROR);
-            }
-        } catch (RuntimeException e) {
-            // 捕获 Service 抛出的校验异常，并返回前端
-            return JsonVO.fail(e.getMessage());
+            return JsonVO.success(cash.save(kind(),update?d.getId():null,new CashLedger.Draft(
+                    d.getNumber(),d.getTime(),d.getFrame(),d.getPeople(),d.getSupplier(),d.getAccount(),
+                    d.getTotal(),d.getActual(),d.getMoney(),d.getFile(),d.getData(),
+                    lines.stream().map(l->new CashLedger.Line(l.getIet(),null,l.getMoney(),l.getData(),null))
+                            .collect(Collectors.toList()))));
+        } catch (IllegalArgumentException rejected) {
+            return JsonVO.create(null,400,rejected.getMessage());
         }
     }
 
@@ -109,20 +116,7 @@ public class OtherExpenseController implements OtherExpenseApis {
     @PutMapping("/update")
     @ApiOperation("修改支出单")
     public JsonVO<String> updateOtherExpense(@RequestBody @Validated OtherExpenseViewSampleDTO dto) {
-        OtherExpenseViewDTO main = dto.getOtherExpense();
-        List<OtherExpenseInfoViewDTO> details = dto.getOtherExpenseInfoList();
-
-        try {
-            boolean ok = otherExpenseService.updateOtherExpense(main, details);
-            if (ok) {
-                return JsonVO.success("修改支出单成功");
-            } else {
-                return JsonVO.create("修改支出单失败", ResultStatus.SERVER_ERROR);
-            }
-        } catch (RuntimeException e) {
-            // 捕获 Service 抛出的校验异常，并返回前端
-            return JsonVO.fail(e.getMessage());
-        }
+        return saveExpense(dto,true);
     }
 
     /**
@@ -138,8 +132,12 @@ public class OtherExpenseController implements OtherExpenseApis {
             @RequestBody
             @ApiParam(value = "支出单id列表", required = true, example = "[\"1\",\"2\"]") List<String> ids,
             @RequestParam("approve") boolean approve) {
-        boolean ok = otherExpenseService.examineOtherExpense(ids, approve);
-        return ok ? JsonVO.success("操作单据成功") : JsonVO.fail("操作单据失败");
+        try {
+            cash.review(kind(),ids,approve,null);
+            return JsonVO.success("操作单据成功");
+        } catch (IllegalArgumentException rejected) {
+            return JsonVO.create(null,400,rejected.getMessage());
+        }
     }
 
     /**
@@ -152,7 +150,12 @@ public class OtherExpenseController implements OtherExpenseApis {
     @ApiOperation("批量删除支出单")
     public JsonVO<String> deleteExpenseForm(@RequestBody @ApiParam(value = "删除的id列表", required = true, example = "[\"1\" , \"2\" ]") List<String> ids) {
         //调用service
-        return oceService.deleteOtherExpenseForm(ids);
+        try {
+            cash.delete(kind(),ids);
+            return JsonVO.success("删除成功");
+        } catch (IllegalArgumentException rejected) {
+            return JsonVO.create(null,400,rejected.getMessage());
+        }
 
     }
 

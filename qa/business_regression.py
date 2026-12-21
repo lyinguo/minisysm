@@ -12,6 +12,13 @@ from acceptance import QA, ROOT, read_state
 
 
 GROUPS = {
+    'cash': [
+        'transfer_preview --ledger',
+        'transfer_preview',
+        'other_cash --browser --require-posting',
+        'cash_operations',
+        'period_cash',
+    ],
     'staff': [
         'acceptance users',
         'acceptance auth',

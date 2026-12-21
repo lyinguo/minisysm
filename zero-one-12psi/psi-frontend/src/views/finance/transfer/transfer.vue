@@ -1,69 +1,79 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { loadAccountOptions, type AccountOption } from '@/apis/finance/masterData'
+import { computed, ref } from 'vue'
+import { label, today, useCashDraft } from '../cashDraft'
+import CashReview from '../CashReview.vue'
 import { generateBillNumber } from '@/utils/billNumber'
 import TransferFormDetail from './transferFormDetail.vue'
 
 defineProps<{ source?: string | number | null }>()
-const number = generateBillNumber('ZZD')
-const accounts = ref<AccountOption[]>([])
-const loading = ref(false)
+const number = ref(generateBillNumber('ZZD'))
+const date = ref(today())
+const { busy: loading, error, options, saved, load, save } = useCashDraft('transfer')
+const accounts = computed(() => options.value?.accounts || [])
 const from = ref('')
 const to = ref('')
 const amount = ref('')
+const choices = computed(() => accounts.value.map(item => ({ value: item.id, label: label(item) })))
 const find = (id: string) => accounts.value.find(item => item.id === id)
 const origin = computed(() => find(from.value))
 const destination = computed(() => find(to.value))
 const prompt = computed(() => {
   if (!origin.value || !destination.value) return '先选转出和转入账户，再填写金额。'
   if (from.value === to.value) return '请选择两个不同的账户。'
-  if (!/^\d{1,10}(?:\.\d{1,2})?$/.test(amount.value) || Number(amount.value) <= 0) return '请填写大于零的金额，最多两位小数。'
-  if (Number(amount.value) > origin.value.账户余额) return '转出账户余额不足，请减少金额。'
+  if (!/^\d{1,8}(?:\.\d{1,2})?$/.test(amount.value) || Number(amount.value) <= 0) return '请填写大于零的金额，最多两位小数。'
+  if (Number(amount.value) > Number(origin.value.balance)) return '转出账户余额不足，请减少金额。'
   return ''
 })
 const money = (value: number) => '¥' + value.toFixed(2)
 const after = (balance: number, direction: number) =>
   money((Math.round(balance * 100) + direction * Math.round(Number(amount.value) * 100)) / 100)
-async function load() {
-  loading.value = true
-  try { accounts.value = await loadAccountOptions() }
-  catch { accounts.value = [] }
-  finally { loading.value = false }
+function create() {
+  if (prompt.value || !options.value) return
+  save({
+    number: number.value, time: date.value, total: Number(amount.value),
+    frame: options.value.frame, user: options.value.user, examine: 0, file: '[]',
+    allotInfoList: [{ account: from.value, tat: to.value, money: Number(amount.value), settle: '', data: '' }]
+  })
 }
-onMounted(load)
+function another() {
+  from.value = to.value = amount.value = saved.value = ''
+  number.value = generateBillNumber('ZZD')
+  date.value = today()
+  load()
+}
 </script>
 
 <template>
   <section class="transfer-preview">
-    <el-alert type="warning" :closable="false" show-icon
-      title="正式转账已暂停。旧单可能重复扣款，请先核对两边的账户流水。这里仅供试算，不会转钱或保存单据。" />
+    <el-alert v-if="error" type="error" :closable="false" :title="error" />
+    <el-alert v-else type="info" :closable="false" title="用于自己账户之间的调账。保存不扣款，审核后才更新系统余额，不会发起银行转账。" />
     <TransferFormDetail v-if="source" :id="String(source)" />
+    <template v-else-if="saved">
+      <CashReview :id="saved" @discarded="another" kind="transfer" />
+      <el-button @click="another">新建转账单</el-button>
+    </template>
     <template v-else>
       <header>
         <h3>转账后，两个账户各剩多少？</h3>
-        <label>试算编号<el-input readonly :title="number" :model-value="number" /></label>
+        <label>单据日期<el-date-picker v-model="date" type="date" value-format="YYYY-MM-DD" :clearable="false" /></label>
+        <label>转账单号<el-input readonly :title="number" :model-value="number" /></label>
       </header>
       <div v-loading="loading" class="accounts">
         <label>从哪个账户转出
-          <el-select v-model="from" filterable clearable placeholder="选择转出账户">
-            <el-option v-for="item in accounts" :key="item.id" :disabled="to === item.id" :value="item.id"
-              :label="item.账户名称 + ' · ' + item.账户编号" />
-          </el-select>
-          <span v-if="origin">当前 {{ money(origin.账户余额) }} <strong v-if="!prompt">→ 预计 {{ after(origin.账户余额, -1) }}</strong></span>
+          <el-select-v2 v-model="from" class="cash-account" :options="choices" filterable clearable placeholder="选择转出账户" />
+          <span v-if="origin">当前 {{ money(Number(origin.balance)) }} <strong v-if="!prompt">→ 预计 {{ after(Number(origin.balance), -1) }}</strong></span>
         </label>
         <label>转入哪个账户
-          <el-select v-model="to" filterable clearable placeholder="选择转入账户">
-            <el-option v-for="item in accounts" :key="item.id" :disabled="from === item.id" :value="item.id"
-              :label="item.账户名称 + ' · ' + item.账户编号" />
-          </el-select>
-          <span v-if="destination">当前 {{ money(destination.账户余额) }} <strong v-if="!prompt">→ 预计 {{ after(destination.账户余额, 1) }}</strong></span>
+          <el-select-v2 v-model="to" class="cash-account" :options="choices" filterable clearable placeholder="选择转入账户" />
+          <span v-if="destination">当前 {{ money(Number(destination.balance)) }} <strong v-if="!prompt">→ 预计 {{ after(Number(destination.balance), 1) }}</strong></span>
         </label>
-        <label>金额（元）<el-input v-model.trim="amount" clearable placeholder="填写试算金额" inputmode="decimal" /></label>
+        <label>金额（元）<el-input v-model.trim="amount" clearable placeholder="填写金额" inputmode="decimal" /></label>
       </div>
       <footer>
         <span v-if="!loading && !accounts.length">没有可用账户。<el-button link type="primary" @click="load">重新加载</el-button></span>
         <span v-else aria-live="polite">{{ prompt || '以上为试算结果，账户余额未变。' }}</span>
         <el-button @click="from = ''; to = ''; amount = ''">清空试算</el-button>
+        <el-button type="primary" :disabled="!!prompt || !date" :loading="loading" @click="create">保存草稿</el-button>
       </footer>
     </template>
   </section>

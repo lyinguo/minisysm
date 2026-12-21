@@ -17,6 +17,8 @@ BASE = '/basic_information/supplier/'
 
 def exercise(page, suite):
     assert suite.state['basic_port'] == 18021
+    from purchase_posting_acceptance import PurchasePostingSuite
+    cash = PurchasePostingSuite(suite.state)
     problems = []
     page.on('pageerror', lambda e: problems.append(e.name))
 
@@ -25,6 +27,8 @@ def exercise(page, suite):
         path = urlsplit(req.url).path
         if not req.url.startswith(ROOT + '/'):
             route.abort()
+        elif path == '/api/finance/other-expense/cash-options' and req.method == 'GET':
+            route.fulfill(json=cash.request('GET',path[4:],service='finance'))
         elif path.startswith('/api' + BASE) or path == '/api/basic_information/customer/ownership-options':
             request = Request('http://127.0.0.1:18021' + req.url[len(ROOT + '/api'):],
                               method=req.method, data=req.post_data_buffer, headers={
