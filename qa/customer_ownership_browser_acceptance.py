@@ -50,6 +50,29 @@ def exercise(page, suite):
                  and u['login'] and len(u['login']) > 5)
     grid = page.locator('.routerPage .sys-area')
     grid.locator('.el-table__row').first.wait_for()
+    dialog = page.locator('.el-dialog:visible')
+    panel = dialog.locator('.customer-export')
+    download_button = panel.get_by_role('button', name=re.compile('下载 Excel'))
+    grid.get_by_text('导入 / 导出', exact=True).click()
+    dialog.get_by_role('tab', name='导出数据').click()
+    expect(panel.get_by_text('还没有勾选客户')).to_be_visible()
+    expect(download_button).to_be_disabled()
+    panel.get_by_text('当前页', exact=False).first.click()
+    page_rows = grid.locator('.el-table__row')
+    expect(panel.locator('tbody tr')).to_have_count(page_rows.count())
+    page.set_viewport_size({'width': 390, 'height': 844})
+    assert panel.evaluate('(e) => e.scrollWidth <= e.clientWidth')
+    with page.expect_download() as current:
+        download_button.click()
+    sheet = load_workbook(BytesIO(current.value.path().read_bytes())).active
+    assert sheet.max_row == page_rows.count() + 1
+    assert [cell.value for cell in sheet['A'][1:]] == panel.locator('tbody td:first-child span').all_text_contents()
+    assert sheet.auto_filter.ref == 'A1:G' + str(sheet.max_row)
+    panel.get_by_role('button', name='返回列表', exact=True).click()
+    dialog.wait_for(state='hidden')
+    page.set_viewport_size({'width': 1440, 'height': 900})
+    expect(grid.locator('.el-table__row .el-checkbox.is-checked')).to_have_count(0)
+    print('PASS empty selection, explicit current page, narrow viewport and Excel match')
     if grid.locator('button.btn-next:enabled').count():
         with page.expect_response('**/customer/query-all*') as result:
             grid.locator('button.btn-next').click()
@@ -63,7 +86,6 @@ def exercise(page, suite):
         grid.get_by_text('仅看归属待核实').click()
     number = 'QAB' + uuid4().hex[:12]
     grid.get_by_role('button', name='新增', exact=True).click()
-    dialog = page.locator('.el-dialog:visible')
     dialog.get_by_placeholder('请输入客户名称').fill(number)
     expect(dialog.get_by_text('保存后自动生成')).to_be_visible()
     expect(dialog.get_by_placeholder('请输入客户编号')).to_have_count(0)
@@ -129,6 +151,16 @@ def exercise(page, suite):
     search.fill(number)
     with page.expect_response('**/customer/query-all*'):
         grid.get_by_text('仅看归属待核实').click()
+    row.locator('.el-checkbox').click()
+    grid.get_by_text('导入 / 导出', exact=True).click()
+    expect(panel.locator('p.pending')).to_contain_text('1 家客户的归属待核实')
+    expect(panel.locator('tbody')).to_contain_text('组织不一致')
+    with page.expect_download() as mismatch:
+        download_button.click()
+    mismatch_sheet = load_workbook(BytesIO(mismatch.value.path().read_bytes())).active
+    assert mismatch_sheet['F2'].value == '组织不一致'
+    panel.get_by_role('button', name='返回列表', exact=True).click()
+    dialog.wait_for(state='hidden')
     row.get_by_text('去分配', exact=False).click()
     expect(dialog.locator('.el-alert')).to_contain_text(other['login'])
     dialog.get_by_text('由我跟进').click()
@@ -145,7 +177,7 @@ def exercise(page, suite):
         dialog.get_by_text('下载模板', exact=True).click()
     book = load_workbook(BytesIO(download.value.path().read_bytes()))
     imported = number + 'I'
-    book.active.append([None, imported])
+    book.active.append([None, imported, '零售', '常规等级', None, None, None, None, None, None, '验收备注'])
     stream = BytesIO()
     book.save(stream)
     with page.expect_file_chooser() as chooser:
@@ -164,14 +196,22 @@ def exercise(page, suite):
         grid.get_by_text('仅看归属待核实').click()
     grid.locator('.el-table__row').filter(has_text=imported).locator('.el-checkbox').click()
     grid.get_by_text('导入 / 导出', exact=True).click()
-    dialog.get_by_role('tab', name='导出数据').click()
+    expect(dialog.get_by_role('tab', name='导出数据')).to_have_attribute('aria-selected', 'true')
+    expect(panel.locator('tbody tr')).to_have_count(1)
+    expect(panel.locator('tbody')).to_contain_text(imported_code)
+    expect(panel.locator('tbody')).to_contain_text(me['login'])
+    expect(download_button).to_contain_text('1 家')
     with page.expect_download() as download:
-        dialog.locator('.export-button-container').click()
+        download_button.click()
     sheet = load_workbook(BytesIO(download.value.path().read_bytes())).active
     headings, exported = list(sheet.values)
+    assert headings == ('客户编号', '客户名称', '客户类别', '客户等级', '所属组织', '跟进人', '备注')
+    assert sheet['A2'].data_type == 's' and sheet.column_dimensions['A'].width >= len(imported_code)
+    assert sheet.auto_filter.ref == 'A1:G2'
     data = dict(zip(headings, exported))
     assert data['客户编号'] == imported_code and me['login'] in data['跟进人']
     assert organizations[me['frame']] in data['所属组织']
+    assert data['备注'] == '验收备注' and data['客户类别'] == '零售' and data['客户等级'] == '常规等级'
     print('PASS exported workbook contains the selected customer, real department and login')
 
     page.goto(ROOT + '/sales-booking', wait_until='domcontentloaded')

@@ -131,16 +131,17 @@
             <template #customercell="{ prop, row }">
               <template v-if="prop === 'organization'">
                 <span v-if="!directory">{{ loadingDirectory ? '加载中…' : '暂不可用' }}</span>
-                <span v-else-if="directory.paths.has(row.organization)">{{ directory.paths.get(row.organization) }}</span>
-                <span v-else class="pending-owner">{{ row.organization ? '组织待核实' : '未分配组织' }}</span>
+                <span v-else :class="{ 'pending-owner': !directory.paths.has(row.organization) }">
+                  {{ departmentLabel(directory, row.organization) }}
+                </span>
               </template>
               <template v-else-if="prop === 'ownerUser'">
                 <span v-if="!directory">{{ loadingDirectory ? '加载中…' : '暂不可用' }}</span>
                 <template v-else-if="directory.matches(row.organization, row.ownerUser)">
-                  {{ directory.users.get(row.ownerUser)?.label }}
+                  {{ ownerLabel(directory, row.organization, row.ownerUser) }}
                 </template>
                 <el-button v-else-if="row.id" link class="pending-owner" @click="handleView(row)">
-                  {{ directory.users.has(row.ownerUser) && directory.paths.has(row.organization) ? '组织不一致' : '跟进人待核实' }}
+                  {{ ownerLabel(directory, row.organization, row.ownerUser) }}
                   · 去分配
                 </el-button>
               </template>
@@ -327,7 +328,7 @@
   <!-- 批量操作对话框 -->
   <el-dialog
     v-model="batchDialogVisible"
-    title="批量操作"
+    title="客户导入与导出"
     width="min(680px, 94vw)"
     @close="handleBatchDialogClose"
     :close-on-click-modal="false"
@@ -359,12 +360,16 @@
 
       <!-- 导出数据标签页 -->
       <el-tab-pane label="导出数据" name="export">
-        <div class="export-content" @click="handleExportData">
-          <div class="export-button-container">
-            <el-icon class="export-icon"><Refresh /></el-icon>
-            <span class="export-text">导出数据</span>
-          </div>
-        </div>
+        <CustomerExportPanel
+          v-if="batchDialogVisible && batchActiveTab === 'export'"
+          :rows="tablePageData.rows ?? []"
+          :selected="selectedCustomers"
+          :directory="directory"
+          :loading="loadingDirectory || loadingList"
+          :failed="listFailed"
+          @close="handleBatchDialogClose"
+          @retry="reloadPage"
+        />
       </el-tab-pane>
     </el-tabs>
   </el-dialog>
@@ -376,7 +381,8 @@ import '../styles/common-styles.css'
 import { ref, reactive, computed, onMounted, onUnmounted, shallowRef } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import OwnershipFields from './OwnershipFields.vue'
-import { buildDirectory, type Directory } from './ownership'
+import CustomerExportPanel from './CustomerExportPanel.vue'
+import { buildDirectory, departmentLabel, ownerLabel, type Directory } from './ownership'
 import { Search, Plus, Collection, Refresh, RefreshLeft } from '@element-plus/icons-vue'
 import NormalTable from '@/components/normaltable/NormalTable.vue'
 import {
@@ -386,7 +392,7 @@ import {
   type MyTableOperationsBtn
 } from '@/components/normaltable/type'
 import { CustomerAPI, type CustomerQuery } from '@/apis/basicdata/customer'
-import { downloadCustomerTemplate, parseCustomerWorkbook, exportCustomers } from '@/utils/customerWorkbook'
+import { downloadCustomerTemplate, parseCustomerWorkbook } from '@/utils/customerWorkbook'
 
 // 接口定义 - 本地使用的Customer类型（与API返回的Customer不同）
 interface Customer {
@@ -420,6 +426,7 @@ const dropdownVisible = ref(false)
 const directory = shallowRef<Directory | null>(null)
 const loadingDirectory = ref(false)
 const loadingList = ref(false)
+const listFailed = ref(false)
 const batchOwner = reactive({ organization: '', ownerUser: '' })
 const originalOwner = ref<{ organization: string; ownerUser: string } | null>(null)
 const originalWarning = computed(() => {
@@ -674,8 +681,11 @@ async function loadCustomerList() {
         remark: row.remark ?? ''
       }))
     }
+    listFailed.value = false
   } catch (error) {
-    if (version === listRequest) ElMessage.error(error instanceof Error ? error.message : '加载客户列表失败')
+    if (version !== listRequest) return
+    listFailed.value = true
+    ElMessage.error(error instanceof Error ? error.message : '加载客户列表失败')
   } finally {
     if (version === listRequest) loadingList.value = false
   }
@@ -1037,6 +1047,7 @@ function handleRefresh() {
 
 // 批量操作相关函数
 function handleBatch() {
+  batchActiveTab.value = selectedCustomers.value.length ? 'export' : 'import'
   batchOwner.organization = ''
   batchOwner.ownerUser = ''
   batchDialogVisible.value = true
@@ -1073,19 +1084,6 @@ function handleUploadTemplate() {
     }
   }
   fileInput.click()
-}
-
-function handleExportData() {
-  if (selectedCustomers.value.length === 0) {
-    ElMessage.warning('请先选择要导出的客户')
-    return
-  }
-  const options = directory.value
-  if (!options) return ElMessage.warning('请先加载组织和用户资料')
-  exportCustomers(selectedCustomers.value.map(row => ({
-    ...row, department: options.paths.get(row.organization) || '待核实',
-    owner: options.matches(row.organization, row.ownerUser) ? options.users.get(row.ownerUser)?.label : '待核实'
-  })))
 }
 </script>
 
@@ -1330,41 +1328,6 @@ function handleExportData() {
   display: flex;
   gap: 12px;
   justify-content: center;
-}
-
-/* 导出数据样式 */
-.export-content {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 200px;
-  cursor: pointer;
-}
-
-.export-button-container {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 20px;
-  border: 1px dashed #dcdfe6;
-  border-radius: 4px;
-  width: 150px;
-  transition: all 0.3s ease;
-}
-
-.export-button-container:hover {
-  border-color: #409eff;
-  color: #409eff;
-}
-
-.export-icon {
-  font-size: 32px;
-  margin-bottom: 10px;
-  transform: rotate(180deg);
-}
-
-.export-text {
-  font-size: 14px;
 }
 
 /* 响应式设计 */

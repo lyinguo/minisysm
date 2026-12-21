@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { utils, write } from 'xlsx'
-import { customerHeaders, parseCustomerWorkbook } from './customerWorkbook'
+import { customerExportSheet, customerHeaders, parseCustomerWorkbook } from './customerWorkbook'
 
 function workbook(rows: unknown[][]): ArrayBuffer {
   const book = utils.book_new()
@@ -26,5 +26,25 @@ describe('customer Excel import', () => {
   })
   it('rejects an empty template', () => {
     expect(() => parseCustomerWorkbook(workbook([customerHeaders]))).toThrow('1 至 500')
+  })
+})
+
+describe('customer Excel export', () => {
+  it('only includes the seven list columns and preserves text including leading zeroes', () => {
+    const row = {
+      code: '00012345678901234567', name: '客户名称', category: '批发', level: '一级',
+      department: '总公司 / 华东大区 / 上海销售一部', owner: '同名（sales1）', remark: '=1+2',
+      id: 'internal', bank_account: 'private'
+    }
+    const sheet = customerExportSheet([row])
+    expect(utils.sheet_to_json(sheet, { header: 1 })).toEqual([
+      ['客户编号', '客户名称', '客户类别', '客户等级', '所属组织', '跟进人', '备注'],
+      [row.code, row.name, row.category, row.level, row.department, row.owner, row.remark]
+    ])
+    expect(sheet.A2.t).toBe('s')
+    expect(sheet.G2.f).toBeUndefined()
+    expect(sheet['!cols']?.[0].wch).toBeGreaterThan(row.code.length)
+    expect(sheet['!cols']?.[4].wch).toBeGreaterThan(28)
+    expect(sheet['!autofilter']?.ref).toBe('A1:G2')
   })
 })

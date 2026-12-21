@@ -6,6 +6,7 @@ import ElementPlus, { ElMessage } from 'element-plus'
 const http = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), post: vi.fn() }))
 vi.mock('@/plugins/http', () => ({ useHttp: () => http }))
 import CustomerList from './CustomerList.vue'
+import CustomerExportPanel from './CustomerExportPanel.vue'
 import { buildDirectory } from './ownership'
 
 const options = {
@@ -110,6 +111,42 @@ describe('customer details', () => {
       state.handleAdd()
       expect(state.customerForm).toMatchObject({ organization: '', ownerUser: '' })
       expect(state.originalWarning).toBe('')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+})
+
+describe('customer export preview', () => {
+  it('uses current list values and blocks stale, missing or unverified data', async () => {
+    const row = {
+      id: 'current', code: '001', name: '客户甲', organization: 'b', ownerUser: 'u2',
+      category: '零售', level: '常规'
+    }
+    const directory = buildDirectory(options)
+    const wrapper = mount(CustomerExportPanel, {
+      props: {
+        rows: [row], selected: [{ ...row, id: 'another-page' }], directory,
+        loading: false, failed: false
+      },
+      global: { plugins: [ElementPlus] }
+    })
+    try {
+      const disabled = () => wrapper.get('.export-button-container').attributes('disabled') !== undefined
+      expect(disabled()).toBe(true)
+      await wrapper.setProps({ selected: [{ ...row, name: '过期', ownerUser: 'u1' }] })
+      expect(disabled()).toBe(false)
+      expect(wrapper.get('tbody').text()).toContain('客户甲')
+      expect(wrapper.get('tbody').text()).toContain('组织不一致')
+      expect(wrapper.get('tbody').text()).not.toContain('sales1')
+      await wrapper.setProps({ loading: true })
+      expect(disabled()).toBe(true)
+      await wrapper.setProps({ loading: false, directory: null })
+      expect(disabled()).toBe(true)
+      await wrapper.get('.notice button').trigger('click')
+      expect(wrapper.emitted('retry')).toHaveLength(1)
+      await wrapper.setProps({ directory, failed: true })
+      expect(disabled()).toBe(true)
     } finally {
       wrapper.unmount()
     }

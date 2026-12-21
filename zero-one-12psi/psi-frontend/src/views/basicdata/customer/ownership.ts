@@ -30,3 +30,14 @@ export function buildDirectory(data: CustomerOwnershipOptions) {
 }
 
 export type Directory = ReturnType<typeof buildDirectory>
+
+export function departmentLabel(directory: Directory, organization: string) {
+  return directory.paths.get(organization) || (organization ? '组织待核实' : '未分配组织')
+}
+
+export function ownerLabel(directory: Directory, organization: string, ownerUser: string) {
+  if (directory.matches(organization, ownerUser)) {
+    return directory.users.get(ownerUser)?.label || '跟进人待核实'
+  }
+  return directory.users.has(ownerUser) && directory.paths.has(organization) ? '组织不一致' : '跟进人待核实'
+}

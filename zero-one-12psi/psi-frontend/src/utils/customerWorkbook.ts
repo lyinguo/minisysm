@@ -32,12 +32,36 @@ export function parseCustomerWorkbook(bytes: ArrayBuffer) {
   })
 }
 
-export function exportCustomers(rows: Record<string, any>[]) {
+// 客户名册只包含列表中的七项资料。导入模板另有联系人和银行信息。
+const exportColumns = [
+  ['code', '客户编号', 22],
+  ['name', '客户名称', 26],
+  ['category', '客户类别', 14],
+  ['level', '客户等级', 14],
+  ['department', '所属组织', 28],
+  ['owner', '跟进人', 22],
+  ['remark', '备注', 28]
+] as const
+
+export type CustomerExportRow = Record<(typeof exportColumns)[number][0], string>
+
+export function customerExportSheet(rows: CustomerExportRow[]) {
+  const widths: number[] = exportColumns.map(([, , width]) => width)
+  const data = rows.map(row => exportColumns.map(([key], index) => {
+    // 编号按文本存储，中文按双倍宽度估算，超长备注不撑开整个工作表。
+    const text = String(row[key] ?? '')
+    const length = text.replace(/[^\x00-\x7f]/g, '  ').length
+    widths[index] = Math.max(widths[index], Math.min(length + 4, 56))
+    return text
+  }))
+  const sheet = utils.aoa_to_sheet([exportColumns.map(([, title]) => title), ...data])
+  sheet['!cols'] = widths.map(wch => ({ wch }))
+  sheet['!autofilter'] = { ref: sheet['!ref']! }
+  return sheet
+}
+
+export function exportCustomers(rows: CustomerExportRow[]) {
   const book = utils.book_new()
-  utils.book_append_sheet(book, utils.json_to_sheet(rows.map(row => ({
-    客户编号: row.code ?? row.number ?? '', 客户名称: row.name ?? '', 客户类别: row.category ?? '',
-    客户等级: row.level ?? row.grade ?? '', 所属组织: row.department, 跟进人: row.owner,
-    备注: row.remark ?? row.memo ?? ''
-  }))), '客户')
+  utils.book_append_sheet(book, customerExportSheet(rows), '客户')
   writeFileXLSX(book, '客户数据.xlsx')
 }
