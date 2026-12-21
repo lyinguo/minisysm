@@ -2,6 +2,7 @@
 from decimal import Decimal
 from io import BytesIO
 import json
+from uuid import uuid4
 from urllib.parse import urlencode
 from urllib.request import Request
 from zipfile import ZipFile
@@ -9,6 +10,7 @@ from xml.etree import ElementTree
 
 from acceptance import QA, read_state, sql, literal
 from booking_receive_acceptance import ReceiveSuite
+from purchase_ui_acceptance import PurchaseUiSuite
 
 
 class PostedDetail(ReceiveSuite):
@@ -71,6 +73,28 @@ class PostedDetail(ReceiveSuite):
                 self.export(kind, filters, expected | {ret}, [title + '单', title + '退货单', partner, location])
                 return ['Real posted documents only, partner and warehouse names, day boundary, tax totals, return filter and XLSX contents']
             self.case('detail.' + kind + '_query_and_export', details)
+
+        def scope():
+            admin = self.token
+            account, user, _ = self.new_user()
+            org = self.state['frame_id']
+            other = uuid4().hex
+            sql(self.state, "INSERT INTO frame(id,pid,name,sort) VALUES(" + literal(other) + ",'0','QA Report Scope',0)")
+            examples = [('procurement', self.field('buy', f['receipts'][0], 'number')),
+                        ('sales', self.field('sell', f['sale'], 'number'))]
+            try:
+                self.token = PurchaseUiSuite.login(self, user)
+                for kind, number in examples:
+                    assert len(self.rows(kind, number=number)) == 1, kind + ' own organization'
+                sql(self.state, 'UPDATE `user` SET frame=' + literal(other) + ' WHERE id=' + literal(account))
+                for kind, number in examples:
+                    assert not self.rows(kind, number=number), kind + ' other organization'
+                    self.export(kind, {'number': number}, set(), [])
+            finally:
+                self.token = admin
+                sql(self.state, 'UPDATE `user` SET frame=' + literal(org) + ' WHERE id=' + literal(account))
+            return ['Current organization is evaluated on each query and XLSX export with the same token']
+        self.case('detail.live_organization_read_and_export', scope)
 
         def lifecycle():
             self.setup()

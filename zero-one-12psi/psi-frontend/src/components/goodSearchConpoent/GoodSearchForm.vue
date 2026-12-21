@@ -237,7 +237,7 @@
         <div class="filter-actions">
           <el-button v-if="collapsible" link type="primary" :aria-expanded="expanded"
             @click="expanded = !expanded">
-            {{ expanded ? '收起筛选' : '更多筛选' }}{{ advancedCount ? '（已选 ' + advancedCount + ' 项）' : '' }}
+            {{ expanded ? '收起筛选' : advancedLabel }}{{ advancedCount ? '（已选 ' + advancedCount + ' 项）' : '' }}
           </el-button>
           <el-button type="primary" :icon="Search" @click="handleSearch">搜索</el-button>
           <el-button :icon="RefreshLeft" @click="resetAndSearch">重置</el-button>
@@ -513,8 +513,10 @@ const collapsible = computed(() => {
     c.showCustomer, c.showWarehouse, c.showAccount].filter(Boolean).length
   return !!c.inline && primary >= 3 && advancedKeys.value.length >= 2
 })
+const advancedLabel = computed(() => advancedKeys.value.includes('sortType') ? '日期与排序' : '更多筛选')
 const advancedCount = computed(() => advancedKeys.value.filter(key => {
   const value = formData[key]
+  if (key === 'sortType' && value === '单据排序') return false
   return Array.isArray(value) ? value.length > 0 : value != null && value !== ''
 }).length)
 

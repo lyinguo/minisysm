@@ -78,7 +78,12 @@ public class ProcurementDetailFormController implements ProcurementDetailReportA
             return excel;
         }).collect(Collectors.toList());
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            excel.export("采购明细表", out, ProcurementDetailFormExcel.class, excelList);
+            // Empty filters and organization scopes still need a valid workbook with column headings.
+            if (excelList.isEmpty()) {
+                com.alibaba.excel.EasyExcel.write(out, ProcurementDetailFormExcel.class).sheet("采购明细表").doWrite(excelList);
+            } else {
+                excel.export("采购明细表", out, ProcurementDetailFormExcel.class, excelList);
+            }
             String filename = URLEncoder.encode("采购明细表-" +
                     DateTime.now().toString("yyyyMMddHHmmssS") + ".xlsx","UTF-8");
             HttpHeaders headers = new HttpHeaders();

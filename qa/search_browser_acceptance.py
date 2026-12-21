@@ -244,6 +244,17 @@ def check_warehouse(page, content, path):
             visible = totals.nth(index).inner_text().replace('¥', '').replace(',', '')
             assert Decimal(visible) == abs(expected), (path, 'incorrect tax-inclusive subtotal', flag)
         if rows:
+            guide = page.locator('.page-guide')
+            assert '只统计已审核的' in guide.inner_text()
+            expect(guide.get_by_role('button', name='查订单到货进度' if 'purchase' in path else '查订单发货进度')).to_be_visible()
+            badge = content.locator('.grid-table .kind').first
+            assert badge.evaluate("el => el.getClientRects().length === 1"), path
+            content.locator('.grid-table').get_by_role('button', name='详情', exact=True).first.click()
+            info = page.locator('.line-detail:visible')
+            expect(info).to_contain_text(rows[0]['number'])
+            expect(info).to_contain_text('税额')
+            page.keyboard.press('Escape')
+            expect(info).to_have_count(0)
             with page.expect_download(timeout=15000) as file:
                 content.get_by_role('button', name='导出全部结果').click()
             download = file.value

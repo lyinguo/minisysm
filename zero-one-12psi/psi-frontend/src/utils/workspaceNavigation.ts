@@ -76,6 +76,21 @@ const guides: Record<string, UsageGuide> = {
   '/fund-account': { group: '基础资料', summary: '维护收付款使用的资金账户，区分期初余额和业务产生的当前余额。', steps: ['新增账户并核对名称、编号、组织和期初余额。', '收款、付款和转账时选择对应资金账户。', '通过账户流水核对业务发生后的余额。'], note: '已有业务流水后不要用修改期初余额来调整当前余额。' }
 }
 export function usageGuide(path: string): UsageGuide {
+  if (path === '/report/purchase/detail' || path === '/report/sales/detail') {
+    const purchase = path === '/report/purchase/detail'
+    const subject = purchase ? '采购入库' : '销售出库'
+    const partner = purchase ? '供应商' : '客户'
+    return {
+      group: '报表查询',
+      summary: `只统计已审核的${subject}和退货。点“详情”查看单价、折扣和税额。`,
+      steps: [
+        `按商品、单号、${partner}或仓库搜索。不填条件可查看全部记录。`,
+        '展开“更多筛选”可选日期和单据类型。只看退货时选退货单，再点搜索。',
+        '底部分开显示本页的含税金额。导出会包含符合条件的所有页。'
+      ],
+      note: '草稿和已反审核的单据不计入明细。历史资料缺失时请按单号查原单。'
+    }
+  }
   const workflow = workflowGuide(path)
   if (workflow) return workflow
   if (path === '/sales-order') return {

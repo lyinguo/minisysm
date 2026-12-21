@@ -74,6 +74,7 @@ def check(page, kind):
     empty, _, _ = query(search.click, 0)
     assert empty == []
     number.fill('')
+    content.get_by_role('button', name='日期与排序', exact=True).click()
     content.locator('.searchFrom .el-select').last.click()
     page.locator('.el-select-dropdown__item:visible').get_by_text('商品排序', exact=True).click()
     for label, text in [('单据开始日期', '2000-01-01'), ('单据结束日期', '2099-12-31')]:

@@ -26,11 +26,13 @@ const entries = computed(() =>
 const relatedPage = computed(() =>
   relatedAction(route.path, new Set(entries.value.map(entry => entry.path)))
 )
-const fromOrder = computed(() => {
+const nextAction = computed(() => {
   if (Object.keys(route.query).length) return
   const options: Record<string, { path: string; label: string }> = {
     '/purchase-order': { path: '/purchase-booking-report', label: '已有采购订单？按订单收货' },
-    '/sales-order': { path: '/sales-booking-report', label: '已有销售订单？按订单发货' }
+    '/sales-order': { path: '/sales-booking-report', label: '已有销售订单？按订单发货' },
+    '/report/purchase/detail': { path: '/report/purchase/order-followup', label: '查订单到货进度' },
+    '/report/sales/detail': { path: '/report/sales/order-followup', label: '查订单发货进度' }
   }
   const option = options[route.path]
   if (option && entries.value.some(entry => entry.path === option.path)) return option
@@ -61,8 +63,8 @@ watch(
         <template v-else>
           <h1 :data-area="guide.group">{{ title }}</h1>
           <p>{{ guide.summary }}
-            <el-button v-if="fromOrder" link type="primary" class="from-order"
-              @click="router.push(fromOrder.path)">{{ fromOrder.label }} →</el-button>
+            <el-button v-if="nextAction" link type="primary" class="from-order"
+              @click="router.push(nextAction.path)">{{ nextAction.label }} →</el-button>
           </p>
         </template>
       </div>

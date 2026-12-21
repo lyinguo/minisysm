@@ -72,7 +72,12 @@ public class SalesDetailFormController implements SalesDetailReportApi {
         }).collect(Collectors.toList());
 
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            excel.export("销售明细表", out, SalesDetailFormExcel.class, excelList);
+            // Empty filters and organization scopes still need a valid workbook with column headings.
+            if (excelList.isEmpty()) {
+                com.alibaba.excel.EasyExcel.write(out, SalesDetailFormExcel.class).sheet("销售明细表").doWrite(excelList);
+            } else {
+                excel.export("销售明细表", out, SalesDetailFormExcel.class, excelList);
+            }
             String filename = URLEncoder.encode("销售明细表-" +
                     DateTime.now().toString("yyyyMMddHHmmssS") + ".xlsx","UTF-8");
             HttpHeaders headers = new HttpHeaders();
