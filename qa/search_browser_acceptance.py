@@ -132,6 +132,19 @@ def check_filters(page, content, path):
             query(page, endpoint, reset.click, reset=True)
     for field in fields.all():
         expect(field).to_have_value('')
+    if path == '/transfer-account-report':
+        # The simplified page keeps both filters visible next to the number lookup.
+        header = content.locator('.transfer-register header')
+        expect(header.get_by_placeholder('开始日期')).to_be_visible()
+        expect(header.get_by_placeholder('结束日期')).to_be_visible()
+        header.locator('.el-select').click()
+        choose = page.locator('.el-select-dropdown__item:visible').get_by_text('未审核', exact=True)
+        req = query(page, endpoint, choose.click, marker='examine=0')
+        assert parse_qs(urlsplit(req.url).query)['examine'] == ['0']
+        req = query(page, endpoint, reset.click, marker='examine=', reset=True)
+        assert 'examine' not in parse_qs(urlsplit(req.url).query)
+        expect(header.get_by_text('全部审核状态', exact=True)).to_be_visible()
+        return
     more = content.get_by_text('更多筛选', exact=True).first
     more.click()
     panel = page.locator('.el-popover:visible, .dropdown-content:visible, .filter-panel:visible')
