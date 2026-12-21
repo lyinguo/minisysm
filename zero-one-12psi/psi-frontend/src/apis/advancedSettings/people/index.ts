@@ -55,7 +55,7 @@ export function getPersonnelList(params: {
  */
 export function getPersonnelDetail(id: string): Promise<PersonnelDetailJsonVO> {
   const http = useHttp()
-  return http.get<PersonnelDetailJsonVO>(currBaseUrl + '/detail', { params: { id } }) as Promise<PersonnelDetailJsonVO>
+  return http.get<PersonnelDetailJsonVO>(currBaseUrl + '/detail', { id }) as Promise<PersonnelDetailJsonVO>
 }
 
 /**

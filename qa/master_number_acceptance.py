@@ -4,6 +4,7 @@ import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
+from urllib.error import HTTPError
 from urllib.request import Request
 from uuid import uuid4
 
@@ -23,17 +24,21 @@ def login(page, suite):
         path = urlsplit(req.url).path
         if not req.url.startswith(ROOT + '/'):
             route.abort()
-        elif path in ('/api/c1-systemparameters/sys/get-msg', '/api/c1-systemparameters/sys/put-msg'):
+        elif path.startswith(('/api/basic_information/', '/api/account/', '/api/goods/',
+                              '/api/c1-systemparameters/personnel/', '/api/c1-systemparameters/sys/')):
+            c1 = path.startswith('/api/c1-systemparameters/')
             assert suite.state['c1_port'] == 18091
-            body = req.post_data_json if req.method == 'PUT' else None
-            route.fulfill(json=suite.request(req.method, path[len('/api/c1-systemparameters'):], body))
-        elif path.startswith(('/api/basic_information/', '/api/account/', '/api/goods/')):
-            request = Request('http://127.0.0.1:18021' + req.url[len(ROOT + '/api'):],
+            prefix, port = ('/api/c1-systemparameters', 18091) if c1 else ('/api', 18021)
+            request = Request(f'http://127.0.0.1:{port}' + req.url[len(ROOT + prefix):],
                               method=req.method, data=req.post_data_buffer, headers={
                                   'Content-Type': req.headers.get('content-type', 'application/json'),
                                   'Authorization': 'Bearer ' + suite.token})
-            with suite.opener.open(request, timeout=25) as response:
-                route.fulfill(json=json.load(response))
+            try:
+                with suite.opener.open(request, timeout=25) as response:
+                    route.fulfill(json=json.load(response))
+            except HTTPError as exc:
+                print('HTTP', exc.code, req.method, path)
+                route.fulfill(status=exc.code, body=exc.read())
         elif req.method not in ('GET', 'HEAD') and path != '/api/login/auth-login':
             route.abort()
         else:

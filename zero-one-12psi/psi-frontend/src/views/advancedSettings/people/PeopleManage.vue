@@ -46,8 +46,10 @@
     <el-table :data="tableRows" height="calc(100% - 90px)" border @selection-change="onSelectionChange">
       <el-table-column type="selection" align="center" width="48" fixed="left" />
       <el-table-column prop="name" label="人员名称" align="center" width="140" />
-      <el-table-column prop="number" label="人员编号" align="center" width="140" />
-      <el-table-column prop="orgName" label="所属组织" align="center" width="160" />
+      <el-table-column prop="number" label="人员编号" align="center" width="186" />
+      <el-table-column prop="orgName" label="所属组织" align="center" width="180" show-overflow-tooltip>
+        <template #default="{ row }">{{ organizations.find(o => o.value === row.orgName)?.label || row.orgName }}</template>
+      </el-table-column>
       <el-table-column prop="sex" label="人员性别" align="center" width="100">
         <template #default="{ row }">{{ row.sex === 1 ? '男' : row.sex === 0 ? '女' : '' }}</template>
       </el-table-column>
@@ -58,7 +60,7 @@
       <el-table-column label="相关操作" align="center" width="200" fixed="right">
         <template #default="{ row }">
           <el-button-group>
-            <el-button size="small" type="primary" @click="openDialogForEdit(row)">详情</el-button>
+            <el-button size="small" type="primary" @click="openDialogForEdit(row)">编辑</el-button>
             <el-button size="small" type="danger" @click="handleDelete(row)">删除</el-button>
           </el-button-group>
         </template>
@@ -93,13 +95,9 @@
                 
                 <!-- 所属组织 - 必填 -->
                 <el-form-item label="所属组织" prop="orgId" class="required-field">
-                  <el-tree-select 
-                    v-model="form.orgId" 
-                    :data="orgTree" 
-                    :props="treeSelectProps" 
-                    placeholder="请选择所属组织"
-                    check-strictly 
-                  />
+                  <el-select v-model="form.orgId" filterable placeholder="请选择所属组织">
+                    <el-option v-for="item in organizations" :key="item.value" :value="item.value" :label="item.label" />
+                  </el-select>
                 </el-form-item>
                 
                 <!-- 联系电话 -->
@@ -115,9 +113,8 @@
               
               <!-- 右侧列 -->
               <div class="form-column">
-                <!-- 人员编号 - 必填 -->
-                <el-form-item label="人员编号" prop="number" class="required-field">
-                  <el-input v-model="form.number" placeholder="请输入人员编号" />
+                <el-form-item label="人员编号">
+                  <span>{{ form.id ? form.number : '保存后自动生成' }}</span>
                 </el-form-item>
                 
                 <!-- 人员性别 -->
@@ -144,7 +141,7 @@
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="handleSubmit">保存</el-button>
+        <el-button type="primary" :loading="saving" @click="handleSubmit">保存</el-button>
       </template>
     </el-dialog>
 
@@ -153,9 +150,9 @@
       <el-tabs v-model="batchTab">
         <el-tab-pane label="导入数据" name="import">
           <ul class="import-tip">
-            <li>1. 下载模板并按要求录入数据。</li>
-            <li>2. 上传编辑好的模板文件。</li>
-            <li class="highlight-important">请使用系统提供的标准模板，确保格式正确</li>
+            <li>1. 填写人员名称、组织名称和性别（男或女）。</li>
+            <li>2. 如有同名组织，请从“组织对照”复制组织 ID 填入所属组织列。</li>
+            <li class="highlight-important">人员编号留空自动生成。保留 people 工作表和表头，只需重传失败行。</li>
           </ul>
           
           <el-divider />
@@ -210,7 +207,7 @@ import {
   exportPersonnel,
   importPersonnel 
 } from '@/apis/advancedSettings/people'
-import { getOrganizationTree } from '@/apis/advancedSettings/organization'
+import { useMasterOptions } from '@/composables/useMasterOptions'
 import type { PersonnelAddDTO, PersonnelEditDTO, PeopleImportErrorDTO } from '@/apis/advancedSettings/people/type'
 
 // 搜索表单数据
@@ -258,14 +255,8 @@ const form = reactive<any>({
   more: {} 
 })
 
-// 组织树数据
-const orgTree = ref<any[]>([])
-// 树选择器配置
-const treeSelectProps = { 
-  value: 'id', 
-  label: 'name', 
-  children: 'children' 
-}
+const organizations = useMasterOptions('department')
+const saving = ref(false)
 
 // 批量操作对话框相关状态
 const batchVisible = ref(false)
@@ -274,17 +265,7 @@ const batchTab = ref('import')
 // 表单验证规则
 const rules: FormRules = {
   name: [{ required: true, message: '请输入人员名称', trigger: 'blur' }],
-  number: [{ required: true, message: '请输入人员编号', trigger: 'blur' }],
   orgId: [{ required: true, message: '请选择所属组织', trigger: 'change' }]
-}
-
-/**
- * 获取组织树数据
- */
-const fetchOrg = () => {
-  getOrganizationTree().then(res => { 
-    if (res.code === 10000) orgTree.value = res.data || [] 
-  })
 }
 
 /**
@@ -382,7 +363,7 @@ const openDialogForAdd = () => {
  * 打开编辑人员对话框
  */
 const openDialogForEdit = (row: any) => {
-  dialogTitle.value = '详情'
+  dialogTitle.value = '编辑人员'
   getPersonnelDetail(row.id).then(res => {
     if (res.code === 10000 && res.data) {
       const d: any = res.data
@@ -411,17 +392,22 @@ const openDialogForEdit = (row: any) => {
  * 提交表单（新增或编辑）
  */
 const handleSubmit = () => {
-  if (!formRef.value) return
+  if (!formRef.value || saving.value) return
   formRef.value.validate((valid) => {
-    if (!valid) return
+    if (!valid || saving.value) return
+    if (!form.name.trim()) {
+      ElMessage.warning('请填写人员名称')
+      return
+    }
+    saving.value = true
     if (form.id) {
       // 修改人员
       const updateData: PersonnelEditDTO = {
         id: form.id,
-        name: form.name,
+        name: form.name.trim(),
         number: form.number,
         frame: form.orgId || '',
-        sex: String(form.sex),
+        sex: form.sex === 1 ? '男' : '女',
         tel: form.tel || '',
         add: form.address || '',
         card: form.idCard || '',
@@ -435,14 +421,13 @@ const handleSubmit = () => {
         } else { 
           ElMessage.error(res.message || '保存失败') 
         }
-      }).catch(() => ElMessage.error('保存失败'))
+      }).catch(() => ElMessage.error('保存失败')).finally(() => { saving.value = false })
     } else {
       // 新增人员
       const addData: PersonnelAddDTO = {
-        name: form.name,
-        number: form.number,
+        name: form.name.trim(),
         frame: form.orgId || '',
-        sex: String(form.sex),
+        sex: form.sex === 1 ? '男' : '女',
         tel: form.tel || '',
         add: form.address || '',
         card: form.idCard || '',
@@ -456,7 +441,7 @@ const handleSubmit = () => {
         } else { 
           ElMessage.error(res.message || '保存失败') 
         }
-      }).catch(() => ElMessage.error('保存失败'))
+      }).catch(() => ElMessage.error('保存失败')).finally(() => { saving.value = false })
     }
   })
 }
@@ -521,18 +506,8 @@ const handleImport = async (file: File) => {
     const formData = new FormData()
     formData.append('file', file)
     
-    console.log('准备上传文件信息:', {
-      name: file.name,
-      size: file.size,
-      type: file.type,
-      lastModified: new Date(file.lastModified)
-    })
-    
     const res = await importPersonnel(formData)
-    console.log('完整导入响应:', res)
-    
     if (res.code === 10000) {
-      ElMessage.success('导入成功')
       batchVisible.value = false
       fetchPeople(1)
       
@@ -552,15 +527,6 @@ const handleImport = async (file: File) => {
       ElMessage.error(res.message || '导入失败')
     }
   } catch (error: any) {
-    console.error('导入失败详情:', error)
-    
-    // 更详细的错误分析
-    if (error.response) {
-      console.error('响应数据:', error.response.data)
-      console.error('响应状态:', error.response.status)
-      console.error('响应头:', error.response.headers)
-    }
-    
     handleImportError(error)
   }
 }
@@ -579,15 +545,11 @@ const showImportErrors = (errors: PeopleImportErrorDTO[]) => {
       
       let solution = ""
       if (error.field === 'sex') {
-        if (['男', 'male', 'Male', 'M'].includes(String(error.value))) {
-          solution = "→ 请改为填写数字：1"
-        } else if (['女', 'female', 'Female', 'F'].includes(String(error.value))) {
-          solution = "→ 请改为填写数字：0"
-        } else if (error.value === '-1') {
-          solution = "→ 性别不能为空，请填写 0(女) 或 1(男)"
-        } else {
-          solution = "→ 请填写 0(女) 或 1(男)"
-        }
+        solution = "请填写男或女"
+      } else if (error.field === 'frame') {
+        solution = '组织不存在或名称重复，请从组织对照表复制 ID'
+      } else if (error.field === 'number') {
+        solution = "编号重复，请留空自动生成或核对旧编号"
       } else if (error.message?.includes('empty')) {
         // 修复：使用 error.message 而不是 message
         solution = "→ 该字段不能为空"
@@ -660,7 +622,6 @@ const handleImportError = (error: any) => {
  * 上传前验证和处理
  */
 const beforeUpload = (file: File) => {
-  console.log('文件上传前验证:', file)
   
   // 检查文件类型
   const validTypes = [
@@ -692,42 +653,18 @@ const beforeUpload = (file: File) => {
   return false // 返回 false 阻止自动上传
 }
 
-/**
- * 下载模板 - 使用后端提供的Excel模板
- */
-const downloadTemplate = () => { 
-  // 直接使用后端提供的模板URL
-  const templateUrl = '/template/people-import.xlsx'
-  
-  ElMessageBox.alert(`
-模板下载说明：
-
-1. 请使用系统提供的标准Excel模板
-2. 严格按照模板中的格式填写数据
-3. 不要修改表头行的字段名称
-4. 确保所有必填字段都有值
-
-点击确定开始下载模板文件。
-  `, '下载模板', {
-    confirmButtonText: '确定下载',
-    customClass: 'template-download-dialog',
-    beforeClose: (action, instance, done) => {
-      if (action === 'confirm') {
-        // 创建隐藏的链接进行下载
-        const link = document.createElement('a')
-        link.href = templateUrl
-        link.target = '_blank'
-        link.download = '人员导入模板.xlsx'
-        document.body.appendChild(link)
-        link.click()
-        document.body.removeChild(link)
-        
-        ElMessage.success('模板下载开始，请稍候...')
-      }
-      done()
-    }
-  })
+const downloadTemplate = async () => {
+  const XLSX = await import('xlsx')
+  const workbook = XLSX.utils.book_new()
+  const sheet = XLSX.utils.aoa_to_sheet([['人员名称', '人员编号', '所属组织', '性别', '联系电话', '联系地址', '身份证号', '备注']])
+  sheet['!cols'] = [18, 24, 24, 10, 20, 28, 26, 24].map(wch => ({ wch }))
+  XLSX.utils.book_append_sheet(workbook, sheet, 'people')
+  const directory = XLSX.utils.aoa_to_sheet([['组织路径', '组织 ID'], ...organizations.value.map(item => [item.label, item.value])])
+  directory['!cols'] = [{ wch: 48 }, { wch: 40 }]
+  XLSX.utils.book_append_sheet(workbook, directory, '组织对照')
+  XLSX.writeFile(workbook, '人员导入模板.xlsx')
 }
+
 /**
  * 导出选中数据 - 直接调用，添加详细日志
  */
@@ -834,7 +771,6 @@ const onPageChange = (p: number) => {
 
 // 组件挂载后初始化数据
 onMounted(() => { 
-  fetchOrg()
   fetchPeople(1) 
 })
 </script>

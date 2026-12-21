@@ -62,32 +62,76 @@ std::string PersonnelDAO::queryConditionBuilder(const PersonnelQuery::Wrapper& q
 }
 
 
+namespace {
+    // All writes, including Excel rows carrying a legacy code, use the same counter lock.
+    std::string personnelNumber(SqlSession& session, const std::string& supplied) {
+        session.executeUpdate("INSERT INTO psi_customer_number_sequence(sequence_key,last_issued) "
+            "VALUES ('people',0) ON DUPLICATE KEY UPDATE last_issued=last_issued");
+        auto sequence = session.executeQueryNumerical(
+            "SELECT GREATEST(last_issued, CAST(DATE(UTC_TIMESTAMP() + INTERVAL 8 HOUR) AS UNSIGNED)*1000000) "
+            "FROM psi_customer_number_sequence WHERE sequence_key='people' FOR UPDATE");
+        if (sequence < 20000101000000ULL || sequence > 99991231999999ULL) return {};
+        auto first = supplied.find_first_not_of(" \t\r\n");
+        const bool automatic = first == std::string::npos;
+        std::string code;
+        if (!automatic) code = supplied.substr(first, supplied.find_last_not_of(" \t\r\n") - first + 1);
+        for (;;) {
+            if (automatic) {
+                if (sequence % 1000000 == 999999) return {};
+                const auto digits = std::to_string(++sequence);
+                code = "RY" + digits.substr(0, 8) + "-" + digits.substr(8);
+            }
+            SqlParams key;
+            SQLPARAMS_PUSH(key, "s", std::string, code);
+            if (session.executeQueryNumerical("SELECT COUNT(*) FROM people WHERE TRIM(number)=?", key) == 0) break;
+            if (!automatic) return {};
+        }
+        if (automatic && session.executeUpdate("UPDATE psi_customer_number_sequence SET last_issued=" +
+                std::to_string(sequence) + " WHERE sequence_key='people'") != 1) return {};
+        return code;
+    }
+}
+
 bool PersonnelDAO::insert(const PersonnelFileDO& one)
 {
     SqlSession session;
-    std::string sql = R"(
-        INSERT INTO people
-        (`id`,`name`, `py`, `number`, `frame`, `sex`, `tel`, `add`, `card`, `data`, `more`)
-        SELECT ?, ?, ?, ?, f.id, ?, ?, ?, ?, ?, ?
-        FROM frame f
-        WHERE f.name = ?
-    )";
-    
-    // ��������б�
-    SqlParams params;
-    SQLPARAMS_PUSH(params, "s", std::string, one.getId());
-    SQLPARAMS_PUSH(params, "s", std::string, one.getName());
-    SQLPARAMS_PUSH(params, "s", std::string, one.getPy());
-    SQLPARAMS_PUSH(params, "s", std::string, one.getNumber());
-    SQLPARAMS_PUSH(params, "i", int, static_cast<int>(one.getSex()));
-    SQLPARAMS_PUSH(params, "s", std::string, one.getTel());
-    SQLPARAMS_PUSH(params, "s", std::string, one.getAdd());
-    SQLPARAMS_PUSH(params, "s", std::string, one.getCard());
-    SQLPARAMS_PUSH(params, "s", std::string, one.getData());
-    SQLPARAMS_PUSH(params, "s", std::string, one.getMore());
-    SQLPARAMS_PUSH(params, "s", std::string, one.getFrame());
-    int result = session.executeUpdate(sql, params);
-    return result > 0;
+    session.beginTransaction();
+    try {
+        const std::string code = personnelNumber(session, one.getNumber());
+        if (code.empty()) {
+            session.rollbackTransaction();
+            return false;
+        }
+        // Forms send a frame ID. Legacy workbooks use a unique organization name.
+        std::string sql = R"(
+            INSERT INTO people
+            (`id`,`name`,`py`,`number`,`frame`,`sex`,`tel`,`add`,`card`,`data`,`more`)
+            SELECT ?, ?, ?, ?, f.id, ?, ?, ?, ?, ?, ?
+            FROM frame f WHERE f.id=? OR f.name=?
+        )";
+        SqlParams params;
+        SQLPARAMS_PUSH(params, "s", std::string, one.getId());
+        SQLPARAMS_PUSH(params, "s", std::string, one.getName());
+        SQLPARAMS_PUSH(params, "s", std::string, one.getPy());
+        SQLPARAMS_PUSH(params, "s", std::string, code);
+        SQLPARAMS_PUSH(params, "i", int, static_cast<int>(one.getSex()));
+        SQLPARAMS_PUSH(params, "s", std::string, one.getTel());
+        SQLPARAMS_PUSH(params, "s", std::string, one.getAdd());
+        SQLPARAMS_PUSH(params, "s", std::string, one.getCard());
+        SQLPARAMS_PUSH(params, "s", std::string, one.getData());
+        SQLPARAMS_PUSH(params, "s", std::string, one.getMore());
+        SQLPARAMS_PUSH(params, "s", std::string, one.getFrame());
+        SQLPARAMS_PUSH(params, "s", std::string, one.getFrame());
+        if (session.executeUpdate(sql, params) != 1) {
+            session.rollbackTransaction();
+            return false;
+        }
+        session.commitTransaction();
+        return true;
+    } catch (...) {
+        session.rollbackTransaction();
+        throw;
+    }
 }
 
 bool PersonnelDAO::updateById(const std::shared_ptr<PersonnelFileDO>& po)
@@ -95,21 +139,19 @@ bool PersonnelDAO::updateById(const std::shared_ptr<PersonnelFileDO>& po)
     SqlSession session;
     std::string sql = R"(
         UPDATE people
-        SET name=?, py=?, number=?, frame=?, sex=?, tel=?, add=?, card=?, data=?, more=?
+        SET name=?, frame=(SELECT id FROM frame WHERE id=? OR name=?), sex=?, tel=?, `add`=?, card=?, data=?
         WHERE id=?
     )";
 
     SqlParams params;
     SQLPARAMS_PUSH(params, "s", std::string, po->getName());
-    SQLPARAMS_PUSH(params, "s", std::string, po->getPy());
-    SQLPARAMS_PUSH(params, "s", std::string, po->getNumber());
+    SQLPARAMS_PUSH(params, "s", std::string, po->getFrame());
     SQLPARAMS_PUSH(params, "s", std::string, po->getFrame());
     SQLPARAMS_PUSH(params, "i", int, static_cast<int>(po->getSex()));
     SQLPARAMS_PUSH(params, "s", std::string, po->getTel());
     SQLPARAMS_PUSH(params, "s", std::string, po->getAdd());
     SQLPARAMS_PUSH(params, "s", std::string, po->getCard());
     SQLPARAMS_PUSH(params, "s", std::string, po->getData());
-    SQLPARAMS_PUSH(params, "s", std::string, po->getMore());
     SQLPARAMS_PUSH(params, "s", std::string, po->getId());
 
     int result = session.executeUpdate(sql, params);
@@ -137,7 +179,7 @@ PtrPersonnelFileDO PersonnelDAO::selectById(const string& id)
             p.`name`,
             p.`py`,
             p.`number`,
-            f.`name` AS `frame`,
+            p.`frame` AS `frame`,
             p.`sex`,
             p.`tel`,
             p.`add`,
@@ -181,12 +223,13 @@ bool PersonnelDAO::isFrameExist(const oatpp::String& frame)
 {
     if (!frame || frame->empty()) return false;
     SqlSession session;
-    std::string sql = "SELECT COUNT(*) FROM frame WHERE `name`=?";
+    std::string sql = "SELECT COUNT(*) FROM frame WHERE `id`=? OR `name`=?";
 
     SqlParams params;
     SQLPARAMS_PUSH(params, "s", std::string, frame->c_str());
+    SQLPARAMS_PUSH(params, "s", std::string, frame->c_str());
     uint64_t count = session.executeQueryNumerical(sql, params);
-    return count > 0;
+    return count == 1;
 }
 
 uint64_t PersonnelDAO::count(const PersonnelQuery::Wrapper& query)
