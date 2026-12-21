@@ -77,12 +77,13 @@
         >
         <template v-if="lines.length && !approved">
           <label class="bulk"
-            >统一出库仓库
+            >指定发货仓（可选）
             <el-select-v2
               :model-value="commonWarehouse"
               filterable
               :options="warehouseOptions"
-              placeholder="应用到全部商品"
+              clearable
+              placeholder="默认按库存自动配货"
               aria-label="统一出库仓库"
               :disabled="locked"
               :loading="choiceLoading"
@@ -103,6 +104,12 @@
           </el-checkbox-group>
         </el-popover>
       </div>
+      <div v-if="lines.length && !approved" class="allocation-help">
+        <span>默认优先从能发齐的仓库发货，单仓不够可分仓发。指定仓库后只从该仓发货，可调拨补足。</span>
+        <el-button link type="primary" :loading="planning" @click="refreshPlan()">刷新库存</el-button>
+        <el-button v-if="lines.some(l => l.warehouse)" link type="primary" :disabled="locked" @click="applyWarehouse('')">全部恢复自动</el-button>
+        <span v-if="planError" role="alert">{{ planError }}，暂时无法预估库存，订单仍可保存。</span>
+      </div>
       <OrderItemsEmpty
         v-if="!lines.length"
         :loading="loading"
@@ -118,15 +125,17 @@
             }}</small>
           </div>
           <label class="warehouse"
-            >出库仓库
-            <span v-if="approved">{{ line.warehouseName || warehouseLabel(line.warehouse) }}</span>
+            >发货方式
+            <span v-if="approved">{{ line.warehouse ? line.warehouseName || warehouseLabel(line.warehouse) : '按库存自动配货' }}</span>
             <el-select-v2
               v-else
-              v-model="line.warehouse"
+              :model-value="line.warehouse || undefined"
+              clearable
+              @change="value => line.warehouse = value || ''"
               filterable
               :disabled="locked"
               :options="warehouseOptions"
-              placeholder="选择仓库"
+              placeholder="自动配货"
               aria-label="销售仓库"
               :loading="choiceLoading"
             />
@@ -178,6 +187,10 @@
             @click="lines.splice(i, 1)"
             >移除</el-button
           >
+          <div v-if="!approved && plans[i]" class="allocation" :class="{short: plans[i].warning || plans[i].shortage || plans[i].moves.length}">
+            <strong v-if="!plans[i].warning && !plans[i].service">{{ line.warehouse ? '指定仓可发' : '各仓可发' }} {{ plans[i].available }} {{ line.unit }}</strong>
+            {{ describePlan(plans[i], line.unit) }}
+          </div>
           <div
             class="line-extras"
             v-if="columns.some((c) => !approved || c !== '行备注') || line.discount || line.remark"
@@ -289,6 +302,7 @@ import OperationPopTable from '@/components/operationpoptable/OperationPopTable.
 import SalesCustomerPicker from '../SalesCustomerPicker.vue'
 import OrderFulfillment from './OrderFulfillment.vue'
 import { usePageRevisit } from '@/composables/usePageRevisit'
+import { useStockPlan, describePlan } from './stockPlan'
 import { orderAmounts, orderFooter, restoreOrderFooter, reviewedLines } from './orderEditor'
 import { useSalesChoices, orderItems, type Choice } from '../salesChoices'
 import salesBookApi from '@/apis/sales/booking/salesBookApi'
@@ -421,6 +435,7 @@ const status = computed(() =>
             ? '修改未保存'
             : '已保存 · 待审核'
 )
+const { plans, loading: planning, error: planError, refresh: refreshPlan } = useStockPlan(lines, approved)
 const commonWarehouse = computed(() => {
   const first = lines.value[0]?.warehouse
   return first && lines.value.every((l) => l.warehouse === first) ? first : undefined
@@ -438,8 +453,8 @@ const issue = computed(() => {
   if (footer.value.arrival.slice(0, 10) < date.value) return '交货日期不能早于订单日期。'
   if (footer.value.pending) return '附件上传未完成，请重试或移除。'
   const warehouses = new Set(warehouseOptions.value.map((w) => w.value))
-  const count = lines.value.filter((row) => !warehouses.has(row.warehouse)).length
-  if (count) return '还有 ' + count + ' 行未选有效仓库，请统一选择或在商品行单独设置。'
+  const count = lines.value.filter((row) => row.warehouse && !warehouses.has(row.warehouse)).length
+  if (count) return '还有 ' + count + ' 行指定仓库已失效，请清空后自动配货或重新选择。'
   const i = lines.value.findIndex(
     (l) =>
       !l.goodsId ||
@@ -494,8 +509,8 @@ function addProducts(products: Product[]) {
   showProducts.value = false
 }
 function applyWarehouse(value: string) {
-  if (!locked.value && warehouseOptions.value.some((w) => w.value === value))
-    lines.value.forEach((l) => (l.warehouse = value))
+  if (!locked.value && (!value || warehouseOptions.value.some((w) => w.value === value)))
+    lines.value.forEach((l) => (l.warehouse = value || ''))
 }
 function applyTax() {
   if (!locked.value && tax.value != null) lines.value.forEach((l) => (l.taxRate = tax.value))
@@ -658,7 +673,7 @@ function enter() {
   if (id.value || route.query.orderId) void reload()
 }
 onMounted(enter)
-usePageRevisit(enter)
+usePageRevisit(() => { enter(); refreshPlan() })
 </script>
 
 <style scoped>
@@ -781,6 +796,25 @@ small,
 .warehouse span {
   line-height: 32px;
 }
+.allocation-help, .allocation {
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.allocation-help { color: var(--el-text-color-regular); margin: 6px 0 12px; }
+.allocation-help .el-button { margin: 0; }
+.allocation {
+  grid-column: 1/-1;
+  padding: 8px 12px;
+  background: var(--el-color-primary-light-9);
+  color: var(--el-color-primary-dark-2);
+  border-radius: 6px;
+}
+.allocation.short { background: var(--el-color-warning-light-9); color: var(--el-color-warning-dark-2); }
 .line-extras {
   grid-column: 1/-1;
 }

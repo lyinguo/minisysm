@@ -162,13 +162,83 @@ def linked_shipments(s):
     print('PASS 5 units, 10% discount, 13% tax, 2+3 shipments, concurrent drafts, stock/AR, reversal, release')
 
 
+def allocation_order(s,qty,warehouse=''):
+    b=s.body()
+    b.update(time='2026-11-15T00:00:00',examine=0)
+    b['items'][0].update(warehouse=warehouse,nums=qty,discount=0,tax=0)
+    saved=s.sale('POST','/sale/order/draft?withVersion=true',b)
+    order=saved['id']
+    s.sale('POST','/sale/order/saleOrdersVerify',dict(ids=[order],num=1,versions={order:saved['version']}))
+    return order
+
+
+def two_bins(s):
+    a,b=s.warehouse,uuid4().hex
+    sql(s.state,'INSERT INTO warehouse(id,name,number,frame) VALUES('+','.join(literal(x) for x in
+        [b,'QA-Second-'+b[:8],'W'+b[:10],s.state['frame_id']])+');')
+    for s.warehouse,qty in [(a,6),(b,3)]:
+        inbound,_=s.create_inbound(qty)
+        s.audit(inbound,1)
+    s.warehouse=a
+    return a,b
+
+
+def allocation(s):
+    from decimal import Decimal
+    s.fixture(0)
+    a,b=two_bins(s)
+    def preview(*rows):
+        return s.sale('POST','/sale/order/stock-plan',
+            [dict(goods=s.goods,unit='unit',attr='',warehouse=w,nums=q) for q,w in rows])
+    def bins(p,key='picks'):
+        return [(x['warehouse'],x['nums']) for x in p[key]]
+    p,=preview((5,''))
+    assert bins(p)==[(a,5)] and p['available']==9
+    p,q=preview((7,''),(2,a))
+    assert bins(p)==[(a,4),(b,3)] and bins(q)==[(a,2)]
+    p,=preview((10,a))
+    assert bins(p)==[(a,6)] and bins(p,'moves')==[(b,3)] and p['shortage']==1
+    assert s.request('POST','/sale/order/stock-plan',[dict(goods=s.goods,unit='unit',warehouse=uuid4().hex,nums=1)],'sale')['code']!=10000
+    order=allocation_order(s,10)
+    def remaining():
+        return s.sale('GET','/sale/order/approved?id='+order)['items'][0]
+    line=remaining()
+    assert line.get('warehouse','')=='' and bins(line['plan'])==[(a,6),(b,3)] and line['plan']['shortage']==1
+    def shipment(picks):
+        body=s.body()
+        body.update(source=order,items=[dict(body['items'][0],source=line['id'],warehouse=w,nums=q,discount=1,tax=0) for w,q in picks])
+        return body
+    def stocks():
+        return [Decimal(s.scalar('SELECT nums FROM room WHERE goods='+literal(s.goods)+' AND warehouse='+literal(w))) for w in (a,b)]
+    def reject(picks):
+        r=shipment(picks)
+        assert s.request('POST','/sale/form/addSale',r,'sale')['code']!=10000
+        assert s.scalar('SELECT COUNT(*) FROM sell WHERE number='+literal(r['number']))=='0'
+    reject([(a,6),(b,4)])
+    reject([(a,4),(a,3)])
+    assert stocks()==[6,3]
+    pending=s.create(dict(s.body(),items=[dict(s.body()['items'][0],warehouse=b,nums=2,discount=1)]))
+    reject([(a,6),(b,3)])
+    assert bins(remaining()['plan'])==[(a,6),(b,1)]
+    s.sale('DELETE','/sale/form/deleteSales',[pending])
+    doc=s.create(shipment([(a,6),(b,3)]))
+    assert remaining()['available']==1 and remaining()['plan']['shortage']==1
+    assert preview((1,''))[0]['shortage']==1 and stocks()==[6,3]
+    s.sale('POST','/sale/form/check?check=true',[doc])
+    assert s.post([doc])['code']==10000
+    assert stocks()==[0,0] and s.balance('customer',s.customer)==900
+    assert s.scalar('SELECT SUM(handle)=9 FROM sor_info WHERE pid='+literal(order))=='1'
+    assert s.post([doc],False)['code']==10000
+    assert stocks()==[6,3] and s.balance('customer',s.customer)==0
+    s.sale('POST','/sale/form/check?check=false',[doc])
+    s.sale('DELETE','/sale/form/deleteSales',[doc])
+    assert remaining()['available']==10 and bins(remaining()['plan'])==[(a,6),(b,3)]
+    print('PASS real 6+3 of 10, fixed warehouse transfer gap, duplicate SKU, drafts, stale stock, split shipment and reversal')
+
+
 def ui_posting(page,s,order,number,sale,second):
     from decimal import Decimal
     original=s.goods
-    for s.goods in [original,second]:
-        entry,_=s.create_inbound(4)
-        s.audit(entry,1)
-    s.goods=original
     bill=sql(s.state,'SELECT number FROM sell WHERE id='+literal(sale))
     page.wait_for_url('**/sales-order-report?**')
     assert sale in page.url
@@ -239,8 +309,97 @@ def ui_posting(page,s,order,number,sale,second):
     print('PASS browser check, audit and reverse restore both product stocks, source quantities, order state and receivable')
 
 
-def ui(page,s):
+def allocation_ui(page,s):
+    s.fixture(0)
+    a,b=two_bins(s)
+    product='QA-ALLOC-'+s.goods[:10]
+    customer='QA-CUST-'+s.customer[:10]
+    sql(s.state,'UPDATE goods SET name='+literal(product)+' WHERE id='+literal(s.goods)+';'
+        'UPDATE customer SET name='+literal(customer)+' WHERE id='+literal(s.customer)+';')
+    page.goto(ROOT+'/sales-booking',wait_until='domcontentloaded')
+    entry=page.locator('.sales-entry')
+    entry.locator('.customer-select input').first.click()
+    picker=page.locator('.customer-search-container:visible')
+    picker.get_by_placeholder('请输入客户名称').fill(customer)
+    expect(picker.locator('.el-table__row')).to_have_count(1)
+    picker.get_by_text('选用',exact=True).click()
+    entry.get_by_text('添加商品',exact=True).first.click()
+    search=page.get_by_placeholder('名称 / 编号 / 条码')
+    search.fill(product)
+    search.press('Enter')
+    page.locator('.el-table__row:visible').filter(has_text=product).first.locator('.el-checkbox').first.click()
+    page.get_by_text('确认选择（1）').click()
+    qty=entry.locator('.sale-line input[aria-label="数量"]')
+    qty.fill('10')
+    qty.press('Tab')
+    expect(entry.locator('.allocation')).to_contain_text('还缺 1 unit')
+    with page.expect_response('**/sale/order/draft*') as saved_order:
+        entry.get_by_role('button',name='保存订单',exact=True).click()
+    order=saved_order.value.json()['data']['id']
+    assert s.scalar('SELECT COUNT(*) FROM sor_info WHERE pid='+literal(order)+" AND warehouse='' AND nums=10")=='1'
+    entry.get_by_role('button',name='审核订单',exact=True).click()
+    panel=page.locator('.fulfillment:visible')
+    def show(identifier):
+        page.goto(ROOT+'/sales-booking?orderId='+identifier,wait_until='domcontentloaded')
+        expect(panel.locator('.allocation')).to_contain_text('还缺 1 unit')
+    expect(panel.locator('.allocation')).to_contain_text('发 6 unit')
+    expect(panel.locator('.allocation')).to_contain_text('发 3 unit')
+    expect(panel.get_by_text('开调拨单')).to_have_count(0)
+    panel.get_by_role('button',name='开销售单',exact=True).click()
+    page.wait_for_url('**/sales-order')
+    entries=page.locator('.el-table__row:visible').filter(has_text=product)
+    expect(entries).to_have_count(2)
+    expect(entries.first).to_contain_text('可开 6')
+    expect(entries.last).to_contain_text('可开 3')
+    with page.expect_response('**/sale/form/addSale') as saved:
+        page.get_by_role('button',name='保存草稿并去核对',exact=True).first.click()
+    doc=saved.value.json()['data']['id']
+    assert s.scalar('SELECT COUNT(DISTINCT warehouse)=2 AND COUNT(DISTINCT source)=1 AND SUM(nums)=9 FROM sell_info WHERE pid='+literal(doc))=='1'
+    page.wait_for_url('**/sales-order-report?**')
+    show(order)
+    expect(panel.get_by_role('button',name='开销售单',exact=True)).to_have_count(0)
+    panel.get_by_text('缺货转采购订单',exact=True).click()
+    page.wait_for_url('**/purchase-booking')
+    purchase=page.locator('.purchase-entry')
+    expect(purchase.locator('.line')).to_have_count(1)
+    expect(purchase.locator('.line input[aria-label="数量"]')).to_have_value('1.0000')
+    expect(purchase.get_by_text('＋ 选择或关联供货商')).to_have_count(1)
+    print('PASS browser multi-bin shipment from one source and only missing quantity copied to purchase')
+
+    s.fixture(0)
+    a,b=two_bins(s)
+    order=allocation_order(s,10,a)
+    show(order)
+    expect(panel.locator('.allocation')).to_contain_text('调入 3 unit')
+    panel.get_by_text('开调拨单',exact=True).click()
+    move=page.locator('.movement-workspace')
+    expect(move.locator('input[aria-label="调拨数量"]')).to_have_value('3')
+    with page.expect_response('**/transfer/documents') as created:
+        move.get_by_role('button',name='保存草稿',exact=True).click()
+    response=created.value.json()
+    assert response['code']==10000,response.get('message')
+    doc=s.store('GET','/transfer/documents/'+response['data'])
+    line,=doc['items']
+    assert line['goods']==s.goods and line['warehouse']==b and line['storehouse']==a and line['nums']==3
+    assert s.scalar('SELECT nums=6 FROM room WHERE goods='+literal(s.goods)+' AND warehouse='+literal(a))=='1'
+    move.get_by_role('button',name='审核调拨',exact=True).click()
+    with page.expect_response('**/transfer/documents/audit') as posted:
+        page.locator('.el-message-box:visible .el-button--primary').click()
+    assert posted.value.json()['code']==10000,posted.value.json().get('message')
+    move.get_by_text('返回销售订单配货',exact=True).click()
+    expect(panel.locator('.allocation')).to_contain_text('发 9 unit')
+    expect(panel.locator('.allocation')).to_contain_text('还缺 1 unit')
+    expect(panel.get_by_text('开调拨单')).to_have_count(0)
+    print('PASS browser prefilled B to A transfer, persisted draft, audit and return with 9 ready, 1 shortage')
+
+
+def ui(page,s,allocation_only=False):
     customer, goods, warehouse, other, second = fixture(s)
+    original=s.goods
+    for s.goods in [original,second]:
+        inbound,_=s.create_inbound(4)
+        s.audit(inbound,1)
+    s.goods=original
     errors=[]
     page.on('pageerror',lambda e:errors.append(str(e)[:100]))
     def isolated(route):
@@ -248,6 +407,9 @@ def ui(page,s):
         path=urlsplit(req.url).path
         if not req.url.startswith(ROOT+'/'):
             return route.abort()
+        if path.startswith('/api/j2-store/'):
+            return route.fulfill(json=s.request(req.method,req.url[len(ROOT+'/api/j2-store'):],
+                                    req.post_data_json if req.post_data else None,'store'))
         if path.startswith('/api/j3-purchase/'):
             return route.fulfill(json=s.request(req.method,req.url[len(ROOT+'/api/j3-purchase'):],
                                                 req.post_data_json if req.post_data else None,'purchase'))
@@ -265,6 +427,15 @@ def ui(page,s):
     page.goto(ROOT+'/login',wait_until='domcontentloaded')
     sign_in(page)
     page.locator('.dashboard-section-heading').first.wait_for()
+    if allocation_only:
+        from sale_posting_acceptance import SalePostingSuite
+        try:
+            allocation_ui(page,SalePostingSuite(s.state))
+            assert not errors,errors
+        except Exception:
+            print(urlsplit(page.url).path,errors,page.locator('.el-message:visible,.el-alert:visible,.fulfillment:visible').all_inner_texts()[:5])
+            raise
+        return
     page.goto(ROOT+'/sales-booking',wait_until='domcontentloaded')
     try:
         picker=page.locator('.customer-select input').first
@@ -283,7 +454,9 @@ def ui(page,s):
         page.get_by_text('确认选择（2）').click()
         entry=page.locator('.sales-entry')
         expect(entry.locator('.sale-line')).to_have_count(2)
-        expect(entry.get_by_role('button',name='保存订单')).to_be_disabled()
+        expect(entry.get_by_role('button',name='保存订单')).to_be_enabled()
+        expect(entry.locator('.allocation')).to_have_count(2)
+        expect(entry.locator('.allocation').first).to_contain_text(warehouse)
         entry.locator('input[aria-label="统一出库仓库"]').fill(warehouse)
         page.locator('.el-select-dropdown__item:visible').filter(has_text=warehouse).first.click()
         for suffix in 'AB':
@@ -396,14 +569,9 @@ def ui(page,s):
                    'WHERE oi.pid='+literal(order)+' AND si.pid='+literal(sale))=='2'
         print('PASS downstream draft preserves both order and line identities')
         ui_posting(page,s,order,number,sale,second)
-        entry.get_by_role('button',name='转采购订单').click()
-        page.wait_for_url('**/purchase-booking')
-        purchase=page.locator('.purchase-entry')
-        expect(purchase.locator('.line')).to_have_count(2)
-        expect(purchase.get_by_text('＋ 选择或关联供货商')).to_have_count(2)
-        expect(purchase).not_to_contain_text(customer)
+        expect(entry.get_by_role('button',name='缺货转采购订单')).to_have_count(0)
         assert not errors,errors
-        print('PASS approved sales order carries customer and goods into sales, only goods into purchase')
+        print('PASS covered or reserved lines cannot be accidentally repurchased')
     except Exception:
         print(page.locator('.el-message:visible,.el-alert:visible,.next:visible,.fulfillment:visible').all_inner_texts()[:5])
         print(urlsplit(page.url).path,errors,page.locator('button:visible').all_inner_texts()[:14])
@@ -413,14 +581,17 @@ def ui(page,s):
 if __name__=='__main__':
     import sys
     suite=SaleDraftSuite(read_state())
-    if '--shipments' in sys.argv:
+    if '--allocation' in sys.argv:
+        from sale_posting_acceptance import SalePostingSuite
+        allocation(SalePostingSuite(read_state()))
+    elif '--shipments' in sys.argv:
         from sale_posting_acceptance import SalePostingSuite
         linked_shipments(SalePostingSuite(read_state()))
-    elif '--browser' in sys.argv:
+    elif '--browser' in sys.argv or '--allocation-browser' in sys.argv:
         with sync_playwright() as pw:
             browser=pw.chromium.launch(headless=True)
             try:
-                ui(browser.new_page(viewport=dict(width=1600,height=920)),suite)
+                ui(browser.new_page(viewport=dict(width=1600,height=920)),suite,'--allocation-browser' in sys.argv)
             finally:
                 browser.close()
     else:

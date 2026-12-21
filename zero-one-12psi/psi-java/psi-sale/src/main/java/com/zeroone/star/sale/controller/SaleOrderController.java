@@ -3,6 +3,7 @@ package com.zeroone.star.sale.controller;
 import com.zeroone.star.project.dto.PageDTO;
 import com.zeroone.star.project.dto.j4.sale.SaleOrderImportDTO;
 import com.zeroone.star.project.dto.j4.sale.SaleOrderInfoDTO;
+import com.zeroone.star.sale.service.SaleStockPlan;
 import com.zeroone.star.project.dto.j4.sale.SaleOrderListDTO;
 import com.zeroone.star.project.dto.j4.sale.SaleOrderVerifyDTO;
 import com.zeroone.star.project.dto.j4.sale.*;
@@ -56,6 +57,11 @@ public class SaleOrderController implements SaleOrderApis {
     public JsonVO<java.util.Map<String,Object>> choices(@RequestParam String kind,
             @RequestParam(required=false) String frame) {
         return JsonVO.success(relations.choices(kind,frame));
+    }
+
+    @PostMapping("/stock-plan")
+    public JsonVO<List<SaleStockPlan.Plan>> stockPlan(@RequestBody List<SaleStockPlan.Need> needs) {
+        return JsonVO.success(relations.preview(needs));
     }
 
     @GetMapping("/shipments")

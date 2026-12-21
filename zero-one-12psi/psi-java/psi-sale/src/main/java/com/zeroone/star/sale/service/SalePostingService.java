@@ -177,7 +177,7 @@ public class SalePostingService {
         }
         db.update("UPDATE customer SET balance=COALESCE(balance,0)+? WHERE id=?",forward ? outstanding:outstanding.negate(),customer);
     }
-    private BigDecimal radix(Map<String,Object> product,String unit) {
+    static BigDecimal radix(Map<String,Object> product,String unit) {
         if(!"-1".equals(s(product.get("unit")))) {
             if(!s(product.get("unit")).equals(unit)) throw new IllegalArgumentException("商品单位不匹配");
             return BigDecimal.ONE;

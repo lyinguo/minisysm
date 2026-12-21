@@ -1,5 +1,6 @@
 import { useHttp } from '@/plugins/http'
 import { ElMessage } from 'element-plus'
+import type { StockPlan } from './booking/stockPlan'
 import type { Router } from 'vue-router'
 
 interface ApprovedOrder {
@@ -10,6 +11,8 @@ interface ApprovedOrder {
   number: string
   items: Array<{
     id: string
+    plan: StockPlan
+    destination?: string
     available: number
     goods: string
     name: string
@@ -25,7 +28,19 @@ interface ApprovedOrder {
     data?: string
   }>
 }
-type Target = 'sale' | 'purchase'
+type Target = 'sale' | 'purchase' | 'transfer'
+export function plannedItems(items: ApprovedOrder['items'], target: Target): ApprovedOrder['items'] {
+  return items.flatMap(item => {
+    if (!(item.available > 0)) return []
+    const plan = item.plan
+    if (!plan || plan.warning) throw new Error(plan?.warning || '配货信息已失效，请刷新库存')
+    if (target === 'purchase') return plan.shortage > 0 ? [{...item, nums:plan.shortage}] : []
+    return (target === 'transfer' ? plan.moves : plan.picks).map(p => ({
+      ...item, warehouse:p.warehouse, destination:target === 'transfer' ? item.warehouse : undefined,
+      nums:p.nums, available:p.nums
+    }))
+  })
+}
 // A one-time copy into a blank editor. Never use the customer as the supplier.
 let transfer: { target: Target; order: ApprovedOrder } | undefined
 
@@ -35,15 +50,14 @@ export async function copyApprovedOrder(router: Router, id: string | undefined, 
     const result = await useHttp().get<ApprovedOrder>('/sale/order/approved', { id })
     if (result.code !== 10000 || !result.data)
       throw new Error(result.message || '读取已审核订单失败')
-    if (target === 'sale') {
-      const lines = result.data.items.filter(item => Number(item.available) > 0)
-      if (!lines.length) {
-        ElMessage.warning('没有可开数量，请到销售单列表查看已生成的草稿或出库记录')
-        return
-      }
-      result.data.items = lines
+    const lines = plannedItems(result.data.items, target)
+    if (!lines.length) {
+      ElMessage.warning(target === 'purchase' ? '当前没有采购缺口' :
+        target === 'transfer' ? '当前没有可调拨的库存' : '当前没有可发数量，请刷新配货结果')
+      return
     }
-    const path = target === 'sale' ? '/sales-order' : '/purchase-booking'
+    result.data.items = lines
+    const path = { sale:'/sales-order', purchase:'/purchase-booking', transfer:'/transfer-order' }[target]
     transfer = { target, order: result.data }
     await router.push(path)
     if (router.currentRoute.value.path !== path) transfer = undefined

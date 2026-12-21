@@ -6,7 +6,7 @@
         <span>{{ message }}</span>
       </div>
       <el-button
-        v-if="progress?.availableLines"
+        v-if="progress && canShip"
         type="primary"
         :disabled="busy"
         @click="copy('sale')"
@@ -14,10 +14,16 @@
         {{ progress.hasShipments ? '继续开销售单' : '开销售单' }}
       </el-button>
       <el-button
-        v-if="progress && [0, 1].includes(progress.state)"
+        v-if="canMove"
+        :disabled="busy"
+        @click="copy('transfer')"
+        >开调拨单</el-button
+      >
+      <el-button
+        v-if="canBuy"
         :disabled="busy"
         @click="copy('purchase')"
-        >转采购订单</el-button
+        >缺货转采购订单</el-button
       >
       <el-button
         v-if="progress && progress.state === 0 && !progress.hasShipments"
@@ -25,9 +31,13 @@
         @click="emit('reverse')"
         >反审核后修改</el-button
       >
-      <el-button v-if="error || progress?.hasShipments" :loading="loading" @click="load"
-        >刷新进度</el-button
+      <el-button :loading="loading" :disabled="busy" @click="load"
+        >刷新库存与进度</el-button
       >
+    </div>
+    <div v-for="item in progress?.pending" :key="item.id" class="shipment allocation">
+      <strong>{{ item.name }} · 待配 {{ item.available }} {{ item.unit }}</strong>
+      <span>{{ describePlan(item.plan, item.unit) }}</span>
     </div>
     <div v-for="doc in progress?.documents" :key="doc.id" class="shipment">
       <span>销售单 {{ doc.number }}</span>
@@ -46,12 +56,14 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useHttp } from '@/plugins/http'
 import { usePageRevisit } from '@/composables/usePageRevisit'
+import { describePlan, type StockPlan } from './stockPlan'
 import { copyApprovedOrder } from '../orderCopy'
 
 type Shipment = { id: string; number: string; posted: number; checked: number }
 type Progress = {
   state: number
   availableLines: number
+  pending: Array<{id:string; name:string; available:number; unit:string; plan:StockPlan}>
   hasShipments: boolean
   documents: Shipment[]
 }
@@ -63,6 +75,10 @@ const loading = ref(false),
   opening = ref(false),
   error = ref('')
 const busy = computed(() => props.disabled || loading.value || opening.value)
+const valid = computed(() => progress.value?.pending?.every(line => line.plan && !line.plan.warning))
+const canShip = computed(() => valid.value && progress.value?.pending.some(line => line.plan.picks.length))
+const canMove = computed(() => valid.value && progress.value?.pending.some(line => line.plan.moves.length))
+const canBuy = computed(() => valid.value && progress.value?.pending.some(line => line.plan.shortage > 0))
 const title = computed(() => {
   const p = progress.value
   if (!p) return loading.value ? '正在查询出库进度' : '无法读取出库进度'
@@ -74,12 +90,17 @@ const title = computed(() => {
 const message = computed(() => {
   const p = progress.value
   if (!p) return error.value
+  if (p.availableLines && !valid.value) return '请核对下方配货异常后刷新。'
   if (p.hasShipments && !p.documents.length) return '已有销售单，请联系有销售单查看权限的同事处理。'
   if (p.documents.some((doc) => !doc.posted && !doc.checked))
     return '草稿已占用开单数量。点“去核对销售单”可修改本次发货数量，核对后再审核出库。'
   if (p.documents.some((doc) => !doc.posted))
     return '销售单已核对，点“去审核出库”扣减库存。如需修改，请先在销售单里反核对。'
-  if (p.availableLines) return '开销售单办理出库。缺货时可转采购订单，另选供货商。'
+  if (p.availableLines) return [
+    canShip.value ? '开销售单只带入当前可发数量，审核销售单才扣库存。' : '当前没有可直接发出的库存。',
+    canMove.value ? '指定仓不足，可先调拨，审核调拨后刷新库存。' : '',
+    canBuy.value ? '转采购只带入缺货数量，请核对在途采购，避免重复补货。' : ''
+  ].join('')
   return p.state === 2 ? '已完成出库，可查看下方关联销售单。' : '当前没有可开单数量。'
 })
 let request = 0
@@ -102,7 +123,7 @@ async function load() {
 }
 watch(() => props.orderId, load, { immediate: true })
 usePageRevisit(load)
-async function copy(kind: 'sale' | 'purchase') {
+async function copy(kind: 'sale' | 'purchase' | 'transfer') {
   if (busy.value) return
   opening.value = true
   try {

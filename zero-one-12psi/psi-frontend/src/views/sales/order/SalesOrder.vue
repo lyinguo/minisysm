@@ -2,7 +2,7 @@
   <div class="page-container">
     <el-alert v-if="orgTreeError" :title="orgTreeError" type="error" :closable="false" show-icon><el-button link @click="loadOrgOptions">重新加载组织</el-button></el-alert>
     <el-alert v-if="sourceOrder" type="info" :closable="false" show-icon
-      :title="'来源订单 ' + sourceOrder.number + ' · 核实本次出库数量，可分批发货。点击“保存草稿并去核对”，审核销售单后才扣库存。'" />
+      :title="'来源订单 ' + sourceOrder.number + ' · 已按可发库存分配仓库。同一商品可以从多个仓发货，未发部分保留在订单中。审核销售单后才扣库存。'" />
     <!-- 商品表格区域 -->
     <div class="table-section">
       <!-- 表单和按钮行 -->
@@ -174,7 +174,7 @@
           <!-- 仓库（表头带🔁批量按钮） -->
           <el-table-column v-if="visibleColumns.warehouse" label="仓库" align="center" min-width="176">
             <template #header>
-              <span v-if="sourceOrder">订单仓库</span>
+              <span v-if="sourceOrder">本次发货仓</span>
               <el-select-v2 v-else :model-value="undefined" filterable :options="warehouseOptions" placeholder="批量选择仓库"
                 aria-label="批量选择仓库" :loading="choiceLoading" @change="id=>tableData.forEach(row=>{if(row.productName)row.warehouse=id})" />
             </template>
@@ -185,6 +185,15 @@
             </template>
           </el-table-column>
 
+          <el-table-column v-if="sourceOrder && tableData.some(r => r.batchEnabled || r.serialEnabled)" label="批次及序列号" min-width="188">
+            <template #default="{row}">
+              <template v-if="row.batchEnabled">
+                <el-input v-model="row.batch" placeholder="实际出库批次号" />
+                <el-date-picker v-model="row.mfd" value-format="YYYY-MM-DD" placeholder="生产日期" style="width:100%" />
+              </template>
+              <el-input v-if="row.serialEnabled" type="textarea" v-model="row.serialText" placeholder="每行一个序列号" />
+            </template>
+          </el-table-column>
           <!-- 单价 -->
           <el-table-column label="单价" align="center">
             <template #default="{ row }">
@@ -566,6 +575,7 @@ function handleWarehouseChange(row: any) {
 // 页面加载时获取数据
 type SalesLine = {
   source?: string; available?: number; discountPercent?: number;
+  batchEnabled?: boolean; serialEnabled?: boolean; serialText?: string; batch?: string; mfd?: string;
   id?: string; goodsId?: string; productName: string; productCode: string; spec: string; attr: string;
   unit: string; warehouse: string; warehouseName?: string; price: number | string; quantity: number | string;
   amount: number | string; taxRate: number | string; taxAmount: number | string;
@@ -1513,6 +1523,12 @@ async function handleSave() {
     return
   }
 
+  const missingTrace = validTableData.findIndex(row =>
+    (row.batchEnabled && (!row.batch?.trim() || !row.mfd)) || (row.serialEnabled && !row.serialText?.trim()))
+  if (missingTrace >= 0) {
+    ElMessage.warning('请核对第 ' + (missingTrace + 1) + ' 行的批次、生产日期或序列号')
+    return
+  }
   const missingGoodsRow = validTableData.findIndex((row) => !row.goodsId || !warehouseOptions.value.some(w=>w.value===row.warehouse))
   if (missingGoodsRow >= 0) {
     ElMessage.warning(`第 ${missingGoodsRow + 1} 行请重新选择商品及本组织的仓库`)
@@ -1550,6 +1566,9 @@ async function handleSave() {
       items: validTableData.map((item) => ({
         id: item.id, pid: savedId.value || '',
         source: item.source,
+        batch: item.batch?.trim(),
+        mfd: item.mfd,
+        serial: item.serialEnabled ? JSON.stringify(item.serialText?.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)) : undefined,
         discount: (10000-Math.round((item.discountPercent || 0)*100))/10000,
         goods: item.goodsId!,
         goodsName: item.productName,
@@ -1706,7 +1725,7 @@ async function refreshSalesChoices(){
     sourceOrder.value={id:source.id,number:source.number}
     handleCustomerSearch(customer)
     const lines=source.items.map(item=>{
-      const row:SalesLine={source:item.id,available:Number(item.available),discountPercent:Number(item.discount || 0),
+      const row:SalesLine={source:item.id, batchEnabled:item.plan.batch, serialEnabled:item.plan.serial, available:Number(item.available),discountPercent:Number(item.discount || 0),
         goodsId:item.goods,productCode:item.number,productName:item.name,unit:item.unit,
         attr:item.attr || '',spec:'',price:item.price,quantity:Number(item.available),taxRate:item.tax,warehouse:item.warehouse,
         remark:item.data || '',amount:0,taxAmount:0,total:0}

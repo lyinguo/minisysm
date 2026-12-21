@@ -19,7 +19,10 @@ public class SaleOrderRelations {
     private final JdbcTemplate db;
     private final SaleDocumentAccess access;
 
-    public SaleOrderRelations(JdbcTemplate db, SaleDocumentAccess access) {
+    private final SaleStockPlan stock;
+
+    public SaleOrderRelations(JdbcTemplate db, SaleDocumentAccess access, SaleStockPlan stock) {
+        this.stock = stock;
         this.db = db;
         this.access = access;
     }
@@ -43,6 +46,15 @@ public class SaleOrderRelations {
         result.put("customers",db.queryForList("SELECT id,name,number FROM customer WHERE frame=? OR frame='0' ORDER BY number,id",frame));
         result.put("warehouses",db.queryForList("SELECT id,name,number FROM warehouse WHERE frame=? OR frame='0' ORDER BY number,id",frame));
         return result;
+    }
+
+    @Transactional(readOnly=true)
+    public List<SaleStockPlan.Plan> preview(List<SaleStockPlan.Need> needs) {
+        UserDTO actor=access.authorize("/sale/order/saleOrdersAdd");
+        requireFrame(actor.getFrameId());
+        if (needs==null || needs.isEmpty() || needs.size()>200)
+            throw new IllegalArgumentException("请选择1到200行商品");
+        return stock.plan(actor.getFrameId(),needs,null);
     }
 
     private static String text(Object value) { return value==null ? "" : value.toString(); }
@@ -86,7 +98,7 @@ public class SaleOrderRelations {
             if(row==null || (!blank(line.getId()) && !line.getSource().equals(existing.get(line.getId()))))
                 throw new IllegalArgumentException("销售明细与来源订单不匹配，请从订单重新生成");
             if(!line.getGoods().equals(row.get("goods")) || !line.getUnit().equals(row.get("unit"))
-                    || !text(line.getAttr()).equals(text(row.get("attr"))) || !line.getWarehouse().equals(row.get("warehouse")))
+                    || !text(line.getAttr()).equals(text(row.get("attr"))) || (!blank(text(row.get("warehouse"))) && !line.getWarehouse().equals(row.get("warehouse"))))
                 throw new IllegalArgumentException("商品、属性、单位和仓库必须与来源订单一致");
             if(line.getPrice().compareTo(decimal(row.get("price")))!=0 || line.getTax().movePointRight(2).compareTo(decimal(row.get("tax")))!=0
                     || BigDecimal.ONE.subtract(line.getDiscount()).movePointRight(2).compareTo(decimal(row.get("discount")))!=0)
@@ -95,6 +107,7 @@ public class SaleOrderRelations {
             if(left.signum()<0) throw new IllegalArgumentException("开单数量超出订单剩余数量，请检查已保存的销售单或草稿");
             row.put("available",left);
         }
+        stock.checkDraft(sale);
     }
 
     // Every save replaces ALL order lines with fresh IDs, even for header-only changes.
@@ -122,8 +135,10 @@ public class SaleOrderRelations {
         Map<String,Object> order=orders.get(0);
         access.requireFrame(actor,text(order.get("frame")));
         int state=Integer.parseInt(text(order.get("state")));
-        long available=state==0 || state==1
-            ? remaining(id,null,false).stream().filter(row->decimal(row.get("available")).signum()>0).count() : 0;
+        List<Map<String,Object>> pending=state==0 || state==1 ? remaining(id,null,false) : new ArrayList<>();
+        pending.removeIf(row->decimal(row.get("available")).signum()<=0);
+        stock.attach(text(order.get("frame")),pending);
+        long available=pending.size();
         boolean visible=true;
         try {
             access.authorize("/sale/form/getSaleList");
@@ -134,6 +149,7 @@ public class SaleOrderRelations {
         Map<String,Object> result=new LinkedHashMap<>();
         result.put("state",state);
         result.put("availableLines",available);
+        result.put("pending",pending);
         result.put("hasShipments",!db.queryForList("SELECT id FROM sell WHERE source=? LIMIT 1",id).isEmpty());
         result.put("documents",visible ? db.queryForList(
             "SELECT id,number,CAST(examine AS SIGNED) AS posted,CAST(`check` AS SIGNED) AS checked "
@@ -155,6 +171,7 @@ public class SaleOrderRelations {
         List<Map<String,Object>> lines=remaining(id,null,false);
         if(lines.isEmpty() || lines.stream().anyMatch(row->row.get("name")==null))
             throw new IllegalArgumentException("订单缺少有效商品明细，请先核实商品资料");
+        stock.attach(text(source.get("frame")),lines);
         source.put("items",lines);
         return source;
     }
@@ -186,7 +203,9 @@ public class SaleOrderRelations {
         if(line==null || blank(line.getGoods()) || blank(line.getUnit()) ||
             db.queryForList("SELECT id FROM goods WHERE id=? FOR UPDATE",line.getGoods()).size()!=1)
             throw new IllegalArgumentException("商品或单位不存在，请重新选择商品");
-        if(db.queryForList("SELECT id FROM warehouse WHERE id=? AND (frame=? OR frame='0') FOR UPDATE",line.getWarehouse(),frame).size()!=1)
+        // An empty order warehouse defers allocation until the user creates the shipment.
+        if(blank(line.getWarehouse())) line.setWarehouse("");
+        else if(db.queryForList("SELECT id FROM warehouse WHERE id=? AND (frame=? OR frame='0') FOR UPDATE",line.getWarehouse(),frame).size()!=1)
             throw new IllegalArgumentException("请选择本组织或公共仓库");
         BigDecimal price=amount(line.getPrice(),4,"销售单价");
         BigDecimal nums=amount(line.getNums(),4,"销售数量");

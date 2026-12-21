@@ -16,6 +16,8 @@
     <el-alert v-if="error" type="error" :title="error" :closable="false" />
     <div class="actions">
       <el-button :disabled="busy" @click="newDocument">新建</el-button>
+      <el-button v-if="saleOrigin && posted" type="primary" plain :disabled="busy"
+        @click="router.push({path:'/sales-booking', query:{orderId:saleOrigin}})">返回销售订单配货</el-button>
       <el-button type="primary" :disabled="busy || posted" @click="save">保存草稿</el-button>
       <el-button type="success" :disabled="busy || !id || dirty" @click="audit">{{
         posted ? '反审核并回滚' : counting ? '审核并调整库存' : '审核调拨'
@@ -196,6 +198,8 @@
 </template>
 
 <script setup lang="ts">
+import { takeOrder } from '@/views/sales/orderCopy'
+import { usePageRevisit } from '@/composables/usePageRevisit'
 import { generateBillNumber } from '@/utils/billNumber'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -231,6 +235,7 @@ const id = ref(''),
   picker = ref(false),
   page = ref(1),
   total = ref(0)
+const saleOrigin = ref('')
 let original = ''
 const signature = () => JSON.stringify([header, items.value])
 const dirty = computed(() => original !== signature())
@@ -249,6 +254,7 @@ function fail(e: any) {
     error.value = extractApiErrorMessage(e, '操作失败，请刷新后重试')
 }
 function reset() {
+  saleOrigin.value = ''
   Object.keys(header).forEach((k) => delete header[k])
   Object.assign(header, {
     number: generateBillNumber(counting.value ? 'KCPD' : 'DBD'),
@@ -318,9 +324,10 @@ async function open(identifier: string) {
     await discard()
     busy.value = true
     error.value = ''
+    saleOrigin.value = ''
     id.value = identifier
     await reload()
-    await router.replace({ query: { ...route.query, id: identifier } })
+    await router.replace({ query: { ...route.query, id: identifier, fromSales: undefined } })
   } catch (e) {
     fail(e)
   } finally {
@@ -377,7 +384,7 @@ async function save() {
     error.value = ''
     id.value = unwrap(await http.post(base.value, payload()))
     await reload()
-    await router.replace({ query: { ...route.query, id: id.value } })
+    await router.replace({ query: { ...route.query, id: id.value, fromSales: saleOrigin.value || undefined } })
     await loadList()
     ElMessage.success(
       counting.value ? '盘点快照和实盘数量已保存，尚未调整库存' : '调拨草稿已保存，尚未移动库存'
@@ -442,14 +449,30 @@ async function remove() {
     busy.value = false
   }
 }
+function takeTransfer() {
+  if (counting.value) return
+  const sale = takeOrder('transfer', busy.value || dirty.value || !!id.value)
+  if (!sale) return
+  reset()
+  saleOrigin.value = sale.id
+  header.data = '为销售订单 ' + sale.number + ' 调拨备货'
+  items.value = sale.items.map(item => ({
+    goods:item.goods, name:item.name, number:item.number, attr:item.attr || '', unit:item.unit,
+    warehouse:item.warehouse, storehouse:item.destination, nums:item.nums, price:item.buy ?? 0,
+    batch:'', mfd:null, serialText:'', batchEnabled:item.plan.batch, serialEnabled:item.plan.serial
+  }))
+}
+usePageRevisit(takeTransfer)
 onMounted(async () => {
   reset()
   try {
     warehouses.value = unwrap(await http.get(`${base.value}/options`)).warehouses
     if (typeof route.query.id === 'string') {
       id.value = route.query.id
+      if (!counting.value && typeof route.query.fromSales === 'string') saleOrigin.value = route.query.fromSales
       await reload()
     }
+    takeTransfer()
     await loadList()
   } catch (e) {
     fail(e)

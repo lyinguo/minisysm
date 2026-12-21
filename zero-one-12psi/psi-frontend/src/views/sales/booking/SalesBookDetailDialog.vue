@@ -118,13 +118,13 @@
           <!-- 仓库（表头带🔁批量按钮） -->
           <el-table-column v-if="visibleColumns.warehouse" label="仓库" align="center" min-width="176">
             <template #header>
-              <span v-if="readOnlyOrder">仓库</span>
-              <el-select-v2 v-else :model-value="undefined" filterable :options="warehouseOptions" placeholder="批量选择仓库"
-                aria-label="批量选择仓库" :loading="choiceLoading" @change="id=>tableData.forEach(row=>{if(row.productName)row.warehouse=id})" />
+              <span v-if="readOnlyOrder">发货方式</span>
+              <el-select-v2 v-else :model-value="undefined" filterable :options="warehouseOptions" placeholder="指定仓库（可选）" clearable
+                aria-label="批量选择仓库" :loading="choiceLoading" @change="id=>tableData.forEach(row=>{if(row.productName)row.warehouse=id || ''})" />
             </template>
             <template #default="{row}">
-              <el-select-v2 v-if="row.productName" v-model="row.warehouse" :disabled="readOnlyOrder" filterable :options="warehouseOptions"
-                aria-label="销售仓库" placeholder="选择仓库" :loading="choiceLoading" />
+              <el-select-v2 v-if="row.productName" :model-value="row.warehouse || undefined" @change="value => row.warehouse=value || ''" clearable :disabled="readOnlyOrder" filterable :options="warehouseOptions"
+                aria-label="销售仓库" placeholder="自动配货" :loading="choiceLoading" />
             </template>
           </el-table-column>
 
