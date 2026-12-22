@@ -31,7 +31,32 @@
             placeholder="到货日期"
           />
         </el-form-item>
+        <el-form-item class="bulk-warehouse" label="统一入库仓库">
+          <el-select-v2
+            :model-value="defaultWarehouse?.id"
+            :options="warehouseOptions"
+            filterable
+            :disabled="saving || !!warehouseError"
+            aria-label="统一入库仓库"
+            placeholder="选一次，整单沿用"
+            @change="(id: string) => applyWarehouse(id)"
+          >
+            <template #label="{ value }">{{ warehouseNames.get(value) || '请重新选仓' }}</template>
+          </el-select-v2>
+        </el-form-item>
       </el-form>
+      <div v-if="warehouseError" class="error" role="alert">
+        {{ warehouseError }} <el-button link @click="loadWarehouses">重新加载仓库</el-button>
+      </div>
+      <div v-else class="warehouse-hint">
+        <template v-if="defaultWarehouse && separateCount">
+          {{ separateCount }} 行已单独选仓，更换统一仓库时保留。
+          <el-button link type="primary" :disabled="saving" @click="selectDefault(defaultWarehouse, true)">全部改用此仓</el-button>
+        </template>
+        <template v-else-if="defaultWarehouse">新增商品沿用此仓，个别商品可在明细中改仓。</template>
+        <template v-else-if="rows.some(row => row.warehouseId)">当前按行选仓，选择统一仓库会替换全部行。</template>
+        <template v-else>首次选仓会带入整单，个别商品可在明细中改仓。</template>
+      </div>
       <div class="bar goods-title">
         <h3>
           采购明细
@@ -71,19 +96,6 @@
               }}</span>
             </template>
           </el-select-v2>
-        </label>
-        <label class="bulk-warehouse">
-          <span>统一入库仓库</span>
-          <el-select-v2
-            :model-value="commonWarehouse"
-            :options="warehouseOptions"
-            filterable
-            :disabled="saving"
-            aria-label="统一入库仓库"
-            style="width: 100%"
-            :placeholder="missingWarehouses ? '为全部商品选择仓库' : '已分行选择仓库'"
-            @change="applyWarehouse"
-          />
         </label>
       </div>
       <div v-if="catalogError" class="error" role="alert">
@@ -142,16 +154,19 @@
             >
           </div>
         </div>
-        <div class="warehouse">
+        <div class="warehouse" :class="{ separate: isSeparate(row) }">
           <span class="field-label">入库仓库</span>
           <el-select-v2
-            v-model="row.warehouseId"
+            :model-value="row.warehouseId"
+            @change="(id: string) => applyWarehouse(id, row)"
             :options="warehouseOptions"
             placeholder="选择仓库"
             filterable
             :disabled="saving"
             aria-label="入库仓库"
-          />
+          >
+            <template #label="{ value }">{{ warehouseNames.get(value) || '请重新选仓' }}</template>
+          </el-select-v2>
         </div>
         <div>
           <span class="field-label">单价</span>
@@ -198,9 +213,6 @@
           >移除</el-button
         >
       </div>
-      <div v-if="warehouseError" class="error">
-        {{ warehouseError }} <el-button link @click="loadWarehouses">重新加载仓库</el-button>
-      </div>
       <el-input
         v-model="header.remarks"
         class="notes"
@@ -222,6 +234,7 @@
         }}
       </h3>
       <p v-if="groups.length > 1">共用上方主编号，按供货商加尾号，方便分别收货和对账。可以一次送审、批量审核。</p>
+      <p v-if="!missingWarehouses">计划入库 · {{ warehouseSummary }}</p>
       <p v-for="(group, index) in groups" :key="group.id">
         {{ orderNumber(index) }} · {{ group.name }} ·
         {{ group.rows.length }} 行 · 含税 {{ group.total.toFixed(4) }} 元
@@ -281,6 +294,7 @@ import { purchaseSelectionRows } from '@/utils/purchaseEntry'
 import OperationPopTable from '@/components/operationpoptable/OperationPopTable.vue'
 import { takeOrder } from '@/views/sales/orderCopy'
 import PurchaseBatchResult from './PurchaseBatchResult.vue'
+import { useOrderWarehouse } from './useOrderWarehouse'
 import type { BatchOrder } from '@/utils/purchaseEntry'
 import SupplyLinks from '@/views/basicdata/SupplyLinks.vue'
 type Row = Record<string, any>
@@ -304,6 +318,9 @@ const header = reactive({
 const rows = ref<Row[]>(
   cached?.tableData.filter((row) => row.productName).map((row) => ({ ...row })) || []
 )
+const { defaultWarehouse, separateCount, isSeparate, restoreWarehouse, selectDefault, selectLine } =
+  useOrderWarehouse(() => rows.value)
+restoreWarehouse(cached?.headerForm.defaultWarehouseId)
 const savedPanel = ref<HTMLElement>()
 const productsOpen = ref(false),
   writing = ref(false),
@@ -313,6 +330,8 @@ const productsOpen = ref(false),
   error = ref(''),
   warehouseError = ref('')
 const warehouses = ref<Array<{ id: string; name: string }>>([])
+// A line's filtered dropdown can still be closing when the order changes its warehouse.
+const warehouseNames = computed(() => new Map(warehouses.value.map(w => [w.id, w.name])))
 const warehouseOptions = computed(() =>
   warehouses.value.map((w) => ({ value: w.id, label: w.name }))
 )
@@ -368,20 +387,20 @@ const groups = computed(() => {
   return [...result.values()]
 })
 const distinctGoods = computed(() => [...new Set(rows.value.map(goodsId))])
-const missingWarehouses = computed(
-  () =>
-    rows.value.filter((row) => !warehouseOptions.value.some((w) => w.value === row.warehouseId))
-      .length
-)
+const missingWarehouses = computed(() => rows.value.filter(row => !warehouseNames.value.has(row.warehouseId)).length)
 const commonSupplier = computed(() => {
   const first = rows.value[0]?.supplierId
   return first && rows.value.every((row) => row.supplierId === first && validSupplier(row))
     ? first
     : undefined
 })
-const commonWarehouse = computed(() => {
-  const first = rows.value[0]?.warehouseId
-  return first && rows.value.every((row) => row.warehouseId === first) ? first : undefined
+const warehouseSummary = computed(() => {
+  const counts = new Map<string, number>()
+  for (const row of rows.value) {
+    counts.set(row.warehouseId, (counts.get(row.warehouseId) || 0) + 1)
+  }
+  return warehouses.value.filter(w => counts.has(w.id))
+    .map(w => w.name + ' ' + counts.get(w.id) + ' 行').join('、')
 })
 const supplierOptions = computed(() => {
   const coverage = new Map<string, number>()
@@ -428,13 +447,13 @@ const nextAction = computed(() => {
 })
 function persist() {
   store.savePurchaseBookData({
-    headerForm: { ...header, supplier: '', supplierId: '' },
+    headerForm: { ...header, defaultWarehouseId: defaultWarehouse.value?.id, supplier: '', supplierId: '' },
     tableData: rows.value.map((row) => ({ ...row })),
     isAudited: false
   })
 }
 watch(
-  [header, rows],
+  [header, rows, defaultWarehouse],
   () => {
     error.value = ''
     persist()
@@ -444,7 +463,19 @@ watch(
 async function loadWarehouses() {
   try {
     warehouseError.value = ''
-    warehouses.value = await CommonAPI.getWarehouseNameList()
+    warehouses.value = (await CommonAPI.getWarehouseNameList()).filter(w => w.id && w.name)
+    if (!warehouses.value.length) {
+      warehouseError.value = '暂无可用仓库，请先在仓库管理中添加仓库。'
+      return
+    }
+    if (defaultWarehouse.value)
+      defaultWarehouse.value = warehouses.value.find(w => w.id === defaultWarehouse.value?.id)
+    for (const row of rows.value) {
+      if (row.warehouseId && !warehouseNames.value.has(row.warehouseId)) {
+        row.warehouseId = null
+        row.warehouse = ''
+      }
+    }
   } catch (e) {
     warehouseError.value = e instanceof Error ? e.message : '仓库加载失败'
   }
@@ -499,16 +530,18 @@ function addProducts(products: Row[]) {
     return
   }
   const preferred = commonSupplier.value
-  const warehouseId = commonWarehouse.value
-  rows.value.push(...purchaseSelectionRows(products, { warehouseId }))
+  rows.value.push(...purchaseSelectionRows(products, {
+    warehouseId: defaultWarehouse.value?.id,
+    warehouse: defaultWarehouse.value?.name
+  }))
   productsOpen.value = false
   void loadSupply(rows.value.slice(start), preferred)
 }
-function applyWarehouse(id: string) {
-  if (saving.value || !warehouseOptions.value.some((w) => w.value === id)) return
-  rows.value.forEach((row) => {
-    row.warehouseId = id
-  })
+function applyWarehouse(id: string, row?: Row) {
+  const warehouse = warehouses.value.find(w => w.id === id)
+  if (saving.value || !warehouse) return
+  if (row) selectLine(row, warehouse)
+  else selectDefault(warehouse)
 }
 async function applySupplier(id: string) {
   const supplier = supplierOptions.value.find((s) => s.id === id)
@@ -635,6 +668,7 @@ async function save(submit: boolean) {
             { style: 'max-height:180px;overflow:auto;padding-left:20px;line-height:1.8' },
             details
           ),
+          h('p', '计划入库 · ' + warehouseSummary.value),
           h('p', '提交后进入待审核列表，不会入库或付款。审核前可按订单撤回。')
         ]),
         '确认提交审批',
@@ -678,12 +712,13 @@ async function save(submit: boolean) {
         product: row.productName,
         quantity: Number(row.quantity),
         unit: row.unit,
-        warehouse: warehouseOptions.value.find(w => w.value === row.warehouseId)?.label || '',
+        warehouse: warehouseNames.value.get(row.warehouseId) || '',
         amount: amounts(row).total
       })),
       submitted: order.submitted === true
     }))
     rows.value = []
+    defaultWarehouse.value = undefined
     header.documentNumber = ''
     header.remarks = ''
     persist()
@@ -756,12 +791,13 @@ usePageRevisit(() => {
   font-size: 13px;
 }
 .entry-header :deep(.el-input__wrapper),
+.bulk-warehouse :deep(.el-select__wrapper),
 .notes :deep(.el-input__wrapper) {
   min-height: 38px;
 }
 .entry-header {
   display: grid;
-  grid-template-columns: minmax(300px, 1.25fr) 1fr 1fr;
+  grid-template-columns: minmax(286px, 1.35fr) repeat(2, minmax(155px, 0.8fr)) minmax(210px, 1fr);
   gap: 20px;
 }
 .entry-header :deep(.el-form-item) {
@@ -917,13 +953,12 @@ h3 small {
     line-height: normal;
   }
 }
-@container (max-width: 820px) {
+@container (max-width: 950px) {
   .entry-header {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .entry-header :deep(.el-form-item:first-child) {
-    grid-column: 1/-1;
-  }
+}
+@container (max-width: 820px) {
   .line {
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
@@ -954,9 +989,18 @@ h3 small {
   }
 }
 
+.warehouse-hint {
+  text-align: right;
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+}
+.warehouse.separate :deep(.el-select__wrapper) {
+  background: var(--el-color-primary-light-9);
+}
 .bulk-settings {
   display: grid;
-  grid-template-columns: minmax(170px, 0.95fr) minmax(230px, 1.35fr) minmax(190px, 1fr);
+  grid-template-columns: minmax(240px, 1fr) minmax(230px, 2fr);
   align-items: center;
   gap: 18px;
   padding: 14px 16px;
@@ -1018,7 +1062,7 @@ h3 small {
 }
 @container (max-width:810px) {
   .bulk-settings {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     gap: 12px;
   }
   .bulk-title {
@@ -1030,9 +1074,6 @@ h3 small {
   }
 }
 @container (max-width:530px) {
-  .bulk-settings {
-    grid-template-columns: 1fr;
-  }
   .checkout {
     padding: 12px;
   }

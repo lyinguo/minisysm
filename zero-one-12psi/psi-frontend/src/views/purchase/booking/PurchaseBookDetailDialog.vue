@@ -106,6 +106,23 @@
     <!-- 分割线 -->
     <div class="divider"></div>
 
+    <div v-if="!readOnlyOrder" class="draft-warehouse">
+      <el-popover v-model:visible="batchWarehouseVisible" placement="bottom-start" trigger="click" width="400">
+        <Warehouse @confirm="handleBatchWarehouseSelect" />
+        <template #reference>
+          <el-button type="primary" plain :disabled="saveBusy || auditBusy">
+            {{ defaultWarehouse ? '更换统一仓库' : '统一设置入库仓库' }}
+          </el-button>
+        </template>
+      </el-popover>
+      <strong v-if="defaultWarehouse">{{ defaultWarehouse.name }}</strong>
+      <template v-if="defaultWarehouse && separateCount">
+        {{ separateCount }} 行已单独选仓，更换统一仓库时保留。
+        <el-button link type="primary" :disabled="saveBusy || auditBusy" @click="selectDefault(defaultWarehouse, true)">全部改用此仓</el-button>
+      </template>
+      <span v-else>{{ defaultWarehouse ? '新增商品沿用此仓，个别商品可单独改仓。' : '统一设置会替换全部商品的仓库，之后可单独改仓。' }}</span>
+    </div>
+
     <!-- 主体内容 -->
     <div class="main">
       <!-- 表格部分 -->
@@ -162,42 +179,19 @@
           <el-table-column v-if="visibleColumns.attr" prop="attr" label="辅助属性" min-width="100" align="center" />
           <el-table-column v-if="visibleColumns.unit" prop="unit" label="单位" min-width="80" align="center" />
 
-          <!-- 仓库（表头带🔁批量按钮） -->
-          <el-table-column v-if="visibleColumns.warehouse" label="仓库" min-width="190" align="center">
-            <template #header>
-              <div class="flex-center">
-                <span>仓库</span>
-                <!-- 批量选择按钮：打开批量仓库选择弹层 -->
-                <el-popover
-                  placement="bottom"
-                  trigger="click"
-                  :show-arrow="false"
-                  :offset="6"
-                  width="400"
-                  v-model:visible="batchWarehouseVisible"
-                >
-                  <Warehouse @confirm="handleBatchWarehouseSelect" />
-                  <template #reference>
-                    <el-button :disabled="readOnlyOrder" type="text" size="small">
-                      <el-icon><Refresh /></el-icon>
-                    </el-button>
-                  </template>
-                </el-popover>
-              </div>
-            </template>
-
+          <el-table-column v-if="visibleColumns.warehouse" label="入库仓库" min-width="190" align="center">
             <template #default="scope">
-              <!-- 每行单独选择仓库 -->
+              <span v-if="readOnlyOrder">{{ scope.row.warehouse }}</span>
               <el-popover
+                v-else-if="scope.row.productName"
                 placement="bottom"
                 trigger="click"
                 width="400"
                 v-model:visible="rowPopoverVisible[scope.$index]"
-                @show="currentWarehouseIndex = scope.$index"
               >
-                <Warehouse @confirm="handleWarehouseConfirm" />
+                <Warehouse @confirm="handleWarehouseConfirm(scope.$index, $event)" />
                 <template #reference>
-                  <el-button :disabled="readOnlyOrder" type="text" size="small">
+                  <el-button :disabled="saveBusy || auditBusy" type="primary" link>
                     {{ scope.row.warehouse || '选择仓库' }}
                   </el-button>
                 </template>
@@ -376,6 +370,7 @@ import { nextTick } from 'vue'
 import DocumentForm from '@/components/documentform/DocumentForm.vue'
 import { useRouter } from 'vue-router'
 import Warehouse from '@/components/goodSearchConpoent/Warehouse.vue'
+import { useOrderWarehouse } from './useOrderWarehouse'
 import type { PurchaseOrderDetailResponse, PurchaseOrderDetailItem, PurchaseOrderUpdateDTO } from '@/apis/purchase/PurchaseBooking/order'
 import { PurchaseOrderAPI, type PurchaseOrderAttachment, type PurchaseOrderAttachmentResult } from '@/apis/purchase/PurchaseBooking/order'
 import PurchaseOrderAttachments from './PurchaseOrderAttachments.vue'
@@ -527,9 +522,8 @@ const tableData = ref<TableRowData[]>([
 // ② 然后根据表格的行数，初始化一模一样长度的弹层可见性数组
 const rowPopoverVisible = ref<boolean[]>(tableData.value.map(() => false))
 
-// 当前选中的行索引
-const currentWarehouseIndex = ref<number | null>(null)
-// 批量弹层控制
+const { defaultWarehouse, separateCount, restoreWarehouse, selectDefault, selectLine } =
+  useOrderWarehouse(() => tableData.value.filter(row => !!row.productName))
 const batchWarehouseVisible = ref(false)
 
 // 商品弹窗控制
@@ -537,39 +531,17 @@ const showProductPopup = ref(false)
 const currentRowIndex = ref<number | null>(null)
 
 
-/** 切换某行的弹层显示状态 */
-function toggleRowPopover(index: number) {
-  // 先关闭其他行的弹层
-  rowPopoverVisible.value = rowPopoverVisible.value.map(() => false)
-  // 再切换当前行
-  rowPopoverVisible.value[index] = !rowPopoverVisible.value[index]
+function handleWarehouseConfirm(index: number, selected: { id: string; name: string }) {
+  const row = tableData.value[index]
+  if (!row?.productName || readOnlyOrder.value || saveBusy.value || auditBusy.value) return
+  selectLine(row, selected)
+  rowPopoverVisible.value[index] = false
 }
 
-/** 单行选择确认 */
-function handleWarehouseConfirm(selected: any) {
-  if (!selected || currentWarehouseIndex.value === null) return
-  const row = tableData.value[currentWarehouseIndex.value]
-  // 保存仓库名称（用于显示）
-  row.warehouse = selected.name || selected.warehouseName || ''
-  // 保存仓库ID（用于更新接口）
-  row.warehouseId = selected.id || selected.key || selected.value || ''
-  rowPopoverVisible.value[currentWarehouseIndex.value] = false
-  ElMessage.success(`已选择仓库：${row.warehouse}`)
-}
-
-/** 批量选择确认 */
-function handleBatchWarehouseSelect(selected: any) {
-  if (!selected) return
-  const selectedName = selected.name || selected.warehouseName || ''
-  const selectedId = selected.id || selected.key || selected.value || ''
-  tableData.value.forEach((r) => {
-    if (r.productName) {
-      r.warehouse = selectedName
-      r.warehouseId = selectedId
-    }
-  })
+function handleBatchWarehouseSelect(selected: { id: string; name: string }) {
+  if (readOnlyOrder.value || saveBusy.value || auditBusy.value) return
+  selectDefault(selected)
   batchWarehouseVisible.value = false
-  ElMessage.success(`已批量设置仓库：${selectedName}`)
 }
 
 /* 审核状态 */
@@ -711,7 +683,8 @@ function fillDetailData(detailData: PurchaseOrderDetailResponse) {
     remark: ''
   }]
 
-  // 同步更新弹层可见性数组
+  restoreWarehouse()
+  batchWarehouseVisible.value = false
   rowPopoverVisible.value = tableData.value.map(() => false)
 }
 
@@ -764,6 +737,8 @@ onBeforeUnmount(() => { if (resetTimer) clearTimeout(resetTimer) })
  * 重置表单数据
  */
 function resetForm() {
+  defaultWarehouse.value = undefined
+  batchWarehouseVisible.value = false
   savedSnapshot.value = null
   documentVersion.value = ''
   attachments.value = []
@@ -935,18 +910,6 @@ watch(
 // ====== 常规/扫码 开关（放在"商品名称"表头）======
 const scanMode = ref(false)
 
-// ====== 批量设置：仓库 ======
-const showWarehouseBatch = ref(false)
-const batchWarehouse = ref<string>('')
-function applyWarehouseBatch() {
-  if (!batchWarehouse.value) return
-  tableData.value.forEach((r) => {
-    if (r.productName) r.warehouse = batchWarehouse.value
-  })
-  showWarehouseBatch.value = false
-  ElMessage.success('批量设置仓库完成')
-}
-
 // ====== 批量设置：税率 ======
 const showTaxBatch = ref(false)
 const batchTax = ref<number | null>(null)
@@ -1011,8 +974,7 @@ function handleTableProductConfirm(selected: any[]) {
   row.spec = first.model || ''
   row.attr = first.category || ''
   row.unit = first.unit || ''
-  row.warehouse = row.warehouse || '' // 不覆盖已有仓库
-  row.warehouseId = row.warehouseId || '' // 不覆盖已有仓库ID
+  if (!row.warehouseId && defaultWarehouse.value) selectLine(row, defaultWarehouse.value)
   row.price = first.purchasePrice ?? 0
   row.quantity = first.quantity ?? 1
   row.taxRate = row.taxRate ?? 13
@@ -1093,7 +1055,7 @@ const totalSum = computed(() => {
 function convertTableRowToOrderInfo(row: TableRowData): any {
   return {
     goods: row.goodsId || row.productCode || '', // 商品ID
-    warehouse: row.warehouseId || row.warehouse || '', // 仓库ID
+    warehouse: row.warehouseId || '',
     unit: row.unit || '',
     nums: parseFloat(String(row.quantity)) || 0,
     price: parseFloat(String(row.price)) || 0,
@@ -1161,7 +1123,7 @@ const save = async () => {
         ElMessage.error(`第 ${i + 1} 行的商品ID不能为空`)
         return
       }
-      if (!row.warehouseId && !row.warehouse) {
+      if (!row.warehouseId) {
         ElMessage.error(`第 ${i + 1} 行的仓库不能为空`)
         return
       }
@@ -1355,6 +1317,16 @@ const save = async () => {
 /* 分割线 */
 .divider {
   border-top: 1px solid #ebeef5;
+}
+.draft-warehouse {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  color: var(--el-text-color-regular);
+  background: var(--el-color-primary-light-9);
+  font-size: 13px;
 }
 
 /* 主体部分（表格 + 底部） */

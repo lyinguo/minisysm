@@ -9,6 +9,7 @@ export interface PurchaseItem {
 
 export interface PurchaseBookData {
   headerForm: {
+    defaultWarehouseId?: string
     supplier: string
     supplierId?: string
     documentDate: string

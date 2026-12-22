@@ -5,8 +5,10 @@ import {createRouter,createMemoryHistory} from 'vue-router'
 import ElementPlus, { ElSelectV2 } from 'element-plus'
 const api=vi.hoisted(()=>({supplyCatalog:vi.fn(),linkSuppliers:vi.fn(),split:vi.fn()}))
 vi.mock('@/apis/purchase/PurchaseBooking/order',()=>({PurchaseOrderAPI:api}))
-vi.mock('@/apis/common/api',()=>({CommonAPI:{getWarehouseNameList:vi.fn().mockResolvedValue([{id:'warehouse-uuid',name:'实际仓库'}])}}))
-vi.mock('@/components/operationpoptable/OperationPopTable.vue',()=>({default:{template:'<div />'}}))
+vi.mock('@/apis/common/api',()=>({CommonAPI:{getWarehouseNameList:vi.fn().mockResolvedValue([
+  {id:'warehouse-uuid',name:'实际仓库'}, {id:'west',name:'西仓'}, {id:'east',name:'东仓'}
+])}}))
+vi.mock('@/components/operationpoptable/OperationPopTable.vue',()=>({default:{name:'ProductPicker',emits:['confirm'],template:'<div />'}}))
 vi.mock('@/components/ReIcon/src/hooks',()=>({useRenderIcon:()=> 'span'}))
 vi.mock('@/apis/basicdata/supplier',()=>({SupplierAPI:{getSupplierList:vi.fn().mockResolvedValue({code:10000,data:{rows:[],total:0}})}}))
 import PurchaseBook from './PurchaseBook.vue'
@@ -42,7 +44,7 @@ describe('per-row supplier purchase entry',()=>{
     ]}})
     const {wrapper}=await setup()
     try {
-      wrapper.getComponent(ElSelectV2).vm.$emit('change','supplier-a')
+      wrapper.get('.bulk-supplier').getComponent(ElSelectV2).vm.$emit('change','supplier-a')
       await flushPromises()
       expect(wrapper.text()).toContain('合并为 1 张采购订单')
       expect(wrapper.text()).toContain('301.0000')
@@ -62,6 +64,35 @@ describe('per-row supplier purchase entry',()=>{
         expect.objectContaining({goods:'goods-a',supplier:'supplier-a',price:100}),
         expect.objectContaining({goods:'goods-b',supplier:'supplier-a',price:75})
       ]}))
+    } finally {wrapper.unmount()}
+  })
+  it('keeps a separate warehouse across default changes, remount, new goods and failed save', async () => {
+    const {wrapper, pinia, router} = await setup(true)
+    const draft = () => usePurchaseStore(pinia).getPurchaseBookData!
+    const ids = () => draft().tableData.map(row => row.warehouseId)
+    try {
+      wrapper.findAll('.line .warehouse')[1].getComponent(ElSelectV2).vm.$emit('change','west')
+      await flushPromises()
+      wrapper.get('.bulk-warehouse').getComponent(ElSelectV2).vm.$emit('change','east')
+      await flushPromises()
+      expect(ids()).toEqual(['east','west'])
+      expect(wrapper.get('.split-preview').text()).toContain('东仓 1 行')
+      api.split.mockResolvedValueOnce({code:9995,message:'拒绝保存'})
+      await save(wrapper)
+      expect(api.split.mock.calls[0][0].rows.map((row: any) => row.warehouse)).toEqual(['east','west'])
+      await router.push('/supplier-manage')
+      await flushPromises()
+      await router.push('/purchase-booking')
+      await flushPromises()
+      expect(draft().headerForm.defaultWarehouseId).toBe('east')
+      expect(ids()).toEqual(['east','west'])
+      await wrapper.findAll('button').find(b => b.text()==='添加商品')!.trigger('click')
+      wrapper.getComponent({name:'ProductPicker'}).vm.$emit('confirm',[{id:'goods-a',name:'追加商品',unit:'件'}])
+      await flushPromises()
+      expect(ids()).toEqual(['east','west','east'])
+      await wrapper.findAll('button').find(b => b.text()==='全部改用此仓')!.trigger('click')
+      expect(ids()).toEqual(['east','east','east'])
+      expect(draft().tableData.every(row => row.warehouse === '东仓')).toBe(true)
     } finally {wrapper.unmount()}
   })
   it('preserves each row supplier through the actual workspace remount',async()=>{const {wrapper,pinia,router}=await setup(true);try{await router.push('/supplier-manage');await flushPromises();await router.push('/purchase-booking');await flushPromises();expect(usePurchaseStore(pinia).getPurchaseBookData?.tableData.map(r=>r.supplierId)).toEqual(['supplier-a','supplier-b']);expect(wrapper.text()).toContain('实际供应商甲');expect(wrapper.text()).toContain('实际供应商乙')}finally{wrapper.unmount()}})

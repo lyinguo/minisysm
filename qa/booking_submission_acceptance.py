@@ -262,6 +262,9 @@ def browser_flow(page, suite):
     goods = 'QA-G-' + suffix
     supplier = 'QA-S-' + suffix
     warehouse = 'QA-W-' + suffix
+    other_id, other_name = uuid4().hex, 'QA-X-' + suffix
+    sql(suite.state, 'INSERT INTO warehouse(id,name,number,frame) VALUES(' +
+        ','.join(literal(x) for x in [other_id, other_name, 'QW'+other_id[:16], suite.state['frame_id']]) + ');')
     sql(suite.state, 'INSERT INTO goods(id,name,py,number,category,unit,buy,sell,stock,type,more) VALUES(' +
         ','.join(literal(x) for x in [second, goods+'B', 'qa', 'QGS'+suffix, '0', 'unit', 75, 90, 0, 0, '{}']) + ');' +
         'UPDATE goods SET name='+literal(goods+'A')+' WHERE id='+literal(suite.goods)+';' +
@@ -342,9 +345,14 @@ def browser_flow(page, suite):
     assert refreshed.value.json()['code']==10000
     expect(other.locator('.supplier')).to_contain_text(supplier+'B')
     assert sql(suite.state, 'SELECT supplier FROM psi_goods_supplier WHERE goods='+literal(second)+' AND enabled=1') == suite.other
-    for row in (first, other):
-        row.locator('.warehouse input').fill(warehouse)
-        page.get_by_text(warehouse, exact=True).last.click()
+    default = entry.locator('.entry-header .bulk-warehouse')
+    def choose_warehouse(field, name):
+        field.locator('input').fill(name)
+        page.locator('.el-select-dropdown__item:visible').filter(has_text=name).first.click()
+        expect(field).to_contain_text(name)
+    choose_warehouse(first.locator('.warehouse'), warehouse)
+    expect(default).to_contain_text(warehouse)
+    expect(other.locator('.warehouse')).to_contain_text(warehouse)
     for width in (1280, 1920):
         page.set_viewport_size(dict(width=width, height=960))
         page.wait_for_timeout(300)
@@ -402,14 +410,17 @@ def browser_flow(page, suite):
     assert number_input.input_value() and number_input.input_value()!=master
     print('PASS visible master number, two suppliers, one batch submit and approval, B only receipt, explicit fresh entry')
 
+    expect(default).not_to_contain_text(warehouse)
+    choose_warehouse(default, warehouse)
     entry.get_by_text('添加商品',exact=True).click()
     search.fill(goods)
     search.press('Enter')
     for letter in 'AB':
         page.locator('.el-table__row:visible').filter(has_text=goods+letter).first.locator('.el-checkbox').first.click()
     page.get_by_text('确认选择（2）').click()
-    entry.locator('.bulk-warehouse input').fill(warehouse)
-    page.locator('.el-select-dropdown__item:visible').filter(has_text=warehouse).first.click()
+    for line in (first, other):
+        expect(line.locator('.warehouse')).to_contain_text(warehouse)
+    print('PASS first line sets the order, new order clears it, preselection fills both lines')
     entry.get_by_role('button',name='保存并提交审批',exact=True).click()
     with page.expect_response('**/purchase-order/split') as sent_again:
         page.locator('.el-message-box:visible').get_by_role('button',name='确认提交',exact=True).click()
@@ -441,13 +452,32 @@ def browser_flow(page, suite):
     expect(other_row).to_contain_text('待审核')
     confirm(other_row, '撤回提交')
     expect(other_row).to_contain_text('未审核')
+    other_row.get_by_text('详情', exact=True).click()
+    draft=page.locator('.pb-detail-dialog:visible')
+    expect(draft.locator('.draft-warehouse')).to_contain_text(warehouse)
+    draft.get_by_role('button', name='更换统一仓库').click()
+    selector=page.locator('.warehouse-search-container:visible')
+    selector.get_by_placeholder('输入名称或编号筛选').fill(other_name)
+    selector.get_by_placeholder('输入名称或编号筛选').press('Enter')
+    selector.locator('.el-table__row').filter(has_text=other_name).first.click()
+    expect(draft.locator('.draft-warehouse')).to_contain_text(other_name)
+    with page.expect_response('**/purchase-order/update') as edited:
+        draft.get_by_role('button', name='保存', exact=True).click()
+    assert edited.value.json()['code']==10000
+    expect(draft).to_have_count(0)
+    draft_id=next(item['id'] for item in orders if item['number']==other_number)
+    assert sql(suite.state,'SELECT warehouse FROM bor_info WHERE pid='+literal(draft_id))==other_id
+    suite.unchanged()
+    print('PASS draft reopened and changed warehouse without moving stock')
     report.get_by_text('更多筛选', exact=True).click()
     form = page.locator('.searchFrom:visible')
     form.locator('.el-form-item').filter(has_text='审核状态').locator('.el-select').click()
     page.locator('.el-select-dropdown__item:visible').get_by_text('待审核', exact=True).click()
     form.get_by_role('button', name='搜索', exact=True).click()
-    row = report.locator('.el-table__row').filter(has_text=number).first
-    expect(report.locator('.el-table__row')).to_have_count(1)
+    # The closed detail dialog retains a blank input row outside the results table.
+    results = report.locator('.table-section .el-table__row')
+    expect(results).to_have_count(1)
+    row = results.filter(has_text=number)
     row.get_by_text('查看并审核').click()
     dialog = page.locator('.el-dialog:visible').last
     expect(dialog.get_by_role('button', name='保存', exact=True).last).to_be_disabled()
@@ -486,10 +516,14 @@ def browser_flow(page, suite):
     assert links.value.json()['code']==10000
     expect(other.locator('.supplier')).to_contain_text(supplier+'A')
     expect(entry).to_contain_text('合并为 1 张采购订单')
-    bulk.locator('.bulk-warehouse input').fill(warehouse)
-    page.locator('.el-select-dropdown__item:visible').filter(has_text=warehouse).first.click()
+    choose_warehouse(default, warehouse)
+    choose_warehouse(other.locator('.warehouse'), other_name)
+    entry.get_by_role('button', name='全部改用此仓').click()
     for line in [first,other]:
         expect(line.locator('.warehouse')).to_contain_text(warehouse)
+    choose_warehouse(other.locator('.warehouse'), other_name)
+    expect(default).to_contain_text(warehouse)
+    expect(first.locator('.warehouse')).to_contain_text(warehouse)
     submit=entry.get_by_role('button',name='保存并提交审批',exact=True)
     expect(submit).to_be_enabled()
     for width in [1280, 390, 1600]:
@@ -500,6 +534,8 @@ def browser_flow(page, suite):
     submit.click()
     expect(box).to_contain_text(expected)
     expect(box).to_contain_text('生成 1 张采购订单')
+    for name in (warehouse, other_name):
+        expect(box).to_contain_text(name+' 1 行')
     box.get_by_role('button',name='返回核对').click()
     expect(entry.locator('.line')).to_have_count(2)
     submit.click()
@@ -517,17 +553,21 @@ def browser_flow(page, suite):
     expect(rows).to_contain_text(goods+'B')
     expect(rows).to_have_count(1)
     expect(rows).to_contain_text('待审核')
-    assert sql(suite.state,'SELECT COUNT(DISTINCT goods) FROM bor_info WHERE warehouse='+literal(suite.warehouse)+' AND pid='+literal(merged['id']))=='2'
+    def check_warehouses(table, pid):
+        for product, target in [(suite.goods, suite.warehouse), (second, other_id)]:
+            assert sql(suite.state, 'SELECT warehouse FROM '+table+' WHERE pid='+literal(pid)+' AND goods='+literal(product))==target
+    check_warehouses('bor_info', merged['id'])
     assert suite.select(merged['number'],'待审核')[0]['id']==merged['id']
     confirm(rows,'撤回提交')
     expect(rows).to_contain_text('提交审批')
-    print('PASS unified supplier and warehouse, cancellation, two product lines to one submitted order, withdrawal')
+    print('PASS one supplier, bulk warehouse, reset and single-line override, two warehouses in one order, withdrawal')
     suite.unchanged()
     confirm(rows, '提交审批')
     expect(rows).to_contain_text('待审核')
     rows.get_by_text('查看本单',exact=True).click()
     booking=page.locator('.pb-detail-dialog:visible')
     expect(booking).to_contain_text('待审核')
+    expect(booking.locator('.draft-warehouse')).to_have_count(0)
     booking.get_by_role('button',name='审核',exact=True).click()
     booking.get_by_text('收货及入库进度',exact=True).click()
     progress=page.locator('.el-dialog:visible').filter(has_text='本次数量').last
@@ -537,6 +577,7 @@ def browser_flow(page, suite):
     assert result['code']==10000,result.get('message')
     receipt=result['data']
     assert receipt['source']==merged['id'] and receipt['lineCount']==2
+    check_warehouses('buy_info', receipt['id'])
     note=page.locator('.po-detail-dialog:visible')
     def approve_note(action):
         note.get_by_role('button', name=action, exact=True).click()
@@ -550,6 +591,9 @@ def browser_flow(page, suite):
     from decimal import Decimal
     amount=Decimal(str(receipt['actual']))
     assert amount==175 and suite.inventory()==1 and suite.balance('supplier',suite.supplier)==amount
+    def other_inventory():
+        return Decimal(sql(suite.state, 'SELECT COALESCE(SUM(nums),0) FROM room WHERE goods='+literal(second)+' AND warehouse='+literal(other_id)))
+    assert other_inventory()==1
     assert sql(suite.state,'SELECT SUM(handle)=2 FROM bor_info WHERE pid='+literal(merged['id']))=='1'
     assert suite.balance('account',suite.account)==100
     print('PASS specific order opens, both lines received, check precedes posting, stock and payable recorded')
@@ -618,6 +662,8 @@ def browser_flow(page, suite):
     expect(note.get_by_role('button',name='审核',exact=True)).to_be_enabled()
     suite.unchanged()
     assert sql(suite.state,'SELECT SUM(handle)=0 FROM bor_info WHERE pid='+literal(merged['id']))=='1'
+    assert other_inventory()==0
+    print('PASS two warehouse allocations on receipt, both posted and reversed')
     assert not errors, errors
     print('PASS browser: link and choose, align, split, submit one, withdraw, resubmit, filter, review')
 

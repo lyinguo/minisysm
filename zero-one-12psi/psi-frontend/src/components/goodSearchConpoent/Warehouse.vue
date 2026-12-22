@@ -10,6 +10,7 @@
         placeholder="输入名称或编号筛选"
         style="width: 220px"
         @keyup.enter="loadList"
+        @clear="loadList"
       />
       <el-button type="primary" :loading="loading" @click="loadList">查询</el-button>
     </div>
@@ -29,7 +30,7 @@
     </el-table>
 
     <div v-if="!loading && hasSearched && searchResults.length === 0" class="no-results">
-      <el-empty description="暂无仓库，请先在基础资料中新增" :image-size="64" />
+      <el-empty :description="keyword.trim() ? '没有匹配的仓库，请更换名称或编号' : '暂无仓库，请先在基础资料中新增'" :image-size="64" />
     </div>
   </div>
 </template>
@@ -55,21 +56,23 @@ const searchResults = ref<
   Array<{ id: string; name: string; code: string; number: string; address: string }>
 >([])
 
+let requestId = 0
 async function loadList() {
+  const current = ++requestId
   loading.value = true
   hasSearched.value = true
   try {
     const pageIndex = props.pagination?.pageIndex || 1
     const pageSize = props.pagination?.pageSize || 200
     const kw = keyword.value.trim()
-    const result = await WarehouseAPI.getWarehouseList({
-      pageIndex,
-      pageSize,
-      name: kw || undefined,
-      number: kw || undefined
-    })
-    const rows = result?.data?.rows || []
-    searchResults.value = rows.map((row: any) => ({
+    // The list endpoint combines fields with AND. This picker matches either field.
+    const page = { pageIndex, pageSize }
+    const filters = kw ? [{ ...page, name: kw }, { ...page, number: kw }] : [page]
+    const results = await Promise.all(filters.map(filter => WarehouseAPI.getWarehouseList(filter)))
+    if (current !== requestId) return
+    const rows = results.flatMap(result => result.data?.rows || [])
+    const unique = new Map(rows.map(row => [row.id, row]))
+    searchResults.value = Array.from(unique.values(), row => ({
       id: String(row.id ?? ''),
       name: row.name || '',
       code: row.number || '',
@@ -77,11 +80,12 @@ async function loadList() {
       address: row.add || row.address || ''
     }))
   } catch (error) {
+    if (current !== requestId) return
     console.error('搜索仓库失败:', error)
     searchResults.value = []
     ElMessage.error(error instanceof Error ? error.message : '加载仓库失败')
   } finally {
-    loading.value = false
+    if (current === requestId) loading.value = false
   }
 }
 
