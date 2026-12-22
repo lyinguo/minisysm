@@ -1,5 +1,6 @@
 import { onBeforeUnmount, onDeactivated, onMounted, ref, shallowRef } from 'vue'
 import { CustomerAPI } from '@/apis/basicdata/customer'
+import { organizationChanged } from '@/utils/organizationNames'
 import { buildDirectory, type Directory } from './ownership'
 
 function directoryFailure(error: unknown) {
@@ -73,11 +74,18 @@ export function useOwnershipDirectory() {
   function reconnect() {
     if (retryOnConnect) void loadDirectory()
   }
-  onMounted(() => window.addEventListener('online', reconnect))
+  function refreshOrganizations() {
+    void loadDirectory()
+  }
+  onMounted(() => {
+    window.addEventListener('online', reconnect)
+    window.addEventListener(organizationChanged, refreshOrganizations)
+  })
   onDeactivated(invalidate)
   onBeforeUnmount(() => {
     invalidate()
     window.removeEventListener('online', reconnect)
+    window.removeEventListener(organizationChanged, refreshOrganizations)
   })
 
   return { directory, loadingDirectory, directoryError, loadDirectory }

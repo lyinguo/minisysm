@@ -116,6 +116,7 @@ import {
   deleteUser
 } from '@/apis/advancedSettings/user'
 import { getOrganizationTree } from '@/apis/advancedSettings/organization'
+import { namedTree, organizationChanged } from '@/utils/organizationNames'
 import { getRoleNameList } from '@/apis/advancedSettings/userrole'
 import type { UserAddDTO, UserModDTO } from '@/apis/advancedSettings/user/type'
 
@@ -292,10 +293,13 @@ const handleResetSearch = () => {
 /**
  * 获取组织树数据
  */
+onMounted(() => window.addEventListener(organizationChanged, fetchOrgTree))
+onBeforeUnmount(() => window.removeEventListener(organizationChanged, fetchOrgTree))
 const fetchOrgTree = () => {
   return getOrganizationTree().then(res => {
     if (res.code === 10000) {
-      orgTree.value = res.data || []
+      orgMap.value = {}
+      orgTree.value = namedTree(res.data || [])
       // 构建组织映射表
       buildOrgMap(orgTree.value)
     } else {

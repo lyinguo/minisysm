@@ -222,7 +222,7 @@
 
 <script setup lang="ts">
 import QuickLookup from '@/components/goodSearchConpoent/QuickLookup.vue'
-import { ref, reactive, onMounted, nextTick, computed, watch } from 'vue'
+import { ref, reactive, onMounted, onBeforeUnmount, nextTick, computed, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { extractErrorMessage } from '@/apis/utils/jsonResponse'
 import { permissionCatalog, readPermissionSelection, writePermissionSelection } from './permissionTree'
@@ -237,6 +237,7 @@ import {
 } from '@/apis/advancedSettings/userrole'
 // 获取组织结构树
 import { getOrganizationTree } from '@/apis/advancedSettings/organization'
+import { namedTree, organizationChanged } from '@/utils/organizationNames'
 import type { 
   RoleAddDTO, 
   RoleListDTO
@@ -480,6 +481,8 @@ const fetchPermissionTree = () => {
 /**
  * 获取组织结构树
  */
+onMounted(() => window.addEventListener(organizationChanged, fetchOrgTree))
+onBeforeUnmount(() => window.removeEventListener(organizationChanged, fetchOrgTree))
 const fetchOrgTree = () => {
   getOrganizationTree().then((res: any) => {
     if (res.code === 10000) {
@@ -488,7 +491,7 @@ const fetchOrgTree = () => {
         orgTreeData.value = [
           {id:'all',name:'全部数据'},
           {id:'custom',name:'用户数据'},
-          ...data
+            ...namedTree(data)
         ]
       } else {
         ElMessage.error('获取组织结构树数据失败')

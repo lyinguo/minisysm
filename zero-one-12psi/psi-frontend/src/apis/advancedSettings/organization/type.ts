@@ -8,6 +8,7 @@
  * 组织列表项
  */
 export interface OrganizationListDTO {
+  pid?: string
   /** ID */
   id: string
   /** 组织名称 */

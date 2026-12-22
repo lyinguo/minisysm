@@ -1,15 +1,17 @@
 import type { CustomerOwnershipOptions } from '@/apis/basicdata/customer'
+import { organizationCounts, organizationLabel } from '@/utils/organizationNames'
 
 export function buildDirectory(data: CustomerOwnershipOptions) {
   const organizations = new Map(data.organizations.map(org => [org.id, org]))
   const paths = new Map<string, string>()
+  const countsByName = organizationCounts(data.organizations)
   for (const org of data.organizations) {
     const names = []
     const seen = new Set<string>()
     let item = organizations.get(org.id)
     while (item && !seen.has(item.id)) {
       seen.add(item.id)
-      names.unshift(item.name || '未命名组织')
+      names.unshift(organizationLabel(item, countsByName))
       item = item.pid && item.pid !== '0' ? organizations.get(item.pid) : undefined
     }
     paths.set(org.id, names.join(' / '))
