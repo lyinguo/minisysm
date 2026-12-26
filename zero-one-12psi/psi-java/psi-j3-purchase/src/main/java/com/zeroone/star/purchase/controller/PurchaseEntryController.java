@@ -17,6 +17,12 @@ public class PurchaseEntryController {
     @GetMapping("/status") public JsonVO<Map<String,Object>> status(@RequestParam String id) {return JsonVO.success(audit.status(id));}
     @GetMapping("/document") public JsonVO<Map<String,Object>> document(@RequestParam String id) {return JsonVO.success(audit.document(id));}
     @GetMapping("/supply") public JsonVO<List<Map<String,Object>>> list(@RequestParam String goods) {return JsonVO.success(supply.list(goods));}
+    @GetMapping("/supply/frames")
+    public JsonVO<Map<String,Object>> frames() { return JsonVO.success(supply.frames()); }
+    @GetMapping("/supply/warehouses")
+    public JsonVO<List<Map<String,Object>>> warehouses(@RequestParam boolean booking) {
+        return JsonVO.success(supply.warehouses(booking));
+    }
     @GetMapping("/supply/options")
     public JsonVO<List<Map<String,Object>>> options(@RequestParam String goods) {
         return JsonVO.success(supply.options(goods));

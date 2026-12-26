@@ -1019,6 +1019,8 @@ export const useUserStore = defineStore('user', {
     },
     // 本地凭证失效时立即清理，不依赖退出接口成功。
     clearSession() {
+      sessionStorage.removeItem('psi.tradeFrame')
+      sessionStorage.removeItem('psi.tradeActor')
       this.loaded = false
       this.user = null
       this.menus = []

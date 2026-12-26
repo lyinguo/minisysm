@@ -2,7 +2,6 @@ package com.zeroone.star.purchase.service.impl;
 
 import cn.hutool.core.lang.UUID;
 import com.zeroone.star.project.components.user.UserDTO;
-import com.zeroone.star.project.components.user.UserHolder;
 import com.zeroone.star.project.dto.j3.purchase.*;
 import com.zeroone.star.purchase.DO.*;
 import com.zeroone.star.purchase.mapper.*;
@@ -57,12 +56,6 @@ public class PurchaseNoteServiceImpl implements PurchaseNoteService {
     private WarehouseMapper warehouseMapper;
 
     @Resource
-    private UserHolder userHolder;
-
-
-    @Autowired
-    private UserMapper userMapper;
-    @Resource
     private com.zeroone.star.purchase.service.PurchaseDraftValidation draftValidation;
     @Resource
     private com.zeroone.star.purchase.service.PurchaseDeleteService purchaseDelete;
@@ -80,24 +73,22 @@ public class PurchaseNoteServiceImpl implements PurchaseNoteService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public String addPurchaseNote(PurchaseNoteAddDTO purchaseNoteAddDTO) {
-        purchaseAccess.authorize("/purchase-note/add");
-        return saveDraft(purchaseNoteAddDTO);
+        return saveDraft(purchaseNoteAddDTO, purchaseAccess.authorize("/purchase-note/add"));
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public String addImportedPurchaseNote(PurchaseNoteAddDTO request) {
-        purchaseAccess.authorize("/purchase-note/import");
-        return saveDraft(request);
+        return saveDraft(request, purchaseAccess.authorize("/purchase-note/import"));
     }
 
-    private String saveDraft(PurchaseNoteAddDTO purchaseNoteAddDTO) {
+    private String saveDraft(PurchaseNoteAddDTO purchaseNoteAddDTO, UserDTO actor) {
         purchaseAmounts.calculate(purchaseNoteAddDTO);
-        draftValidation.validate(purchaseNoteAddDTO);
-        //合并 合并
+        // Validate and persist the same authorized organization, including imports and order receipts.
+        draftValidation.validate(purchaseNoteAddDTO, "", actor.getFrameId());
         try {
             // 1. 转换并保存采购单主表数据
-            BuyDO buyDO = convertToBuyDO(purchaseNoteAddDTO.getPurchaseNoteBuyDTO());
+            BuyDO buyDO = convertToBuyDO(purchaseNoteAddDTO.getPurchaseNoteBuyDTO(), actor);
             int buyResult = buyMapper.insert(buyDO);
             if (buyResult <= 0) {
                 throw new RuntimeException("保存采购单主表失败");
@@ -138,34 +129,11 @@ public class PurchaseNoteServiceImpl implements PurchaseNoteService {
      * @return 采购单主表DO
      * @author TWTW
      */
-    private BuyDO convertToBuyDO(PurchaseNoteBuyDTO buyDTO) {
+    private BuyDO convertToBuyDO(PurchaseNoteBuyDTO buyDTO, UserDTO actor) {
         BuyDO buyDO = new BuyDO();
-
-        try {
-            // 1. 获取当前用户ID（从userHolder获取）
-            UserDTO currentUser = userHolder.getCurrentUser();
-            String userId = String.valueOf(currentUser.getId()); // 确保ID是String类型（匹配UserDO的id字段）
-
-            // 2. 根据userId查询UserDO，获取frame信息
-            UserDO userDO = userMapper.selectById(userId);
-            if (userDO == null) {
-                throw new RuntimeException("用户不存在，userId: " + userId); // 明确异常信息
-            }
-
-            // 3. 设置frame和userId到buyDO
-            buyDO.setFrame(userDO.getFrame()); // 从数据库查询的UserDO中获取frame
-            buyDO.setUser(userId);
-
-        } catch (RuntimeException e) {
-            // 保留原有运行时异常抛出（或根据业务调整异常类型）
-            throw e;
-        } catch (Exception e) {
-            throw new RuntimeException("获取用户组织信息失败", e); // 增强异常提示
-        }
-
-        // 字段映射
+        buyDO.setFrame(actor.getFrameId());
+        buyDO.setUser(String.valueOf(actor.getId()));
         buyDO.setSource(buyDTO.getSource() == null ? "0" : buyDTO.getSource());
-//        buyDO.setFrame(String.valueOf(buyDTO.getFrame())); // 用户ID 通过负载信息获取
         buyDO.setSupplier(String.valueOf(buyDTO.getSupplier()));
         buyDO.setTime(convertDateStringToLocalDateTime(buyDTO.getTime()));
         buyDO.setNumber(buyDTO.getNumber());

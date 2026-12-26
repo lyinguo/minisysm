@@ -39,8 +39,10 @@
             :show-batch="true"
             :show-refresh="false"
             :table-columns="columns"
-            @batch="onBatch"
-            @import-data="onImportData"
+            :import-template-api="importTemplate"
+            :import-api="importOrders"
+            template-file-name="销售订单导入模板"
+            import-instructions="从第 3 行填写，带 * 的列必填。新订单填写来源订单号，同单续行从商品编号起填。仓库可留空。文件中所有订单一起校验并存为草稿。"
           />
           <el-button :loading="refreshing" type="primary" @click="onRefresh">刷新</el-button>
         </div>
@@ -169,6 +171,7 @@ import {
   defineAsyncComponent
 } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { useHttp } from '@/plugins/http'
 import { ArrowUp, ArrowDown } from '@element-plus/icons-vue'
 import { useDocumentList } from '@/composables/useDocumentList'
 import SalesBookDetailDialog from './SalesBookDetailDialog.vue'
@@ -384,24 +387,53 @@ const onRefresh = () => {
     })
 }
 
-const onBatch = () => {
-  ElMessage.info('打开批量操作窗口')
+async function importTemplate() {
+  const { utils, write } = await import('xlsx')
+  const book = utils.book_new()
+  const headers = [
+    '客户编号*', '单据日期*', '来源订单号*', '自动计算', '自动计算', '经办人编号',
+    '预计交货日期', '物流信息', '订单备注', '商品编号*', '辅助属性', '单位*',
+    '仓库编号', '单价*', '数量*', '折扣率%', '自动计算', '自动计算', '税率%',
+    '自动计算', '自动计算', '商品备注'
+  ]
+  const sheet = utils.aoa_to_sheet([
+    ['从第 3 行填数据。日期用文本 2026-12-01。同单下一行只填商品及后续列，不同订单分别填来源订单号。仓库可留空，发货时配货。'],
+    headers
+  ])
+  sheet['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: headers.length - 1 } }]
+  sheet['!cols'] = headers.map((_, i) => ({ wch: [0, 2, 9].includes(i) ? 26 : 18 }))
+  utils.book_append_sheet(book, sheet, '销售订单')
+  return new Blob([write(book, { bookType: 'xlsx', type: 'array' })], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  })
 }
 
-/** 承接 OperationButtons 的导入数据 */
-const onImportData = async (file: File) => {
+async function importOrders(file: File) {
+  if (!file.size || file.size > 5 * 1024 * 1024) throw new Error('请选择 5 MB 以内的模板')
+  const frames = await useHttp().get<{ current: string; rows: { id: string; name: string }[] }>(
+    '/j3-purchase/purchase-order/supply/frames'
+  )
+  if (frames.code !== 10000 || !frames.data) throw new Error('无法核对制单组织，请重试')
+  const selected = sessionStorage.getItem('psi.tradeFrame') || frames.data.current
+  const name = frames.data.rows.find((item) => item.id === selected)?.name
+  if (frames.data.rows.length && !name) throw new Error('请回到销售订单重新选择制单组织')
   try {
-    const response = await salesBookApi.importSaleOrders(file)
-    if (response.code === 10000) {
-      ElMessage.success('导入成功')
-      loadTableData()
-    } else {
-      ElMessage.error(response.message || '导入失败')
-    }
-  } catch (error) {
-    console.error('导入失败:', error)
-    ElMessage.error('导入失败')
+    await ElMessageBox.confirm(
+      '将“' + file.name + '”导入' + (name ? '“' + name + '”' : '账号所属组织') +
+        '，生成未审核销售订单。发现重复编号或错误时整份文件不保存。',
+      '确认导入销售订单',
+      { confirmButtonText: '确认导入', cancelButtonText: '取消' }
+    )
+  } catch {
+    throw new Error('已取消，未导入销售订单')
   }
+  const response = await salesBookApi.importSaleOrders(file)
+  if (response.code !== 10000 || response.data !== true)
+    throw new Error(response.message || '导入失败，请核对模板')
+  ElMessage.success('已导入未审核订单，请核对后审核')
+  currentPage.value = 1
+  await loadTableData()
+  return true
 }
 
 /* 删除 */

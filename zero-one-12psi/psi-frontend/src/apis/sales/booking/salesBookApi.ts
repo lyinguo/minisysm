@@ -203,9 +203,7 @@ export const salesBookApi = {
    * 导入数据
    */
   importSaleOrders: (file: File, config?: AxiosRequestConfig): Promise<JsonVO<boolean>> => {
-    const formData = new FormData()
-    formData.append('file', file)
-    return http.postWithFile('/sale/order/saleOrderImport', formData, config)
+    return http.postWithFile('/sale/order/saleOrderImport', { file }, config)
   },
 
   /**

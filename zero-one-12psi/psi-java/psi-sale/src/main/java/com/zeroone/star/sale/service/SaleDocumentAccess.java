@@ -43,6 +43,7 @@ public class SaleDocumentAccess {
             if (resource!=null && !DatabaseResourcePermission.allowed(db,current.get("role_id").toString(),resource))
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN,"没有销售单操作权限");
         }
+        com.zeroone.star.project.components.user.TradeFrame.apply(user, db, "0".equals(String.valueOf(current.get("role"))));
         return user;
     }
     public String frame(UserDTO actor) {

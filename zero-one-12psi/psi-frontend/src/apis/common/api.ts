@@ -105,9 +105,11 @@ export class CommonAPI {
     return body
   }
 
-  static async getWarehouseNameList(): Promise<Array<{ id: string; name: string }>> {
+  static async getWarehouseNameList(forPurchase?: 'booking' | 'note'): Promise<Array<{ id: string; name: string }>> {
     try {
-      const body = await this.http.get('/basic_information/warehouse/getWarehouseNameList')
+      const body = await this.http.get(forPurchase
+        ? '/j3-purchase/purchase-order/supply/warehouses?booking=' + (forPurchase === 'booking')
+        : '/basic_information/warehouse/getWarehouseNameList')
       const list = this.assertSuccess(body) || []
       return list.map((item: any) => ({
         id: String(item.id ?? ''),

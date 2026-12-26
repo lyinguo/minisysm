@@ -254,6 +254,8 @@
       </el-tabs>
 
       <PageGuide v-if="route.path !== indexPath && route.name !== 'WorkTasks'" />
+      <TradeScope v-if="!ustore.followupOnly && user && ['/purchase-booking','/sales-booking','/purchase-order','/sales-order'].includes(route.path)"
+        :actor="String(user.id)" :sales="route.path.startsWith('/sales-')" />
       <WorkspacePages />
     </div>
   </div>
@@ -282,6 +284,7 @@ import BrandMark from '@/components/workspace/BrandMark.vue'
 import type { MenuInstance, TabPaneName, TabsPaneContext } from 'element-plus'
 import type { Menu } from '@/apis/login/type'
 import { useRenderIcon } from '@/components/ReIcon/src/hooks'
+import TradeScope from '@/components/workspace/TradeScope.vue'
 import WorkspacePages from '@/components/workspace/WorkspacePages.vue'
 import { documentTask, pageLabel, reportPath } from '@/utils/documentTasks'
 import { sidebarGroups, usageGuide } from '@/utils/workspaceNavigation'

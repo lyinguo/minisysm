@@ -392,7 +392,7 @@ async function loadSupplierOptions() {
 
 async function loadWarehouseOptions() {
   try {
-    const list = await CommonAPI.getWarehouseNameList()
+    const list = await CommonAPI.getWarehouseNameList('note')
     warehouseOptions.value = (list || []).filter((item) => item.id && item.name)
   } catch (error) {
     console.error('加载仓库失败:', error)
@@ -1872,4 +1872,18 @@ onBeforeUnmount(() => {
   --ag-odd-row-background-color: #fafbfc;
   --ag-border-color: #e4e7ed;
 }
+
+@media (max-width: 1280px) {
+  .header-row, .header-form, .action-buttons-container { flex-wrap: wrap; gap: 10px; min-width: 0; }
+  .header-form { flex-basis: 100%; }
+}
+@media (max-width: 720px) {
+  .page-container, .table-section { min-width: 0; max-width: 100%; box-sizing: border-box; }
+  .header-form { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .form-item { min-width: 0; display: grid; grid-template-columns: 64px minmax(0,1fr); }
+  .form-item > :not(label) { width: 100% !important; min-width: 0; }
+  .action-buttons-container { width: 100%; justify-content: flex-start; }
+  .action-buttons-container :deep(.button-group) { flex-wrap: wrap; }
+}
+
 </style>

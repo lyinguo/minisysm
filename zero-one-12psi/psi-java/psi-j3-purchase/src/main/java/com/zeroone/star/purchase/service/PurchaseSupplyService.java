@@ -16,6 +16,57 @@ public class PurchaseSupplyService {
     @PostConstruct public void initialize() {
         db.execute("CREATE TABLE IF NOT EXISTS psi_goods_supplier (frame VARCHAR(32) NOT NULL,goods VARCHAR(32) NOT NULL,supplier VARCHAR(32) NOT NULL,enabled TINYINT NOT NULL DEFAULT 1,`user` VARCHAR(32) NOT NULL,updated DATETIME NOT NULL,PRIMARY KEY(frame,goods,supplier),CONSTRAINT psi_supply_goods FOREIGN KEY(goods) REFERENCES goods(id),CONSTRAINT psi_supply_supplier FOREIGN KEY(supplier) REFERENCES supplier(id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci");
     }
+    public List<Map<String,Object>> warehouses(boolean booking) {
+        String frame = access.authorize(booking ? "/purchase-order/add" : "/purchase-note/add").getFrameId();
+        validFrame(frame);
+        return db.queryForList("SELECT id,name FROM warehouse WHERE frame IN (?, '0') AND TRIM(name)<>'' ORDER BY number,id",frame);
+    }
+
+    /** Aggregate once per table. A correlated scan per organization stalls large catalogs. */
+    @Transactional(readOnly = true)
+    public Map<String,Object> frames() {
+        UserDTO actor = access.current();
+        if (access.frame(actor) != null)
+            return Collections.singletonMap("rows", Collections.emptyList());
+
+        List<Map<String,Object>> rows = db.queryForList(
+            "SELECT id,name FROM frame WHERE id<>'0' ORDER BY sort,id");
+        Map<String,Long> customers = counts("SELECT frame,COUNT(*) FROM customer GROUP BY frame");
+        Map<String,Long> suppliers = counts("SELECT frame,COUNT(*) FROM supplier GROUP BY frame");
+        Map<String,Long> warehouses = counts(
+            "SELECT frame,COUNT(*) FROM warehouse WHERE TRIM(name)<>'' GROUP BY frame");
+
+        // A product present in both shared and local warehouses counts only once.
+        Map<String,Set<String>> stock = new HashMap<>();
+        db.query("SELECT DISTINCT w.frame,r.goods FROM room r JOIN warehouse w ON w.id=r.warehouse "
+            + "JOIN goods g ON g.id=r.goods WHERE r.nums>0 AND TRIM(w.name)<>'' AND g.type=0",
+            rs -> { stock.computeIfAbsent(rs.getString(1), key -> new HashSet<>()).add(rs.getString(2)); });
+        Set<String> shared = stock.getOrDefault("0", Collections.emptySet());
+        for (Map<String,Object> row : rows) {
+            String id = String.valueOf(row.get("id"));
+            row.put("customers", available(customers, id));
+            row.put("suppliers", available(suppliers, id));
+            row.put("warehouses", available(warehouses, id));
+            long local = stock.getOrDefault(id, Collections.emptySet()).stream()
+                .filter(goods -> !shared.contains(goods)).count();
+            row.put("stocked", shared.size() + local);
+        }
+        Map<String,Object> result = new LinkedHashMap<>();
+        result.put("current", actor.getFrameId());
+        result.put("rows", rows);
+        return result;
+    }
+
+    private Map<String,Long> counts(String query) {
+        Map<String,Long> result = new HashMap<>();
+        db.query(query, rs -> { result.put(rs.getString(1), rs.getLong(2)); });
+        return result;
+    }
+
+    private long available(Map<String,Long> counts, String frame) {
+        return counts.getOrDefault(frame, 0L) + counts.getOrDefault("0", 0L);
+    }
+
     private void valid(String goods,String supplier,String frame) {
         if(goods==null || db.queryForObject("SELECT COUNT(*) FROM goods WHERE id=?",Integer.class,goods)!=1) throw new IllegalArgumentException("商品不存在，请重新选择");
         validFrame(frame);

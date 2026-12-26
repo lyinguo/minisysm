@@ -226,7 +226,8 @@ import { useMasterOptions } from '@/composables/useMasterOptions'
 import QuickLookup from '@/components/goodSearchConpoent/QuickLookup.vue'
 import { usePageRevisit } from '@/composables/usePageRevisit'
 import '../styles/common-styles.css'
-import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Plus, Collection, Refresh } from '@element-plus/icons-vue'
 import NormalTable from '@/components/normaltable/NormalTable.vue'
@@ -504,7 +505,24 @@ const handleTableOperClick = (index: number, row: any, evtname: string) => {
   }
 }
 
+const route = useRoute()
+const router = useRouter()
+const createFor = ref('')
+const returnPage = ref('')
+watch(() => route?.fullPath, () => {
+  if (route?.path !== '/warehouse-manage') return
+  const { forFrame, from } = route.query
+  if (typeof forFrame !== 'string' || typeof from !== 'string' ||
+      !['/purchase-booking','/sales-booking','/purchase-order','/sales-order'].includes(from)) return
+  if (dialogVisible.value) return
+  handleAdd()
+  warehouseForm.frame = createFor.value = forFrame
+  returnPage.value = from
+}, { immediate: true })
+
 function handleAdd() {
+  createFor.value = ''
+  returnPage.value = ''
   dialogType.value = 'add'
   currentWarehouseId.value = ''
   Object.assign(warehouseForm, {
@@ -703,6 +721,11 @@ const handleSave = async () => {
       ElMessage.success(dialogType.value === 'add' ? response.message : '更新成功')
       dialogVisible.value = false
       loadWarehouseList() // 重新加载列表
+      if (dialogType.value === 'add' && returnPage.value && warehouseForm.frame === createFor.value) {
+        const back = returnPage.value
+        returnPage.value = ''
+        await router.replace(back)
+      }
     } else {
       // 使用响应中的message字段，遵循http.ts中的错误处理格式
       ElMessage.error(response?.message || (dialogType.value === 'add' ? '新增失败' : '更新失败'))

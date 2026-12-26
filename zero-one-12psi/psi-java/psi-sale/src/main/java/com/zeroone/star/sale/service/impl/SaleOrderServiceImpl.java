@@ -9,6 +9,7 @@ import com.zeroone.star.project.dto.j4.sale.PurchaseOrderGenerateDTO;
 import com.zeroone.star.project.dto.j4.sale.SaleOrderGenerateDTO;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.zeroone.star.project.dto.j4.sale.SaleOrderListDTO;
+import com.zeroone.star.project.dto.j4.sale.SaleOrderInfoDTO;
 import com.zeroone.star.project.dto.j4.sale.SaleOrderVerifyDTO;
 import com.zeroone.star.project.query.j4.sale.SaleOrderQuery;
 import com.zeroone.star.project.vo.JsonVO;
@@ -142,100 +143,70 @@ public class SaleOrderServiceImpl extends ServiceImpl<SaleOrderMapper, SaleOrder
     @Override
     @Transactional(rollbackFor = Exception.class)
     public SaleOrderImportResult importFromExcel(MultipartFile file) {
-        SaleOrderImportResult result = new SaleOrderImportResult();
-        List<String> successNos = new ArrayList<>();
-        List<String> failNos = new ArrayList<>();
-        StringBuilder failReason = new StringBuilder();
-
+        String frame = access.authorize("/sale/order/saleOrdersAdd").getFrameId();
+        if (file == null || file.isEmpty() || file.getSize() > 5 * 1024 * 1024)
+            throw new IllegalArgumentException("请选择 5 MB 以内的销售订单模板");
+        List<SaleOrderImport> orders;
         try {
-            // 1. 解析CSV为SaleOrderImport列表
-            List<SaleOrderImport> importDTOList = parseExcelToDTO(file);
-            if (importDTOList.isEmpty()) {
-                result.setFailReason("CSV文件无有效数据");
-                return result;
-            }
-
-            // 2. 校验重复单据编号
-            List<String> allOrderNos = importDTOList.stream()
-                    .map(SaleOrderImport::getOrderNumber)
-                    .collect(Collectors.toList());
-            List<String> duplicateNos = saleOrderMapper.checkDuplicateNumber(allOrderNos);
-            if (!duplicateNos.isEmpty()) {
-                failNos.addAll(duplicateNos);
-                failReason.append("重复单据编号：").append(String.join(",", duplicateNos)).append("；");
-                importDTOList.removeIf(dto -> duplicateNos.contains(dto.getOrderNumber()));
-            }
-
-            // 3. DTO转实体
-            List<SaleOrder> saleOrderList = new ArrayList<>();
-            List<SaleOrderInfo> saleOrderInfoList = new ArrayList<>();
-
-            for (SaleOrderImport importDTO : importDTOList) {
-                String orderNo = importDTO.getOrderNumber();
-                String orderId = UUID.randomUUID().toString().replace("-", "").substring(0, 16); // 生成ID
-
-                // 3.1 主表实体映射
-                SaleOrder saleOrder = new SaleOrder();
-                saleOrder.setId(orderId);
-                saleOrder.setFrame(importDTO.getCustomer()); // 实际需关联组织表，这里简化
-                saleOrder.setCustomer(importDTO.getCustomer());
-                saleOrder.setTime(LocalDateTime.of(importDTO.getOrderDate(), LocalDateTime.MIN.toLocalTime()));
-                saleOrder.setNumber(orderNo);
-                saleOrder.setTotal(importDTO.getTotalAmount());
-                saleOrder.setActual(importDTO.getActualAmount());
-                saleOrder.setPeople(importDTO.getRelatedPerson());
-                saleOrder.setArrival(LocalDateTime.of(importDTO.getArrivalDate(), LocalDateTime.MIN.toLocalTime()));
-                saleOrder.setLogistics(importDTO.getLogisticsInfo());
-                saleOrder.setData(importDTO.getOrderRemark());
-                saleOrder.setExamine(0); // 未审核
-                saleOrder.setState(0); // 未出库
-                saleOrder.setUser("系统导入");
-                saleOrderList.add(saleOrder);
-
-                // 3.2 明细表实体映射
-                for (SaleOrderItemImport itemDTO : importDTO.getProductList()) {
-                    String infoId = UUID.randomUUID().toString().replace("-", "").substring(0, 16);
-                    SaleOrderInfo info = new SaleOrderInfo();
-                    info.setId(infoId);
-                    info.setPid(orderId); // 关联主表ID
-                    info.setGoods(itemDTO.getProductName());
-                    info.setAttr(itemDTO.getAuxiliaryAttribute());
-                    info.setUnit(itemDTO.getUnit());
-                    info.setWarehouse(itemDTO.getWarehouse());
-                    info.setPrice(itemDTO.getUnitPrice());
-                    info.setNums(itemDTO.getQuantity());
-                    info.setDiscount(itemDTO.getDiscountRate());
-                    info.setDsc(itemDTO.getDiscountAmount());
-                    info.setTotal(itemDTO.getAmount());
-                    info.setTax(itemDTO.getTaxRate());
-                    info.setTat(itemDTO.getTaxAmount());
-                    info.setTpt(itemDTO.getTotalWithTax());
-                    info.setData(itemDTO.getProductRemark());
-                    info.setHandle(BigDecimal.ZERO);
-                    saleOrderInfoList.add(info);
-                }
-
-                successNos.add(orderNo);
-            }
-
-            // 4. 批量入库
-            if (!saleOrderList.isEmpty()) {
-                saleOrderMapper.batchInsert(saleOrderList);
-                saleOrderMapper.batchInfoInsert(saleOrderInfoList);
-            }
-
-            // 5. 封装结果
-            result.setSuccessCount(successNos.size());
-            result.setFailCount(failNos.size());
-            result.setSuccessOrderNumbers(successNos);
-            result.setFailOrderNumbers(failNos);
-            result.setFailReason(failReason.toString());
-
+            orders = parseExcelToDTO(file);
         } catch (Exception e) {
-            throw new RuntimeException("导入失败：" + e.getMessage());
+            throw new IllegalArgumentException("请用销售订单模板填写，保留两行表头，日期填年-月-日，每行要有商品", e);
         }
+        if (orders.isEmpty()) throw new IllegalArgumentException("没有可导入的销售订单");
+        List<String> saved = new ArrayList<>();
+        for (SaleOrderImport row : orders) {
+            if (row.getOrderDate() == null) throw new IllegalArgumentException("请填写订单日期");
+            SaleOrderListDTO order = new SaleOrderListDTO();
+            order.setFrame(frame);
+            order.setCustomer(lookup("customer", row.getCustomer(), frame, "客户"));
+            order.setTime(row.getOrderDate().atStartOfDay());
+            order.setNumber(row.getOrderNumber().trim());
+            if (row.getArrivalDate() != null) order.setArrival(row.getArrivalDate().atStartOfDay());
+            order.setPeople(optional("people", row.getRelatedPerson(), frame, "经办人"));
+            order.setLogistics(Objects.toString(row.getLogisticsInfo(), ""));
+            order.setFile("");
+            order.setData(Objects.toString(row.getOrderRemark(), ""));
+            order.setItems(new ArrayList<>());
+            for (SaleOrderItemImport item : row.getProductList()) {
+                SaleOrderInfoDTO line = new SaleOrderInfoDTO();
+                line.setGoods(lookup("goods", item.getProductName(), null, "商品"));
+                line.setWarehouse(optional("warehouse", item.getWarehouse(), frame, "仓库"));
+                line.setUnit(Objects.toString(item.getUnit(), "").trim());
+                line.setAttr(Objects.toString(item.getAuxiliaryAttribute(), ""));
+                line.setPrice(item.getUnitPrice());
+                line.setNums(item.getQuantity());
+                line.setDiscount(item.getDiscountRate());
+                line.setTax(item.getTaxRate());
+                line.setData(Objects.toString(item.getProductRemark(), ""));
+                order.getItems().add(line);
+            }
+            // Same permissions, prices, duplicate lock and line validation as interactive orders.
+            relations.save(order, false);
+            saved.add(order.getNumber());
+        }
+        return new SaleOrderImportResult(saved, Collections.emptyList(), saved.size(), 0, "");
+    }
 
-        return result;
+    @Resource
+    private org.springframework.jdbc.core.JdbcTemplate importDb;
+
+    private String optional(String table, String key, String frame, String label) {
+        return key == null || key.trim().isEmpty() ? "" : lookup(table, key, frame, label);
+    }
+
+    private String lookup(String table, String key, String frame, String label) {
+        if (key == null || key.trim().isEmpty()) throw new IllegalArgumentException("请填写" + label);
+        String value = key.trim();
+        // Only caller-selected tables. Never choose an arbitrary duplicate name or number.
+        if (!Arrays.asList("customer","goods","warehouse","people").contains(table))
+            throw new IllegalArgumentException("无效资料类型");
+        String query = "SELECT id FROM `" + table + "` WHERE (number=? OR id=? OR name=?)";
+        List<String> ids = "goods".equals(table)
+            ? importDb.queryForList(query, String.class, value, value, value)
+            : importDb.queryForList(query + " AND (frame=? OR frame='0')", String.class, value, value, value, frame);
+        if (ids.size() != 1)
+            throw new IllegalArgumentException(label + "不存在、重名或不属于制单组织，请核对唯一编号");
+        return ids.get(0);
     }
 
     /**
@@ -408,7 +379,12 @@ public class SaleOrderServiceImpl extends ServiceImpl<SaleOrderMapper, SaleOrder
                         SaleOrderExcelRow.class, // 单行映射实体
                         new PageReadListener<SaleOrderExcelRow>(dataList -> { // 数据读取监听器
                             for (SaleOrderExcelRow excelRow : dataList) {
-                                // 1. 处理主表：单据编号非空 → 新订单
+                                if (excelRow.getProductName() == null || excelRow.getProductName().trim().isEmpty())
+                                    throw new IllegalArgumentException("每行必须填写商品");
+                                if (excelRow.getOrderNumber() == null || excelRow.getOrderNumber().trim().isEmpty()) {
+                                    if (currentOrderWrapper[0] == null || excelRow.getCustomer() != null || excelRow.getOrderDate() != null)
+                                        throw new IllegalArgumentException("新订单必须提供编号");
+                                }
                                 String orderNumber = excelRow.getOrderNumber();
                                 if (orderNumber != null && !orderNumber.trim().isEmpty()) {
                                     // 添加上一个订单（如果存在）
@@ -454,15 +430,12 @@ public class SaleOrderServiceImpl extends ServiceImpl<SaleOrderMapper, SaleOrder
                                     }
                                 }
                             }
-                            // 3. 添加最后一个订单
-                            if (currentOrderWrapper[0] != null && !result.contains(currentOrderWrapper[0])) {
-                                result.add(currentOrderWrapper[0]);
-                            }
                         })
                 )
                 .sheet() // 第一步：获取要读取的Sheet（默认第1个）
                 .headRowNumber(2) // 第二步：配置跳过第2行表头（必须跟在sheet()之后）
-                .doRead(); // 第三步：执行读取
+                .doRead();
+        if (currentOrderWrapper[0] != null) result.add(currentOrderWrapper[0]);
 
         return result;
     }

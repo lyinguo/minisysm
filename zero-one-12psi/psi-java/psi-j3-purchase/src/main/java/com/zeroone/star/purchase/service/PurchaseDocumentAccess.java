@@ -42,6 +42,7 @@ public class PurchaseDocumentAccess {
             if(resource!=null && !DatabaseResourcePermission.allowed(db,row.get("role_id").toString(),resource))
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN,"没有采购单操作权限");
         }
+        com.zeroone.star.project.components.user.TradeFrame.apply(actor, db, "0".equals(String.valueOf(row.get("role"))));
         return actor;
     }
     public String frame(UserDTO actor) {

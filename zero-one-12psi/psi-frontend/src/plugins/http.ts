@@ -116,6 +116,14 @@ export default {
             config.headers['Authorization'] = 'Bearer ' + token
           }
 
+          // Scope is local to this login and tab. The service checks the live role again.
+          const scope = sessionStorage.getItem('psi.tradeFrame')
+          const url = config.url || ''
+          if (scope && store.user?.id && sessionStorage.getItem('psi.tradeActor') === String(store.user.id)
+            && /^\/(j3-purchase|sale)\//.test(url) && !url.includes('/supply/frames')) {
+            config.headers['X-PSI-Frame'] = encodeURIComponent(scope)
+          }
+
           const contentType = config.headers['Content-Type']
           // 如果接口本身就提供了Content-Type，则不进行处理
           if (!contentType) {

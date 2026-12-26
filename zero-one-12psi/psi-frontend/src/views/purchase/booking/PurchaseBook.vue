@@ -468,7 +468,7 @@ watch(
 async function loadWarehouses() {
   try {
     warehouseError.value = ''
-    warehouses.value = (await CommonAPI.getWarehouseNameList()).filter(w => w.id && w.name)
+    warehouses.value = (await CommonAPI.getWarehouseNameList('booking')).filter(w => w.id && w.name)
     if (!warehouses.value.length) {
       warehouseError.value = '暂无可用仓库，请先在仓库管理中添加仓库。'
       return
