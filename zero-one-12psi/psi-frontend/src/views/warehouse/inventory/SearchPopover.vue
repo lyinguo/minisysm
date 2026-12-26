@@ -1,18 +1,24 @@
 <template>
   <div class="inventory-search">
-    <el-select
-      v-model="warehouse" class="warehouse-filter" style="width: 244px" filterable clearable
-      placeholder="全部仓库" aria-label="库存仓库" :loading="loading"
-      @visible-change="loadWarehouses" @change="handleSearch(searchForm)"
+    <el-select-v2
+      v-model="warehouse" class="warehouse-filter" filterable clearable remote
+      placeholder="全部仓库 · 可搜名称或编号" aria-label="库存仓库"
+      :options="warehouses" :loading="loading" :remote-method="searchWarehouses"
+      :no-data-text="warehouseError || '未找到仓库'" @change="selectWarehouse"
     >
-      <el-option v-for="item in warehouses" :key="item.id" :value="item.id" :label="item.label" />
-    </el-select>
+      <template #label>{{ selectedLabel }}</template>
+      <template #footer v-if="warehouseError || more">
+        <el-button link type="primary" :disabled="loading" @mousedown.prevent @click="loadPage">
+          {{ warehouseError ? '重新加载仓库' : '加载更多仓库' }}
+        </el-button>
+      </template>
+    </el-select-v2>
     <GoodSearchForm v-model="searchForm" :config="searchConfig" @reset="warehouse = ''" @search="handleSearch" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref, shallowRef } from 'vue'
 import { ElMessage } from 'element-plus'
 import GoodSearchForm from '@/components/goodSearchConpoent/GoodSearchForm.vue'
 import type { GoodSearchConfig, SearchFormData, TreeData } from '@/components/goodSearchConpoent/type'
@@ -23,32 +29,60 @@ import { getCategoryTree, type CategoryTreeNode } from '@/apis/assistantdata/pro
 const emit = defineEmits<{ search: [params: InventoryListRequest] }>()
 const searchForm = ref<SearchFormData>({})
 const warehouse = ref('')
-const warehouses = ref<{ id: string; label: string }[]>([])
+const warehouses = shallowRef<{ value: string; label: string }[]>([])
+const selectedLabel = ref('')
 const loading = ref(false)
+const more = ref(false)
+const warehouseError = ref('')
+const pageSize = 50
+let keyword = ''
+let pageIndex = 1
+let requestId = 0
 
-async function loadWarehouses(open: boolean) {
-  if (!open || loading.value) return
+function searchWarehouses(value: string) {
+  keyword = value.trim()
+  pageIndex = 1
+  warehouses.value = []
+  more.value = false
+  return loadPage()
+}
+
+async function loadPage() {
+  const id = ++requestId
   loading.value = true
+  warehouseError.value = ''
   try {
-    const choices = new Map<string, string>()
-    let received = 0
-    for (let pageIndex = 1; ; pageIndex++) {
-      const { data } = await WarehouseAPI.getWarehouseList({ pageIndex, pageSize: 200 })
+    const params = { pageIndex, pageSize }
+    // The API combines fields with AND. Search names and numbers independently.
+    const results = await Promise.all((keyword ? [{name: keyword}, {number: keyword}] : [{}])
+      .map(filters => WarehouseAPI.getWarehouseList({ ...params, ...filters })))
+    if (id !== requestId) return
+    const choices = new Map(warehouses.value.map(item => [item.value, item.label]))
+    let hasMore = false
+    for (const {data} of results) {
       if (!data?.rows) throw new Error('未返回仓库列表')
-      received += data.rows.length
-      const before = choices.size
+      if (data.rows.length && pageIndex * pageSize < data.total) hasMore = true
       for (const row of data.rows) {
-        if (!row.id || !row.name?.trim()) continue
-        choices.set(String(row.id), row.name + ' · ' + (row.number || row.id))
+        if (row.id && row.name?.trim()) choices.set(String(row.id), row.name + ' · ' + (row.number || row.id))
       }
-      if (choices.size === before || received >= data.total) break
     }
-    warehouses.value = Array.from(choices, ([id, label]) => ({ id, label }))
+    warehouses.value = Array.from(choices, ([value, label]) => ({ value, label }))
+    if (choices.has(warehouse.value)) selectedLabel.value = choices.get(warehouse.value)!
+    more.value = hasMore
+    pageIndex++
   } catch {
-    ElMessage.error('仓库列表加载失败，请重新展开选择框')
+    if (id !== requestId) return
+    warehouseError.value = '仓库列表加载失败'
+    ElMessage.error(warehouseError.value + '，请重试')
   } finally {
-    loading.value = false
+    if (id === requestId) loading.value = false
   }
+}
+
+function selectWarehouse(value?: string) {
+  warehouse.value = value || ''
+  selectedLabel.value = warehouses.value.find(item => item.value === value)?.label || ''
+  handleSearch(searchForm.value)
 }
 
 function treeOptions(nodes: CategoryTreeNode[]): TreeData[] {
@@ -111,7 +145,7 @@ function handleSearch(formData: SearchFormData) {
     goodsCode: formData.goodsCode,
     goodsRemark: formData.goodsRemark,
     warehouseId: warehouse.value ? [warehouse.value] : undefined,
-    stockState: formData.stockState ? Number(formData.stockState) : undefined
+    stockState: formData.stockState != null && formData.stockState !== '' ? Number(formData.stockState) : undefined
   }
   for (const key of Object.keys(searchParams)) {
     if (searchParams[key] == null || searchParams[key] === '') delete searchParams[key]
@@ -121,5 +155,6 @@ function handleSearch(formData: SearchFormData) {
 </script>
 
 <style scoped>
+.warehouse-filter { width: min(264px, 100%); }
 .inventory-search { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; min-width: 0; }
 </style>

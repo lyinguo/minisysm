@@ -1,59 +1,37 @@
 <template>
-  <section class="movement-workspace">
+  <section class="movement-workspace" ref="entry">
     <header>
-      <h2>{{ counting ? '库存盘点' : '仓库调拨' }}</h2>
-      <el-tag>{{ posted ? '已审核 · 库存已更新' : id ? '草稿 · 库存未变' : '新单据' }}</el-tag>
+      <el-tag :type="posted ? 'success' : 'info'">{{ status }}</el-tag>
+      <span class="step">{{ nextStep }}</span>
+      <el-button v-if="id || dirty" :disabled="busy" @click="newDocument">新建</el-button>
     </header>
-    <el-alert
-      :closable="false"
-      type="info"
-      :title="
-        counting
-          ? '只盘点本单列出的商品、仓库、属性和批次。保存时记录账面快照，审核才按实盘差异调整库存；快照过期须重新盘点。'
-          : '同一商品从调出仓转入调入仓，审核后可在调入仓继续销售。已有下游出库时，请先撤销下游业务，再反审核调拨。'
-      "
-    />
     <el-alert v-if="error" type="error" :title="error" :closable="false" />
-    <div class="actions">
-      <el-button :disabled="busy" @click="newDocument">新建</el-button>
-      <el-button v-if="saleOrigin && posted" type="primary" plain :disabled="busy"
-        @click="router.push({path:'/sales-booking', query:{orderId:saleOrigin}})">返回销售订单配货</el-button>
-      <el-button type="primary" :disabled="busy || posted" @click="save">保存草稿</el-button>
-      <el-button type="success" :disabled="busy || !id || dirty" @click="audit">{{
-        posted ? '反审核并回滚' : counting ? '审核并调整库存' : '审核调拨'
-      }}</el-button>
-      <el-button type="danger" plain :disabled="busy || !id || posted || dirty" @click="remove"
-        >删除草稿</el-button
-      >
-      <span v-if="dirty" class="hint">有未保存修改，请先保存</span>
-    </div>
+    <el-button v-if="retryId" type="primary" :loading="busy" @click="refreshDetail">重新加载单据</el-button>
     <div class="layout">
-      <main>
+      <main v-if="!retryId">
         <el-form :disabled="busy || posted" label-position="top" class="head-form">
           <el-form-item label="单据编号"
             ><el-input readonly :title="header.number" :model-value="header.number" aria-label="单据编号" maxlength="32"
           /></el-form-item>
-          <el-form-item label="业务时间"
+          <el-form-item label="业务时间" required :class="{ invalid: attempted && !header.time }"
             ><input
               v-model="header.time"
               type="datetime-local"
               aria-label="业务时间"
               step="1"
               :disabled="busy || posted"
-          /></el-form-item>
+            />
+            <small v-if="attempted && !header.time">请选择业务时间</small>
+          </el-form-item>
           <el-form-item label="备注"
             ><el-input v-model="header.data" aria-label="备注"
           /></el-form-item>
         </el-form>
-        <el-button :disabled="busy || posted" @click="picker = true">选择商品</el-button>
-        <p class="hint">
-          {{
-            counting
-              ? '实盘数量是现场实际数量，可以为0；盘盈按填写的单位成本入账，盘亏按系统实际成本出库。序列号商品需填写全部实盘序列号，一行一个。'
-              : '每行分别选择调出、调入仓库，数量为商品基本单位；预计成本不会覆盖原库存实际成本。'
-          }}
-        </p>
-        <div class="table-scroll">
+        <div v-if="!posted" class="picker-row">
+          <el-button :disabled="busy" :type="items.length ? 'default' : 'primary'" @click="picker = true">选择商品</el-button>
+          <span v-if="items.length" class="hint">{{ items.length }} 行商品 · {{ counting ? '按现场数量填写，没货填 0' : '按基本单位填写要移到新仓库的数量' }}</span>
+        </div>
+        <div v-if="items.length" class="table-scroll">
           <table>
             <thead>
               <tr>
@@ -63,18 +41,18 @@
                 <th v-if="counting">账面数量</th>
                 <th>{{ counting ? '实盘数量' : '调拨数量' }}</th>
                 <th v-if="counting">差异</th>
-                <th>{{ counting ? '盘盈单位成本' : '预计单位成本' }}</th>
-                <th>批次 / 序列号</th>
-                <th></th>
+                <th>{{ costLabel }}</th>
+                <th v-if="hasTracking">批次 / 序列号</th>
+                <th v-if="!posted">操作</th>
               </tr>
             </thead>
             <tbody>
               <tr v-for="(row, index) in items" :key="row.id || index">
-                <td>
-                  <strong>{{ row.name }}</strong>
+                <td class="product">
+                  <strong>{{ index + 1 }}. {{ row.name }}</strong>
                   <div>{{ row.number }} {{ row.attr }} · {{ row.unit }}</div>
                 </td>
-                <td>
+                <td :data-label="counting ? '盘点仓库' : '调出仓库'" :class="{ invalid: issues[index]?.warehouse }">
                   <el-select-v2
                     v-model="row.warehouse"
                     aria-label="调出或盘点仓库"
@@ -82,8 +60,9 @@
                     filterable
                     :options="warehouseOptions"
                   />
+                  <small v-if="issues[index]?.warehouse">{{ issues[index].warehouse }}</small>
                 </td>
-                <td v-if="!counting">
+                <td v-if="!counting" data-label="调入仓库" :class="{ invalid: issues[index]?.storehouse }">
                   <el-select-v2
                     v-model="row.storehouse"
                     aria-label="调入仓库"
@@ -91,9 +70,10 @@
                     filterable
                     :options="warehouseOptions"
                   />
+                  <small v-if="issues[index]?.storehouse">{{ issues[index].storehouse }}</small>
                 </td>
-                <td v-if="counting">{{ row.book_qty == null ? '保存时读取' : row.book_qty }}</td>
-                <td>
+                <td v-if="counting" data-label="账面数量">{{ row.book_qty == null ? '保存时读取' : row.book_qty }}</td>
+                <td :data-label="counting ? '实盘数量' : '调拨数量'" :class="{ invalid: issues[index]?.quantity }">
                   <input
                     v-model.number="row[counting ? 'counted' : 'nums']"
                     type="number"
@@ -102,15 +82,16 @@
                     step="0.0001"
                     :disabled="busy || posted"
                   />
+                  <small v-if="issues[index]?.quantity">{{ issues[index].quantity }}</small>
                 </td>
-                <td v-if="counting">
+                <td v-if="counting" data-label="差异">
                   {{
-                    row.book_qty == null
+                    row.book_qty == null || row.counted == null || row.counted === ''
                       ? '—'
                       : Number((Number(row.counted) - Number(row.book_qty)).toFixed(4))
                   }}
                 </td>
-                <td>
+                <td :data-label="costLabel" :class="{ invalid: issues[index]?.price }">
                   <span v-if="posted && !counting">{{ row.actualPrice ?? '待核对' }}</span
                   ><input
                     v-else
@@ -121,28 +102,29 @@
                     step="0.0001"
                     :disabled="busy || posted"
                   />
+                  <small v-if="issues[index]?.price">{{ issues[index].price }}</small>
                 </td>
-                <td>
-                  <template v-if="row.batchEnabled"
-                    ><el-input
-                      v-model="row.batch"
-                      placeholder="批次号"
-                      aria-label="批次号"
-                      :disabled="busy || posted || (counting && !!row.id)" /><input
-                      v-model="row.mfd"
-                      type="date"
-                      aria-label="生产日期"
-                      :disabled="busy || posted || (counting && !!row.id)" /></template
-                  ><el-input
-                    v-if="row.serialEnabled"
-                    v-model="row.serialText"
-                    type="textarea"
-                    placeholder="每行一个实物序列号"
-                    aria-label="实物序列号"
-                    :disabled="busy || posted"
-                  />
+                <td v-if="hasTracking" data-label="批次 / 序列号">
+                  <template v-if="row.batchEnabled">
+                    <div :class="{ invalid: issues[index]?.batch }">
+                      <el-input v-model="row.batch" placeholder="批次号" aria-label="批次号" maxlength="64"
+                        :disabled="busy || posted || (counting && !!row.id)" />
+                      <small v-if="issues[index]?.batch">{{ issues[index].batch }}</small>
+                    </div>
+                    <div :class="{ invalid: issues[index]?.mfd }">
+                      <input v-model="row.mfd" type="date" aria-label="生产日期"
+                        :disabled="busy || posted || (counting && !!row.id)" />
+                      <small v-if="issues[index]?.mfd">{{ issues[index].mfd }}</small>
+                    </div>
+                  </template>
+                  <div v-if="row.serialEnabled" :class="{ invalid: issues[index]?.serial }">
+                    <el-input v-model="row.serialText" type="textarea" placeholder="每行一个实物序列号"
+                      aria-label="实物序列号" :disabled="busy || posted" />
+                    <small v-if="issues[index]?.serial">{{ issues[index].serial }}</small>
+                  </div>
+                  <span v-if="!row.batchEnabled && !row.serialEnabled">—</span>
                 </td>
-                <td>
+                <td v-if="!posted" class="remove-line">
                   <el-button
                     link
                     type="danger"
@@ -155,7 +137,16 @@
             </tbody>
           </table>
         </div>
-        <el-empty v-if="!items.length" description="先选择商品，再填写仓库和数量" />
+        <footer v-if="items.length" class="actions">
+          <el-button v-if="id && !posted && !dirty" type="danger" link :disabled="busy" @click="remove">删除草稿</el-button>
+          <el-button v-if="posted" type="warning" plain :disabled="busy" @click="audit">反审核并回滚</el-button>
+          <el-button v-if="saleOrigin && posted" type="primary" :disabled="busy"
+            @click="router.push({path:'/sales-booking', query:{orderId:saleOrigin}})">返回销售订单配货</el-button>
+          <el-button v-if="!posted && (!id || dirty)" type="primary" :loading="busy" @click="save">保存草稿</el-button>
+          <el-button v-else-if="!posted" type="primary" :disabled="busy" @click="audit">{{
+            counting ? '审核并调整库存' : '审核调拨'
+          }}</el-button>
+        </footer>
         <div v-if="counting && adjustments.length" class="adjustments">
           <h3>已入账差异单</h3>
           <p v-for="link in adjustments" :key="link.document_id">
@@ -167,16 +158,22 @@
       </main>
       <aside>
         <h3>已保存单据</h3>
+        <div class="find">
         <el-input
           v-model="keyword"
           placeholder="按单号查询"
           aria-label="查询单号"
           @keyup.enter="search"
-        /><el-button @click="search">查询</el-button
-        ><button
+          clearable @clear="search"
+        />
+        <el-button @click="search" :loading="listLoading">查询</el-button>
+        </div>
+        <p v-if="listError" class="hint" role="alert">{{ listError }}</p>
+        <p v-else-if="!documents.length && !listLoading" class="hint">暂无匹配单据</p>
+        <button
           v-for="doc in documents"
           :key="doc.id"
-          class="document"
+          class="document" :aria-current="doc.id === id ? 'true' : undefined"
           :disabled="busy"
           @click="open(doc.id)"
         >
@@ -184,13 +181,14 @@
           ><span>{{
             Number(counting ? doc.state : doc.examine) === 1 ? '已审核' : '草稿'
           }}</span></button
-        ><el-pagination
+        ><el-pagination v-if="total > 20"
+          :pager-count="5"
           v-model:current-page="page"
           :page-size="20"
           :total="total"
-          layout="prev,pager,next"
+          layout="prev,slot,next"
           @current-change="loadList"
-        />
+        ><span>第 {{ page }} / {{ Math.ceil(total / 20) }} 页</span></el-pagination>
       </aside>
     </div>
     <OperationPopTable v-if="picker" @confirm="choose" @close="picker = false" />
@@ -201,7 +199,8 @@
 import { takeOrder } from '@/views/sales/orderCopy'
 import { usePageRevisit } from '@/composables/usePageRevisit'
 import { generateBillNumber } from '@/utils/billNumber'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { serialNumbers, validateMovement } from './movementValidation'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useHttp } from '@/plugins/http'
@@ -236,10 +235,33 @@ const id = ref(''),
   page = ref(1),
   total = ref(0)
 const saleOrigin = ref('')
-let original = ''
+const original = ref('')
+const entry = ref<HTMLElement>()
+const listLoading = ref(false)
+const listError = ref('')
+const retryId = ref('')
+const attempted = ref(false)
+const issues = computed(() => attempted.value ? validateMovement(items.value, counting.value) : [])
+const hasTracking = computed(() => items.value.some(row => row.batchEnabled || row.serialEnabled))
 const signature = () => JSON.stringify([header, items.value])
-const dirty = computed(() => original !== signature())
+const dirty = computed(() => original.value !== signature())
 const posted = computed(() => Number(counting.value ? header.state : header.examine) === 1)
+const costLabel = computed(() => counting.value ? '盘盈单位成本' : posted.value ? '实际单位成本' : '预计单位成本')
+const status = computed(() => {
+  if (busy.value) return '处理中'
+  if (retryId.value) return '待重新加载'
+  if (posted.value) return '已审核 · 库存已更新'
+  if (id.value && dirty.value) return '修改未保存'
+  return id.value ? '草稿 · 库存未变' : '新单据'
+})
+const nextStep = computed(() => {
+  if (busy.value) return ''
+  if (retryId.value) return '请先读取最新状态，避免重复操作。'
+  if (posted.value) return saleOrigin.value ? '调拨已完成，请返回销售订单继续配货。' : '如需更正，请先撤销关联的后续出库。'
+  if (!items.value.length) return counting.value ? '选择要盘点的商品，只调整本单列出的库存。' : '选择商品，再填写调出仓、调入仓和数量。'
+  if (id.value && !dirty.value) return counting.value ? '核实账面数量与实盘差异，审核后更新库存。' : '核实仓库和数量，审核后库存才会转移。'
+  return counting.value ? '保存时读取账面数量，审核后才会调整库存。' : '保存草稿后再审核，保存不会移动库存。'
+})
 function localTime(value: any) {
   const d = new Date(typeof value === 'number' ? value : String(value).replace(' ', 'T'))
   if (Number.isNaN(d.getTime())) throw Error('单据时间无效')
@@ -254,6 +276,8 @@ function fail(e: any) {
     error.value = extractApiErrorMessage(e, '操作失败，请刷新后重试')
 }
 function reset() {
+  retryId.value = ''
+  attempted.value = false
   saleOrigin.value = ''
   Object.keys(header).forEach((k) => delete header[k])
   Object.assign(header, {
@@ -266,10 +290,10 @@ function reset() {
   items.value = []
   adjustments.value = []
   error.value = ''
-  original = signature()
+  original.value = signature()
 }
 async function discard() {
-  if (dirty.value)
+  if (dirty.value && !retryId.value)
     await ElMessageBox.confirm('当前修改尚未保存，是否放弃？', '切换单据', { type: 'warning' })
 }
 async function newDocument() {
@@ -281,35 +305,46 @@ async function newDocument() {
     fail(e)
   }
 }
+let listRequest = 0
 async function loadList() {
-  const r = unwrap(
-    await http.get(base.value, { pageIndex: page.value, pageSize: 20, number: keyword.value })
-  )
-  documents.value = r.rows
-  total.value = r.total
-}
-async function search() {
+  const request = ++listRequest
+  listError.value = ''
+  listLoading.value = true
   try {
-    page.value = 1
-    await loadList()
-  } catch (e) {
-    fail(e)
+    const r = unwrap(await http.get(base.value, { pageIndex: page.value, pageSize: 20, number: keyword.value }))
+    if (request !== listRequest) return
+    documents.value = r.rows
+    total.value = Number(r.total)
+    const lastPage = Math.max(1, Math.ceil(total.value / 20))
+    if (!r.rows.length && page.value > lastPage) {
+      page.value = lastPage
+      await loadList()
+    }
+  } catch {
+    if (request !== listRequest) return
+    documents.value = []
+    total.value = 0
+    listError.value = '列表加载失败，请重新查询。'
+  } finally {
+    if (request === listRequest) listLoading.value = false
   }
 }
-async function reload() {
-  const r = unwrap(await http.get(`${base.value}/${id.value}`))
-  Object.keys(header).forEach((k) => delete header[k])
-  Object.assign(header, r.header, { time: localTime(r.header.time) })
-  version.value = r.version
-  adjustments.value = r.adjustments || []
-  items.value = r.items.map((row: Row) => {
+function search() {
+  page.value = 1
+  return loadList()
+}
+async function reload(identifier: string) {
+  const r = unwrap(await http.get(base.value + '/' + encodeURIComponent(identifier)))
+  if (String(r.header.id) !== identifier) throw new Error('返回的单据与所选单据不符')
+  const time = localTime(r.header.time)
+  const lines = r.items.map((row: Row) => {
     const p = r.goods.find((g: Row) => String(g.id) === String(row.goods)) || {}
     return {
       ...row,
       name: p.name || row.goods,
       number: p.number,
       nums: Number(row.nums),
-      counted: Number(row.counted),
+      counted: row.counted == null ? null : Number(row.counted),
       price: Number(row.price),
       batchEnabled: Number(p.batch) === 1,
       serialEnabled: Number(p.serial) === 1,
@@ -317,17 +352,41 @@ async function reload() {
       serialText: JSON.parse(row.serial || '[]').join('\n')
     }
   })
-  original = signature()
+  // Do not switch ids while the previous document's fields are still on screen.
+  Object.keys(header).forEach((k) => delete header[k])
+  Object.assign(header, r.header, { time })
+  version.value = r.version
+  adjustments.value = r.adjustments || []
+  items.value = lines
+  id.value = identifier
+  attempted.value = false
+  retryId.value = ''
+  original.value = signature()
+}
+async function refreshDetail() {
+  if (!retryId.value || busy.value) return
+  busy.value = true
+  error.value = ''
+  try {
+    await reload(retryId.value)
+    await router.replace({ query: { ...route.query, id: id.value, fromSales: saleOrigin.value || undefined } })
+    await loadList()
+  } catch (e) {
+    fail(e)
+  } finally {
+    busy.value = false
+  }
 }
 async function open(identifier: string) {
+  if (busy.value) return
+  busy.value = true
   try {
     await discard()
-    busy.value = true
     error.value = ''
-    saleOrigin.value = ''
-    id.value = identifier
-    await reload()
-    await router.replace({ query: { ...route.query, id: identifier, fromSales: undefined } })
+    const same = identifier === id.value || retryId.value === identifier
+    await reload(identifier)
+    if (!same) saleOrigin.value = ''
+    await router.replace({ query: { ...route.query, id: identifier, fromSales: saleOrigin.value || undefined } })
   } catch (e) {
     fail(e)
   } finally {
@@ -335,6 +394,10 @@ async function open(identifier: string) {
   }
 }
 function choose(products: Row[]) {
+  if (products.length + items.value.length > 200) {
+    ElMessage.warning('每张单据最多 200 行商品')
+    return
+  }
   for (const p of products) {
     let unit = String(p.unit || '')
     if (unit === '-1') unit = String(JSON.parse(p.units || '[]')[0]?.source || '')
@@ -368,22 +431,27 @@ function payload() {
     data: header.data,
     items: items.value.map((row) => ({
       ...row,
-      serial: JSON.stringify(
-        String(row.serialText || '')
-          .split(/\r?\n/)
-          .map((s) => s.trim())
-          .filter(Boolean)
-      ),
+      serial: JSON.stringify(serialNumbers(row.serialText)),
       mfd: row.mfd || null
     }))
   }
 }
 async function save() {
+  if (busy.value || posted.value || retryId.value || !items.value.length) return
+  error.value = ''
+  attempted.value = true
+  if (!header.time || issues.value.some(row => Object.keys(row).length)) {
+    await nextTick()
+    const field = entry.value?.querySelector<HTMLElement>('.invalid')
+    field?.scrollIntoView?.({block:'center', inline:'nearest'})
+    field?.querySelector<HTMLElement>('input:not(:disabled), textarea:not(:disabled)')?.focus({preventScroll:true})
+    return
+  }
   try {
     busy.value = true
-    error.value = ''
-    id.value = unwrap(await http.post(base.value, payload()))
-    await reload()
+    const saved = String(unwrap(await http.post(base.value, payload())))
+    retryId.value = saved
+    await reload(saved)
     await router.replace({ query: { ...route.query, id: id.value, fromSales: saleOrigin.value || undefined } })
     await loadList()
     ElMessage.success(
@@ -396,6 +464,7 @@ async function save() {
   }
 }
 async function audit() {
+  if (busy.value || dirty.value || !id.value || retryId.value) return
   try {
     await ElMessageBox.confirm(
       posted.value
@@ -417,7 +486,8 @@ async function audit() {
           : { target, ids: [id.value], versions: { [id.value]: version.value } }
       )
     )
-    await reload()
+    retryId.value = id.value
+    await reload(id.value)
     await loadList()
     ElMessage.success('库存操作已完成')
   } catch (e) {
@@ -427,6 +497,7 @@ async function audit() {
   }
 }
 async function remove() {
+  if (busy.value || dirty.value || !id.value || posted.value || retryId.value) return
   try {
     await ElMessageBox.confirm('删除未审核草稿，保留操作历史，是否继续？', '删除草稿', {
       type: 'warning'
@@ -465,26 +536,27 @@ function takeTransfer() {
 usePageRevisit(takeTransfer)
 onMounted(async () => {
   reset()
+  busy.value = true
   try {
     warehouses.value = unwrap(await http.get(`${base.value}/options`)).warehouses
     if (typeof route.query.id === 'string') {
-      id.value = route.query.id
+      retryId.value = route.query.id
       if (!counting.value && typeof route.query.fromSales === 'string') saleOrigin.value = route.query.fromSales
-      await reload()
+      await reload(retryId.value)
     }
-    takeTransfer()
-    await loadList()
   } catch (e) {
     fail(e)
+  } finally {
+    busy.value = false
   }
+  if (!retryId.value) takeTransfer()
+  await loadList()
 })
 </script>
 
 <style scoped>
 .movement-workspace {
-  padding: 22px;
-  background: #f5f7fb;
-  min-height: 100%;
+  min-width: 0;
 }
 header,
 .actions {
@@ -494,9 +566,18 @@ header,
   flex-wrap: wrap;
   margin-bottom: 16px;
 }
-header h2 {
-  margin: 0;
-  flex: 1;
+.step { flex: 1; min-width: min(230px, 100%); line-height: 1.6; }
+header, .actions, .find, .picker-row { font-size: 14px; }
+.actions { margin: 14px 0 0; justify-content: flex-end; }
+.actions .el-button + .el-button { margin: 0; }
+.find, .picker-row { display: flex; align-items: center; gap: 10px; }
+.picker-row { margin-bottom: 10px; }
+aside h3 { font-size: 16px; margin: 0 0 14px; }
+.document[aria-current="true"] { border-color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
+.invalid small { display: block; color: var(--el-color-danger); font-size: 12px; line-height: 1.5; }
+.invalid > input, .invalid :deep(.el-form-item__content > input) { border-color: var(--el-color-danger); }
+.invalid :deep(.el-select__wrapper), .invalid :deep(.el-input__wrapper), .invalid :deep(.el-textarea__inner) {
+  box-shadow: 0 0 0 1px var(--el-color-danger) inset;
 }
 .el-alert {
   margin-bottom: 14px;
@@ -514,7 +595,7 @@ aside {
 }
 .head-form {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr);
   gap: 14px;
 }
 .hint {
@@ -533,8 +614,12 @@ td {
   text-align: left;
   border-bottom: 1px solid #e2e8f0;
   padding: 12px;
-  min-width: 145px;
+  min-width: 96px;
+  font-size: 14px;
 }
+td:has(.el-select) { min-width: 155px; }
+td.product { min-width: 135px; }
+td.remove-line, th:last-child { min-width: 46px; }
 th {
   background: #f1f5f9;
 }
@@ -573,21 +658,20 @@ input:disabled {
   margin-top: 20px;
   overflow-wrap: anywhere;
 }
-@media (max-width: 1050px) {
-  .layout {
-    grid-template-columns: 1fr;
-  }
-  .head-form {
-    grid-template-columns: 1fr;
-  }
-}
-
 .layout > *, .head-form > *, .table-scroll { min-width: 0; max-width: 100%; }
-@media (max-width: 1050px) {
-  .movement-workspace { padding: 12px; }
-  .layout, .head-form { grid-template-columns: minmax(0, 1fr); }
-  header { flex-wrap: wrap; gap: 8px; }
-  .document { overflow-wrap: anywhere; }
+.document { overflow-wrap: anywhere; }
+@media (max-width: 1200px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
 }
-
+@media (max-width: 820px) {
+  .head-form { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  main, aside { padding: 14px; }
+  table, tbody { display: block; }
+  thead { display: none; }
+  tr { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  tr td, tr td:has(.el-select) { min-width: 0; padding: 7px; overflow-wrap: anywhere; }
+  td[data-label]::before { content: attr(data-label); display: block; color: var(--el-text-color-secondary); margin-bottom: 5px; }
+  td.product, td[data-label="批次 / 序列号"], td[data-label="调出仓库"], td[data-label="调入仓库"], td[data-label="盘点仓库"] { grid-column: 1 / -1; }
+  td.product { background: var(--el-fill-color-light); }
+}
 </style>
