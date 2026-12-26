@@ -37,6 +37,7 @@
 
     <!-- 销售利润表详细ResultMap -->
     <resultMap id="SalesProfitDetailedResultMap" type="com.zeroone.star.project.dto.j5.salesreport.SalesProfitDetailedDTO">
+        <id column="sale_id" property="saleId"/>
         <!-- 基础信息字段 -->
         <result column="type" property="type" jdbcType="VARCHAR"/>
         <result column="frame" property="frame" jdbcType="VARCHAR"/>
@@ -68,6 +69,7 @@
 
         <!-- 商品明细列表 -->
         <collection property="list" ofType="com.zeroone.star.project.dto.j5.salesreport.SalesProductDetail">
+            <id column="line_id" property="lineId"/>
             <result column="goods_name" property="goodsName" jdbcType="VARCHAR"/>
             <result column="attr" property="attr" jdbcType="VARCHAR"/>
             <result column="unit" property="unit" jdbcType="VARCHAR"/>
@@ -77,7 +79,6 @@
             <result column="total_info" property="totalInfo" jdbcType="DECIMAL"/>
             <result column="tax" property="tax" jdbcType="DECIMAL"/>
             <result column="tpt" property="tpt" jdbcType="DECIMAL"/>
-            <!-- 以下字段需要在SQL中补充 -->
             <result column="goods_buy" property="buy" jdbcType="DECIMAL"/>
             <result column="goods_gross_profit" property="grossProfit" jdbcType="DECIMAL"/>
             <result column="goods_gross_profit_margin" property="grossProfitMargin" jdbcType="DECIMAL"/>
@@ -86,62 +87,21 @@
 
 
 
-    <!-- 销售利润查询 -->
-    <select id="selectSalesProfit" resultMap="SalesProfitResultMap">
-        SELECT
-        '销售单' as type,
-        f.name as frame,
-        c.name as customer,
-        DATE_FORMAT(s.time, '%Y-%m-%d') as time,
-        s.number as number,
-        s.total as total,
-        (s.total - s.actual) as discount,
-        s.actual as actual,
-        IFNULL(cost_sum.total_cost, 0) as buy,
-        (s.actual - IFNULL(cost_sum.total_cost, 0)) as gross_profit,
-        CASE
-        WHEN s.actual > 0 THEN ROUND(((s.actual - IFNULL(cost_sum.total_cost, 0)) / s.actual * 100), 2)
-        ELSE 0
-        END as gross_profit_margin,
-        IFNULL(cost_table.money, 0) as cost,  <!-- 修改：从cost表获取费用 -->
-        (s.actual - IFNULL(cost_sum.total_cost, 0) - IFNULL(cost_table.money, 0)) as net_profit,
-        CASE
-        WHEN s.actual > 0 THEN ROUND(((s.actual - IFNULL(cost_sum.total_cost, 0) - IFNULL(cost_table.money, 0)) / s.actual * 100), 2)
-        ELSE 0
-        END as net_profit_margin,
-        IFNULL(bill_sum.verification_money, 0) as money,
-        s.nucleus as nucleus,
-        u.name as user,
-        p.name as people,  <!-- 修改：返回人员名称 -->
-        s.data as data
-        FROM sell s
-        LEFT JOIN frame f ON s.frame = f.id
-        LEFT JOIN customer c ON s.customer = c.id
-        LEFT JOIN user u ON s.user = u.id
-        LEFT JOIN people p ON s.people = p.id  <!-- 新增：关联人员表 -->
-        LEFT JOIN (
-        SELECT
-        si.pid,
-        SUM(si.nums * g.buy) as total_cost
-        FROM sell_info si
-        JOIN goods g ON si.goods = g.id
-        GROUP BY si.pid
-        ) cost_sum ON s.id = cost_sum.pid
-        LEFT JOIN (
-        SELECT
-        pid,
-        SUM(money) as verification_money
-        FROM sell_bill
-        GROUP BY pid
-        ) bill_sum ON s.id = bill_sum.pid
-        LEFT JOIN (
-        SELECT
-        class,
-        SUM(money) as money
-        FROM cost
-        WHERE type = 'sell'  <!-- 根据实际情况调整类型 -->
-        GROUP BY class
-        ) cost_table ON s.id = cost_table.class  <!-- 新增：关联费用表 -->
+    <!-- Use the posted cost. Only legacy lines fall back to the reference price. -->
+    <sql id="lineCost">
+        COALESCE((SELECT SUM(sc.bct) FROM summary sc
+                        WHERE sc.type = 'sell' AND sc.`class` = si.pid AND sc.info = si.id),
+                      g.buy * COALESCE(
+                          (SELECT SUM(ri.nums) FROM room_info ri
+                           WHERE ri.type = 'sell' AND ri.`class` = si.pid AND ri.info = si.id),
+                          (SELECT SUM(sv.nums) FROM serve_info sv
+                           WHERE sv.type = 'sell' AND sv.`class` = si.pid AND sv.info = si.id),
+                          si.nums), 0)
+    </sql>
+
+    <!-- Page complete sales, never joined line rows. -->
+    <select id="selectSaleIds" resultType="java.lang.String">
+        SELECT s.id FROM sell s
         WHERE s.examine = 1
         <if test="query.customer != null and query.customer != ''">
             AND s.customer = #{query.customer}
@@ -150,137 +110,88 @@
             AND s.number LIKE CONCAT('%', #{query.number}, '%')
         </if>
         <if test="query.beginTime != null and query.beginTime != ''">
-            AND DATE(s.time) &gt;= #{query.beginTime}
+            AND s.time &gt;= DATE(#{query.beginTime})
         </if>
         <if test="query.leftTime != null and query.leftTime != ''">
-            AND DATE(s.time) &lt;= #{query.leftTime}
+            AND s.time &lt; DATE_ADD(DATE(#{query.leftTime}), INTERVAL 1 DAY)
         </if>
         <if test="query.user != null and query.user != ''">
-            AND s.user = #{query.user}
+            AND (s.user = #{query.user} OR EXISTS (
+                SELECT 1 FROM user staff WHERE staff.id = s.user AND staff.name = #{query.user}))
         </if>
         <if test="query.people != null and query.people != ''">
-            AND s.people = #{query.people}
+            AND (s.people = #{query.people} OR EXISTS (
+                SELECT 1 FROM people person WHERE person.id = s.people AND person.name = #{query.people}))
         </if>
         <if test="query.type != null and query.type != ''">
             AND '销售单' = #{query.type}
         </if>
-        ORDER BY s.time DESC
+        ORDER BY s.time DESC, s.number, s.id
     </select>
 
-    <!-- 销售利润详细查询 -->
-    <select id="listSalesDetailedProfit" resultMap="SalesProfitDetailedResultMap">
-        SELECT
-        '销售单' as type,
-        f.name as frame,
-        c.name as customer,
-        DATE_FORMAT(s.time, '%Y-%m-%d') as time,
-        s.number as number,
-        s.data as data,
+    <sql id="pageIds">
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </sql>
 
-        <!-- 商品明细字段 -->
-        g.name as goods_name,
-        si.attr as attr,
-        si.unit as unit,
-        CAST(si.price AS CHAR) as price,
-        CAST(si.nums AS CHAR) as nums,
-        si.dsc as discount_info,
-        si.total as total_info,
-        si.tax as tax,
-        si.tpt as tpt,
-
-        <!-- 商品级别的成本利润计算 -->
-        (si.nums * g.buy) as goods_buy,
-        (si.total - (si.nums * g.buy)) as goods_gross_profit,
-        CASE
-        WHEN si.total > 0 THEN ROUND(((si.total - (si.nums * g.buy)) / si.total * 100), 2)
-        ELSE 0
-        END as goods_gross_profit_margin,
-
-        <!-- 单据金额字段 -->
-        s.total as total,
-        (s.total - s.actual) as discount,
-        s.actual as actual,
-
-        <!-- 单据级别的成本利润字段 -->
-        IFNULL(cost_sum.total_cost, 0) as buy,
-        (s.actual - IFNULL(cost_sum.total_cost, 0)) as gross_profit,
-        CASE
-        WHEN s.actual > 0 THEN ROUND(((s.actual - IFNULL(cost_sum.total_cost, 0)) / s.actual * 100), 2)
-        ELSE 0
-        END as gross_profit_margin,
-        IFNULL(cost_table.money, 0) as cost,
-        (s.actual - IFNULL(cost_sum.total_cost, 0) - IFNULL(cost_table.money, 0)) as net_profit,
-        CASE
-        WHEN s.actual > 0 THEN ROUND(((s.actual - IFNULL(cost_sum.total_cost, 0) - IFNULL(cost_table.money, 0)) / s.actual * 100), 2)
-        ELSE 0
-        END as net_profit_margin,
-
-        <!-- 核销相关字段 -->
-        IFNULL(bill_sum.verification_money, 0) as money,
-        s.nucleus as nucleus,
-
-        <!-- 人员字段 -->
-        u.name as user,
-        p.name as people
-
+    <sql id="header">
+        '销售单' AS type, f.name AS frame, c.name AS customer,
+        DATE_FORMAT(s.time, '%Y-%m-%d') AS time, s.number, s.data, s.total,
+        COALESCE(sale_lines.discount, 0) AS discount, s.actual,
+        COALESCE(sale_lines.buy, 0) AS buy, s.actual - COALESCE(sale_lines.buy, 0) AS gross_profit,
+        CASE WHEN s.actual > 0 THEN ROUND((s.actual - COALESCE(sale_lines.buy, 0)) / s.actual * 100, 2)
+             ELSE 0 END AS gross_profit_margin,
+        COALESCE(NULLIF(s.cost, 0), expense.money, 0) AS cost,
+        s.actual - COALESCE(sale_lines.buy, 0) - COALESCE(NULLIF(s.cost, 0), expense.money, 0) AS net_profit,
+        CASE WHEN s.actual > 0 THEN ROUND((s.actual - COALESCE(sale_lines.buy, 0)
+             - COALESCE(NULLIF(s.cost, 0), expense.money, 0)) / s.actual * 100, 2) ELSE 0 END AS net_profit_margin,
+        COALESCE(bills.money, 0) AS money, s.nucleus, u.name AS user, p.name AS people
+    </sql>
+    <sql id="fromSales">
         FROM sell s
-        INNER JOIN sell_info si ON s.id = si.pid
-        INNER JOIN goods g ON si.goods = g.id
         LEFT JOIN frame f ON s.frame = f.id
         LEFT JOIN customer c ON s.customer = c.id
         LEFT JOIN user u ON s.user = u.id
         LEFT JOIN people p ON s.people = p.id
         LEFT JOIN (
-        SELECT
-        si.pid,
-        SUM(si.nums * g.buy) as total_cost
-        FROM sell_info si
-        JOIN goods g ON si.goods = g.id
-        GROUP BY si.pid
-        ) cost_sum ON s.id = cost_sum.pid
+            SELECT si.pid, SUM(si.dsc) AS discount, SUM(<include refid="lineCost"/>) AS buy
+            FROM sell_info si LEFT JOIN goods g ON si.goods = g.id
+            WHERE si.pid IN <include refid="pageIds"/>
+            GROUP BY si.pid
+        ) sale_lines ON s.id = sale_lines.pid
         LEFT JOIN (
-        SELECT
-        pid,
-        SUM(money) as verification_money
-        FROM sell_bill
-        GROUP BY pid
-        ) bill_sum ON s.id = bill_sum.pid
+            SELECT pid, SUM(money) AS money FROM sell_bill
+            WHERE pid IN <include refid="pageIds"/> GROUP BY pid
+        ) bills ON bills.pid = s.id
         LEFT JOIN (
-        SELECT
-        class,
-        SUM(money) as money
-        FROM cost
-        WHERE type = 'sell'
-        GROUP BY class
-        ) cost_table ON s.id = cost_table.class
-        WHERE s.examine = 1
-        <if test="query.customer != null and query.customer != ''">
-            AND s.customer = #{query.customer}
-        </if>
-        <if test="query.number != null and query.number != ''">
-            AND s.number LIKE CONCAT('%', #{query.number}, '%')
-        </if>
-        <if test="query.beginTime != null and query.beginTime != ''">
-            AND DATE(s.time) &gt;= #{query.beginTime}
-        </if>
-        <if test="query.leftTime != null and query.leftTime != ''">
-            AND DATE(s.time) &lt;= #{query.leftTime}
-        </if>
-        <if test="query.user != null and query.user != ''">
-            AND s.user = #{query.user}
-        </if>
-        <if test="query.people != null and query.people != ''">
-            AND s.people = #{query.people}
-        </if>
-        <if test="query.type != null and query.type != ''">
-            AND '销售单' = #{query.type}
-        </if>
-        ORDER BY s.time DESC, s.number, g.name
+            SELECT class, SUM(money) AS money FROM cost WHERE type = 'sell'
+            AND class IN <include refid="pageIds"/> GROUP BY class
+        ) expense ON expense.class = s.id
+    </sql>
+
+    <select id="selectSalesProfit" resultMap="SalesProfitResultMap">
+        SELECT <include refid="header"/>
+        <include refid="fromSales"/>
+        WHERE s.examine = 1 AND s.id IN <include refid="pageIds"/>
+        ORDER BY s.time DESC, s.number, s.id
     </select>
 
-
-
-
-
-
+    <select id="listSalesDetailedProfit" resultMap="SalesProfitDetailedResultMap">
+        SELECT <include refid="header"/>, s.id AS sale_id, item.line_id, item.goods_name,
+               item.attr, item.unit, item.price, item.nums, item.discount_info,
+               item.total_info, item.tax, item.tpt, item.goods_buy,
+               item.tpt - item.goods_buy AS goods_gross_profit,
+               CASE WHEN item.tpt > 0 THEN ROUND((item.tpt - item.goods_buy) / item.tpt * 100, 2)
+                    ELSE 0 END AS goods_gross_profit_margin
+        <include refid="fromSales"/>
+        LEFT JOIN (
+            SELECT si.pid, si.id AS line_id, g.name AS goods_name, si.attr, si.unit,
+                   CAST(si.price AS CHAR) AS price, CAST(si.nums AS CHAR) AS nums,
+                   si.dsc AS discount_info, si.total AS total_info, si.tat AS tax, si.tpt,
+                   <include refid="lineCost"/> AS goods_buy
+            FROM sell_info si LEFT JOIN goods g ON si.goods = g.id
+            WHERE si.pid IN <include refid="pageIds"/>
+        ) item ON item.pid = s.id
+        WHERE s.examine = 1 AND s.id IN <include refid="pageIds"/>
+        ORDER BY s.time DESC, s.number, s.id, item.goods_name, item.line_id
+    </select>
 </mapper>

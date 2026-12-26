@@ -1,21 +1,25 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.zeroone.star.homepage.mapper.SellInfoMapper">
-    <select id="selectDailySales" resultType="com.zeroone.star.project.dto.j1.homepage.DailySalesStats">
-        SELECT
-            DATE(time) AS salesDate,
-            COUNT(id) AS dailySalesQuantity,
-            SUM(total) AS dailySalesAmount
-        FROM sell
-        WHERE DATE(time) = #{today} AND examine = 1
-        GROUP BY DATE(time)
-    </select>
-
-    <select id="getDailyGrossAmount" resultType="BigDecimal">
-        SELECT SUM(s.total - g.buy * si.nums)
-        FROM sell as s
-        JOIN sell_info as si on s.id = si.pid
-        LEFT JOIN goods as g on si.goods = g.id
-        WHERE si.mfd = #{today} AND s.examine = 1
+    <!-- Each sale contributes its actual amount once. Only legacy lines
+         without a posted cost fall back to the reference purchase price. -->
+    <select id="selectDailySales" resultType="com.zeroone.star.project.dto.j1.homepage.DataStastics">
+        SELECT COUNT(*) AS `count`,
+               COALESCE(SUM(s.actual), 0) AS sales,
+               COALESCE(SUM(s.actual - COALESCE((
+                   SELECT SUM(COALESCE((SELECT SUM(sc.bct) FROM summary sc
+                        WHERE sc.type = 'sell' AND sc.`class` = si.pid AND sc.info = si.id),
+                      g.buy * COALESCE(
+                          (SELECT SUM(ri.nums) FROM room_info ri
+                           WHERE ri.type = 'sell' AND ri.`class` = si.pid AND ri.info = si.id),
+                          (SELECT SUM(sv.nums) FROM serve_info sv
+                           WHERE sv.type = 'sell' AND sv.`class` = si.pid AND sv.info = si.id),
+                          si.nums), 0))
+                   FROM sell_info si LEFT JOIN goods g ON g.id = si.goods
+                   WHERE si.pid = s.id
+               ), 0)), 0) AS gross
+        FROM sell s
+        WHERE s.examine = 1 AND s.time >= #{today}
+          AND s.time &lt; DATE_ADD(#{today}, INTERVAL 1 DAY)
     </select>
 </mapper>

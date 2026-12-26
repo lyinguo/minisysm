@@ -5,6 +5,7 @@
     <select id="getDailyIncome" resultType="BigDecimal">
         SELECT SUM(money)
         FROM account_info
-        WHERE direction = 1 AND DATE(time) = #{todayDate}
+        WHERE direction = 1 AND time >= #{todayDate}
+          AND time &lt; DATE_ADD(#{todayDate}, INTERVAL 1 DAY)
     </select>
 </mapper>

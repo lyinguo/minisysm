@@ -1,45 +1,59 @@
-/* eslint-disable */
-// @ts-ignore
-import request from '@/apis/openapi-ts-request-shim';
-import type { CustomRequestOptions } from '@/apis/openapi-ts-request-shim';
+import request from '@/apis/openapi-ts-request-shim'
+import type { CustomRequestOptions } from '@/apis/openapi-ts-request-shim'
+import type { SalesProfitUsingGetParams } from './types'
 
-import * as API from './types';
+type Amount = number | string | null
 
-/** 获取报表（条件+分页） GET /j5-reportmanagement/sales-profit */
-export function salesProfitUsingGet({
-  params,
-  options,
-}: {
-  // 叠加生成的Param类型 (非body参数openapi默认没有生成对象)
-  params: API.SalesProfitUsingGetParams;
-  options?: CustomRequestOptions;
-}) {
-  return request<API.JsonVOPageDTOObject_>(
-    '/j5-reportmanagement/sales-profit',
-    {
-      method: 'GET',
-      params: {
-        ...params,
-      },
-      ...(options || {}),
-    }
-  );
+interface ProfitFields {
+  buy: Amount
+  grossProfit: Amount
+  grossProfitMargin: Amount
 }
 
-/** 导出数据 GET /j5-reportmanagement/sales-profit/export */
-export function salesProfitOpenApiExportUsingGet({
-  params,
-  options,
-}: {
-  // 叠加生成的Param类型 (非body参数openapi默认没有生成对象)
-  params: API.SalesProfitOpenApiExportUsingGetParams;
-  options?: CustomRequestOptions;
-}) {
-  return request<string>('/j5-reportmanagement/sales-profit/export', {
-    method: 'GET',
-    params: {
-      ...params,
-    },
-    ...(options || {}),
-  });
+export interface SalesProfitLine extends ProfitFields {
+  goodsName: string
+  attr?: string
+  unit: string
+  price: Amount
+  nums: Amount
+  discountInfo: Amount
+  totalInfo: Amount
+  tax: Amount
+  tpt: Amount
+}
+
+export interface SalesProfitRow extends ProfitFields {
+  type: string
+  frame: string
+  customer: string
+  time: string
+  number: string
+  data?: string
+  total: Amount
+  discount: Amount
+  actual: Amount
+  cost: Amount
+  netProfit: Amount
+  netProfitMargin: Amount
+  money: Amount
+  nucleus: number | string | null
+  user: string
+  people: string
+  list?: SalesProfitLine[]
+}
+
+type Query = { params: SalesProfitUsingGetParams; options?: CustomRequestOptions }
+
+const url = '/j5-reportmanagement/sales-profit'
+
+export function salesProfitUsingGet({ params, options }: Query) {
+  return request<{ rows: SalesProfitRow[]; total: number }>(url, {
+    method: 'GET', params, ...options
+  })
+}
+
+export function salesProfitOpenApiExportUsingGet({ params, options }: Query) {
+  return request<Blob>(url + '/export', {
+    method: 'GET', params, ...options, responseType: 'blob'
+  })
 }

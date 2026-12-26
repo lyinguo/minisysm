@@ -10,6 +10,9 @@ import java.math.BigDecimal;
 @Data
 @ApiModel("销售利润表详细查询参数")
 public class SalesProductDetail {
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @com.alibaba.excel.annotation.ExcelIgnore
+    private String lineId;
 
     @ExcelProperty("商品名称")
     @ApiModelProperty(value = "商品名称", example = "刀具")

@@ -4,6 +4,7 @@ import io.swagger.annotations.ApiModel;
 import io.swagger.annotations.ApiModelProperty;
 import lombok.AllArgsConstructor;
 import lombok.Data;
+import java.math.BigDecimal;
 import lombok.NoArgsConstructor;
 
 @Data
@@ -12,7 +13,7 @@ import lombok.NoArgsConstructor;
 @ApiModel("日销售毛利")
 public class DailyGross {
     @ApiModelProperty(value = "总量", example = "4200")
-    private Integer amount;
+    private BigDecimal amount;
     @ApiModelProperty(value = "比值", example = "2.1")
     private Integer rate;
 }

@@ -65,13 +65,13 @@ public class SalesProfitController implements SalesProfitApi {
         // 定义输出流
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         // 生成Excel
-        if (query.getData().equals("隐藏明细")) {
+        if (!"显示明细".equals(query.getData())) {
             List<SalesProfitDTO> dtoList = rows.stream()
                     .filter(obj -> obj instanceof SalesProfitDTO)
                     .map(obj -> (SalesProfitDTO) obj)
                     .collect(Collectors.toList());
             excel.export("销售利润表", out, SalesProfitDTO.class, dtoList);
-        } else if (query.getData().equals("显示明细")) {
+        } else {
             // 重新组织数据结构以匹配附件格式
             List<SalesProfitExcelDTO> excelDataList = organizeExcelData(rows);
             excel.export("销售利润表", out, SalesProfitExcelDTO.class, excelDataList);
@@ -141,7 +141,7 @@ public class SalesProfitController implements SalesProfitApi {
 
         // 核销相关字段
         mainRow.setMoney(detailedDTO.getMoney());
-        mainRow.setNucleus(convertNucleusStatus(detailedDTO.getNucleus()));
+        mainRow.setNucleus(SalesProfitDTO.statusLabel(detailedDTO.getNucleus()));
 
         // 人员字段
         mainRow.setUser(detailedDTO.getUser());
@@ -187,17 +187,5 @@ public class SalesProfitController implements SalesProfitApi {
         detailRow.setData(null);
 
         return detailRow;
-    }
-
-    /**
-     * 转换核销状态
-     */
-    private String convertNucleusStatus(Integer nucleus) {
-        if (nucleus == null) return "未核销";
-        switch (nucleus) {
-            case 1: return "已核销";
-            case 2: return "部分核销";
-            default: return "未核销";
-        }
     }
 }

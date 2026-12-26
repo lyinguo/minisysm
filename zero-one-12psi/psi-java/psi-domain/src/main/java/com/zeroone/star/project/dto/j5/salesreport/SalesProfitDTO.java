@@ -1,6 +1,8 @@
 package com.zeroone.star.project.dto.j5.salesreport;
 
 import com.alibaba.excel.annotation.ExcelProperty;
+import com.alibaba.excel.annotation.ExcelIgnore;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.swagger.annotations.ApiModel;
 import io.swagger.annotations.ApiModelProperty;
 import lombok.Data;
@@ -76,9 +78,23 @@ public class SalesProfitDTO {
     @ApiModelProperty(value = "核销金额", example = "0")
     private BigDecimal money;
 
-    @ExcelProperty("核销状态")
+    @ExcelIgnore
     @ApiModelProperty(value = "核销状态", example = "1")
     private Integer nucleus;
+
+    @JsonIgnore
+    @ExcelProperty("核销状态")
+    private String nucleusLabel;
+
+    public String getNucleusLabel() {
+        return statusLabel(nucleus);
+    }
+
+    public static String statusLabel(Integer status) {
+        if (Integer.valueOf(2).equals(status)) return "已核销";
+        if (Integer.valueOf(1).equals(status)) return "部分核销";
+        return "未核销";
+    }
 
     @ExcelProperty("制单人")
     @ApiModelProperty(value = "制单人", example = "101")

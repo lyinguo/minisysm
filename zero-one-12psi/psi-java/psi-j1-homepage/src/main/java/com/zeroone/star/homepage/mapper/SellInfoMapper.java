@@ -2,11 +2,10 @@ package com.zeroone.star.homepage.mapper;
 
 import com.zeroone.star.homepage.entity.SellInfo;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
-import com.zeroone.star.project.dto.j1.homepage.DailySalesStats;
+import com.zeroone.star.project.dto.j1.homepage.DataStastics;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
-import java.math.BigDecimal;
 
 /**
  * <p>
@@ -18,7 +17,5 @@ import java.math.BigDecimal;
  */
 @Mapper
 public interface SellInfoMapper extends BaseMapper<SellInfo> {
-    DailySalesStats selectDailySales(@Param("today") String today);
-
-    BigDecimal getDailyGrossAmount(@Param("today") String today);
+    DataStastics selectDailySales(@Param("today") String today);
 }

@@ -18,6 +18,11 @@ import java.math.BigDecimal;
 @Mapper
 public interface GoodsMapper extends BaseMapper<Goods> {
 
-    @Select("select sum((sell-buy) * stock) from goods")
+    // Signed stock costs and legacy receipt fallback match ProductStockBalanceMapper.
+    @Select("SELECT SUM(IF(ri.direction = 1, 1, -1) * COALESCE(s.bct, " +
+            "CASE WHEN ri.type IN ('buy','bre','entry','extry','swapEnter','swapOut') " +
+            "THEN ri.price * ri.nums END)) FROM room_info ri " +
+            "LEFT JOIN summary s ON s.pid = ri.id JOIN room r ON ri.pid = r.id " +
+            "JOIN goods g ON r.goods = g.id")
     BigDecimal queryBalanceSum();
 }

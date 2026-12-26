@@ -11,6 +11,9 @@ import java.util.List;
 @Data
 @ApiModel("销售利润表详细查询参数")
 public class SalesProfitDetailedDTO {
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @com.alibaba.excel.annotation.ExcelIgnore
+    private String saleId;
 
     @ExcelProperty("单据类型")
     @ApiModelProperty(value = "单据类型")
