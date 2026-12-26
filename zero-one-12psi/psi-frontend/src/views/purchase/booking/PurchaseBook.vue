@@ -10,7 +10,7 @@
           >查询采购订单</el-button
         >
       </div>
-      <p class="flow-help">同一家供货商的多种商品合成一张订单，整单审核。到货后按实收数量开采购单，核对并审核后才入库。</p>
+      <p class="flow-help">同一家供货商的商品合单审核。下单时填预计到货日期，分批到货时按每次实际收货日期和数量开采购单，审核后入库。</p>
       <el-form class="entry-header" label-position="top" :disabled="saving">
         <el-form-item :label="groups.length > 1 ? '本次采购主编号' : '采购订单编号'">
           <el-input readonly :title="header.documentNumber" :model-value="header.documentNumber" maxlength="28" placeholder="自动生成" />
@@ -23,12 +23,12 @@
             placeholder="单据日期"
           />
         </el-form-item>
-        <el-form-item label="到货日期">
+        <el-form-item label="预计到货日期">
           <el-date-picker
             v-model="header.arrivalDate"
             value-format="YYYY-MM-DD"
             type="date"
-            placeholder="到货日期"
+            placeholder="请选择预计到货日期"
           />
         </el-form-item>
         <el-form-item class="bulk-warehouse" label="统一入库仓库">
@@ -630,8 +630,9 @@ async function save(submit: boolean) {
     if (!rows.value.length) throw new Error('请先添加商品')
     if (!header.documentNumber.trim() || header.documentNumber.trim().length > 28)
       throw new Error('采购编号异常，请重新开单')
-    if (!header.documentDate || !header.arrivalDate || header.arrivalDate < header.documentDate)
-      throw new Error('请填写日期，到货日期不能早于单据日期')
+    if (!header.documentDate) throw new Error('请选择单据日期')
+    if (!header.arrivalDate) throw new Error('请选择预计到货日期')
+    if (header.arrivalDate < header.documentDate) throw new Error('预计到货日期不能早于单据日期')
     rows.value.forEach((row, index) => {
       if (!validSupplier(row)) throw new Error(`第${index + 1}行请选择该商品的有效供货商`)
       if (!row.warehouseId) throw new Error(`第${index + 1}行请选择仓库`)

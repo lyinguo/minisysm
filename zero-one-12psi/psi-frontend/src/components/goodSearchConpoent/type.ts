@@ -62,6 +62,8 @@ export interface GoodSearchConfig {
   showBillDate?: boolean
   /** 是否显示到货日期范围 */
   showArrivalDate?: boolean
+  /** 采购订单按预计到货日期筛选 */
+  expectedArrival?: boolean
   /** 是否显示制单人选择 */
   showUser?: boolean
   /** 制单人字段的占位符文本 */

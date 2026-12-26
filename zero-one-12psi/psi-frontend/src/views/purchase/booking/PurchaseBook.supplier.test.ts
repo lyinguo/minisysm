@@ -18,6 +18,22 @@ function seed(pinia:ReturnType<typeof createPinia>){usePurchaseStore(pinia).save
 async function setup(shell=false){const pinia=createPinia();seed(pinia);const router=createRouter({history:createMemoryHistory(),routes:shell?[{path:'/',component:HomeView,children:[{path:'purchase-booking',component:PurchaseBook,meta:{label:'采购订单'}},{path:'supplier-manage',component:{template:'<div>供应商维护</div>'},meta:{label:'供应商管理'}}]}]:[{path:'/purchase-booking',component:PurchaseBook},{path:'/supplier-manage',component:{template:'<div>供应商维护</div>'}}]});await router.push('/purchase-booking');await router.isReady();const wrapper=mount({template:'<router-view />'},{global:{plugins:[pinia,router,ElementPlus]}});await flushPromises();return {wrapper,pinia,router}}
 async function save(wrapper:Awaited<ReturnType<typeof setup>>['wrapper']){await wrapper.findAll('button').find(b=>b.text()==='保存草稿')!.trigger('click');await flushPromises()}
 describe('per-row supplier purchase entry',()=>{
+  it('keeps the expected arrival separate from the order date and rejects earlier estimates', async () => {
+    const { wrapper } = await setup()
+    try {
+      const dates = wrapper.get('.entry-header').findAllComponents({ name: 'ElDatePicker' })
+      expect(wrapper.get('.entry-header').text()).toContain('预计到货日期')
+      dates[1].vm.$emit('update:modelValue', '2026-11-14')
+      await flushPromises()
+      await save(wrapper)
+      expect(wrapper.text()).toContain('预计到货日期不能早于单据日期')
+      expect(api.split).not.toHaveBeenCalled()
+      dates[1].vm.$emit('update:modelValue', '2026-11-23')
+      await flushPromises()
+      await save(wrapper)
+      expect(api.split).toHaveBeenCalledWith(expect.objectContaining({ time: '2026-11-15', arrival: '2026-11-23' }))
+    } finally { wrapper.unmount() }
+  })
   beforeEach(()=>{vi.clearAllMocks();api.supplyCatalog.mockResolvedValue({code:10000,data:{canManage:false,options:[
     {id:'supplier-a',name:'实际供应商甲',number:'S1',goods:'goods-a',enabled:1},
     {id:'supplier-b',name:'实际供应商乙',number:'S2',goods:'goods-b',enabled:1}

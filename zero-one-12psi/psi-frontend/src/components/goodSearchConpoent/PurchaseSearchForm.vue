@@ -68,7 +68,8 @@ const searchConfig: GoodSearchConfig = {
   showPeople: true, // 关联人员
   showUser: true, // 制单人
   showBillDate: true, // 单据日期范围
-  showArrivalDate: true, // 到货日期范围
+  showArrivalDate: true,
+  expectedArrival: true,
   showExamine: false,
   customFields: [{
     key: 'examine', type: 'select', label: '请选择审核状态', clearable: true,

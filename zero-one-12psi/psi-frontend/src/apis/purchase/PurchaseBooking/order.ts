@@ -49,7 +49,7 @@ export interface PurchaseOrderInfoDTO {
 export interface PurchaseOrderAddDTO {
   /** 实际金额 */
   actual: number
-  /** 到货时间 */
+  /** 预计到货时间 */
   arrival: string
   /** 备注信息 */
   data?: string
@@ -78,7 +78,7 @@ export interface PurchaseOrderUpdateDTO {
   version: string
   /** 实际金额 */
   actual: number
-  /** 到货时间 */
+  /** 预计到货时间 */
   arrival: string
   /** 备注信息 */
   data?: string
@@ -106,9 +106,9 @@ export interface PurchaseOrderUpdateDTO {
 
 // 采购订单列表查询请求参数
 export interface PurchaseOrderListQuery {
-  /** 到货结束时间 */
+  /** 预计到货结束时间 */
   arrivalEndTime?: string
-  /** 到货开始时间 */
+  /** 预计到货开始时间 */
   arrivalStartTime?: string
   /** 备注信息 */
   data?: string
@@ -149,7 +149,7 @@ export interface PurchaseOrderListItem {
   stateName?: string
   /** 实际金额 */
   actual: string | number
-  /** 到货日期 */
+  /** 预计到货日期 */
   arrivalTime?: string
   /** 备注信息 */
   data?: string
@@ -187,7 +187,7 @@ export interface PurchaseOrderOtherDetailDTO {
   state?: number
   /** 实际金额 */
   actual?: string | number
-  /** 到货日期 */
+  /** 预计到货日期 */
   arrivalTime?: string
   /** 备注信息 */
   data?: string
@@ -519,7 +519,7 @@ export class PurchaseOrderAPI {
     // arrival 可能是字符串或数字，需要先转换为字符串再验证
     const arrivalStr = data.arrival ? String(data.arrival).trim() : ''
     if (!arrivalStr) {
-      throw new Error('到货时间不能为空')
+      throw new Error('请选择预计到货日期')
     }
 
     // 验证详情列表
@@ -948,7 +948,7 @@ export class PurchaseOrderAPI {
     // arrival 可能是字符串或数字，需要先转换为字符串再验证
     const arrivalStr = data.arrival ? String(data.arrival).trim() : ''
     if (!arrivalStr) {
-      throw new Error('到货时间不能为空')
+      throw new Error('请选择预计到货日期')
     }
 
     // 验证详情列表

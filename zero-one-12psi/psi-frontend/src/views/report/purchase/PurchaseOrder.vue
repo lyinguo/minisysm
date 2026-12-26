@@ -195,7 +195,7 @@
             </template>
           </el-table-column>
 
-          <el-table-column prop="arrivalDate" label="到货日期" width="120" align="center">
+          <el-table-column prop="arrivalDate" label="预计到货日期" width="138" align="center">
             <template #default="scope">
               <span v-if="!scope.row.isChild">
                 {{ getArrivalDateRange(scope.row) }}
@@ -353,7 +353,7 @@
             </template>
           </el-table-column>
 
-          <el-table-column prop="arrivalDate" label="到货日期" width="120" align="center">
+          <el-table-column prop="arrivalDate" label="预计到货日期" width="138" align="center">
             <template #default="scope">
               <span v-if="!scope.row.isChild">
                 {{ getArrivalDateRange(scope.row) }}

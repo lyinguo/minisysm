@@ -18,7 +18,7 @@ export function useOrderTracking(kind: TrackingKind) {
   const goodSearchRef = ref<{ resetForm: () => void; dispose: () => void }>()
   const tableAlive = ref(true)
   const searchConfig: GoodSearchConfig = {
-    inline: true, showSupplier: purchase, showCustomer: !purchase, showWarehouse: true,
+    inline: true, expectedArrival: purchase, showSupplier: purchase, showCustomer: !purchase, showWarehouse: true,
     showPeople: false, showUser: false, showExamine: false, showState: false, showRemark: false,
     customFields: [{
       key: 'sortType', type: 'select', label: '排列方式',

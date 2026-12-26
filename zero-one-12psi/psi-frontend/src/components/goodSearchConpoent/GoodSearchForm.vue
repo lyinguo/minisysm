@@ -98,10 +98,10 @@
             ></el-date-picker>
           </el-form-item>
 
-          <el-form-item label="到货开始日期" v-if="config.showArrivalDate !== false">
+          <el-form-item :label="arrivalStartLabel" v-if="config.showArrivalDate !== false">
             <el-date-picker
               v-model="formData.startArrival"
-              placeholder="到货开始日期"
+              :placeholder="arrivalStartLabel"
               value-format="YYYY-MM-DD"
               type="date"
               :teleported="!config.inline"
@@ -109,10 +109,10 @@
             ></el-date-picker>
           </el-form-item>
 
-          <el-form-item label="到货结束日期" v-if="config.showArrivalDate !== false">
+          <el-form-item :label="arrivalEndLabel" v-if="config.showArrivalDate !== false">
             <el-date-picker
               v-model="formData.endArrival"
-              placeholder="到货结束日期"
+              :placeholder="arrivalEndLabel"
               value-format="YYYY-MM-DD"
               type="date"
               :teleported="!config.inline"
@@ -449,6 +449,8 @@ const props = withDefaults(defineProps<Props>(), {
 })
 
 const emit = defineEmits<Emits>()
+const arrivalStartLabel = computed(() => props.config.expectedArrival ? '预计到货起始日' : '到货开始日期')
+const arrivalEndLabel = computed(() => props.config.expectedArrival ? '预计到货截止日' : '到货结束日期')
 
 // 快捷输入框和完整筛选共用一份表单，沿用各业务页面原有的参数名。
 const quickFields = computed(() => {

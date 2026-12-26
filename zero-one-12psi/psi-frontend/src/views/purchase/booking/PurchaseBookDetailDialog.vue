@@ -347,7 +347,7 @@
       <div class="divider"></div>
 
       <!-- 底部表单 -->
-      <DocumentForm ref="documentFormRef" :fields="purchaseBookFields" :optional-fields="['relatedPerson', 'logistics']" :computed-amounts="true" :disabled="readOnlyOrder" />
+      <DocumentForm ref="documentFormRef" expected-arrival :fields="purchaseBookFields" :optional-fields="['relatedPerson', 'logistics']" :computed-amounts="true" :disabled="readOnlyOrder" />
       <PurchaseOrderAttachments :key="String(orderId)" :order-id="String(orderId)" :version="documentVersion" :items="attachments" :disabled="readOnlyOrder || hasUnsavedChanges || saveBusy || auditBusy" :legacy="!!originalFile && originalFile !== '[]'" @updated="attachmentUpdated" @busy="attachmentBusy = $event" />
     </div>
 
@@ -1029,7 +1029,7 @@ const purchaseBookFields = [
   'documentCost', // 单据金额
   'actualAmount', // 实际金额
   'relatedPerson', // 关联人员
-  'arrivalDate', // 到货日期
+  'arrivalDate', // 预计到货日期
   'logistics', // 物流信息
   'remarks' // 备注信息
 ]
@@ -1102,9 +1102,13 @@ const save = async () => {
       return
     }
 
-    // 验证到货日期
+    // 验证预计到货日期
     if (!formdata.arrivalDate) {
-      ElMessage.error('到货日期不能为空')
+      ElMessage.error('请选择预计到货日期')
+      return
+    }
+    if (formdata.arrivalDate.slice(0, 10) < header.documentDate.slice(0, 10)) {
+      ElMessage.error('预计到货日期不能早于单据日期')
       return
     }
 

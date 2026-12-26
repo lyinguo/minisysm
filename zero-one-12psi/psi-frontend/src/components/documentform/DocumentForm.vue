@@ -167,11 +167,12 @@
           </el-form-item>
 
           <!-- 到货日期 -->
-          <el-form-item v-if="visibleFields.has('arrivalDate')" label="到货日期" prop="arrivalDate" :rules="optionalFields.includes('arrivalDate') ? [] : [{ required: true, message: '请选择到货日期', trigger: 'change' }]">
+          <el-form-item v-if="visibleFields.has('arrivalDate')" :label="arrivalDateLabel" prop="arrivalDate" :rules="optionalFields.includes('arrivalDate') ? [] : [{ required: true, message: '请选择' + arrivalDateLabel, trigger: 'change' }]">
             <el-date-picker
               v-model="formdata.arrivalDate"
+              :value-format="expectedArrival ? 'YYYY-MM-DD' : undefined"
               type="date"
-              placeholder="请选择到货日期"
+              :placeholder="'请选择' + arrivalDateLabel"
               style="width: 100%"
             />
           </el-form-item>
@@ -260,6 +261,7 @@ interface FormData extends Record<string, any> {
 
 // 动态可见字段
 const props = defineProps({
+  expectedArrival: { type: Boolean, default: false },
   disabled: { type: Boolean, default: false },
   optionalFields: { type: Array as PropType<string[]>, default: () => [] },
   readonlyFields: { type: Array as PropType<string[]>, default: () => [] },
@@ -285,6 +287,7 @@ const props = defineProps({
   }
 })
 
+const arrivalDateLabel = computed(() => props.expectedArrival ? '预计到货日期' : '到货日期')
 const visibleFields = computed<Set<string>>(() => new Set(props.fields))
 
 // 定义选项类型
@@ -347,7 +350,7 @@ const rules = reactive({
   logistics: [{ required: true, message: '请完善物流信息', trigger: 'change' }],
   actualAmount: [{ required: true, message: '请输入实际金额', trigger: 'blur' }],
   paidAmount: [{ required: true, message: '请输入实付金额', trigger: 'blur' }],
-  arrivalDate: [{ required: true, message: '请选择到货日期', trigger: 'change' }],
+  arrivalDate: [{ required: true, message: '请选择' + arrivalDateLabel.value, trigger: 'change' }],
   receivedAmount: [{ required: true, message: '请输入实收金额', trigger: 'blur' }],
   settlementAccount: [{ required: true, message: '请选择结算账户', trigger: 'change' }]
 })

@@ -251,7 +251,7 @@ const columns = [
   { prop: 'org', label: '所属组织', width: 120 },
   { prop: 'amount', label: '单据金额', width: 130, sortable: true },
   { prop: 'realAmount', label: '实际金额', width: 130, sortable: true },
-  { prop: 'arrivalDate', label: '到货日期', width: 130 },
+  { prop: 'arrivalDate', label: '预计到货日期', width: 150 },
   { prop: 'contact', label: '关联人员', width: 120 },
   { prop: 'stockStatus', label: '入库状态', width: 100 },
   { prop: 'maker', label: '制单人', width: 100 },
