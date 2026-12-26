@@ -32,7 +32,7 @@
       </div>
       <el-button v-if="!ustore.followupOnly && route.path !== indexPath" link class="back-home" aria-label="返回工作台"
         :icon="House" @click="navigate(indexPath)">工作台</el-button>
-      <NavigationSearch v-if="!ustore.followupOnly" @navigate="navigate" />
+      <NavigationSearch v-if="!ustore.followupOnly" @navigate="navigateFromSearch" />
       <el-tooltip content="重新加载当前页面" effect="light" placement="bottom">
         <el-button link class="nav-btn" aria-label="刷新当前页面" @click="handleReload">
           <el-icon size="18">
@@ -408,6 +408,15 @@ function isNavigableMenuPath(href?: string): href is string {
   const target = router.resolve(href)
   const record = target.matched[target.matched.length - 1]
   return target.name !== 'NotFound' && Boolean(record?.components?.default || record?.redirect)
+}
+
+function navigateFromSearch(address: string) {
+  // The user may have cleared or changed a local filter after following a number.
+  if (address === route.fullPath && route.query.number && address.includes('?number=')) {
+    tabstore.bumpViewKey()
+    return
+  }
+  void navigate(address)
 }
 
 async function navigate(path: string) {

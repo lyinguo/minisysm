@@ -62,3 +62,22 @@ export function matchingEntries<T extends { label: string; group: string; path: 
     return words.every(word => text.includes(word))
   })
 }
+
+// A pasted bill number only opens an authorised register with a search filter.
+const tradeRegisters = [
+  { path: '/purchase-booking-report', prefix: /^(?:Z?CGDD|CG|PO)\d/i },
+  { path: '/purchase-order-report', prefix: /^Z?CGD\d/i },
+  { path: '/sales-booking-report', prefix: /^(?:Z?XSDD|SO|RSOR)\d/i },
+  { path: '/sales-order-report', prefix: /^(?:Z?XSD|XS|SELL?(?:-[A-Z]+)?-?)\d/i }
+]
+export function numberLookups(allowed: ReadonlySet<string>, keyword: string) {
+  const text = keyword.trim()
+  const explicit = /^(采购订单|采购单|销售订单|销售单)[\s:：]+(.+)$/.exec(text)
+  const number = (explicit?.[2] || text).trim()
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,31}$/.test(number) || (!explicit && !/\d/.test(number))) return []
+  const target = tradeRegisters.find(item => explicit
+    ? tasks[item.path].name === explicit[1] : item.prefix.test(number))
+  return tradeRegisters
+    .filter(item => allowed.has(item.path) && (!target || target === item))
+    .map(({path}) => ({ path, name: tasks[path].name, number }))
+}

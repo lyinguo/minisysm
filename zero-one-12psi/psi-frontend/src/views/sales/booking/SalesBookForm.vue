@@ -1,5 +1,5 @@
 <template>
-  <div class="sales-book-form">
+  <div class="sales-book-form trade-register">
     <!-- 顶部操作栏 -->
     <div class="toolbar">
       <div class="toolbar-left">
@@ -16,7 +16,8 @@
       </div>
       <div class="toolbar-right">
         <div class="btn-join">
-          <template v-if="selected.length">
+          <template v-if="selected.length && !loading">
+            <span>已选 {{ selected.length }} 张</span>
             <template v-if="allDraft">
               <el-button type="primary" plain @click="onBatchExamine(1)">审核订单</el-button>
               <el-button type="danger" plain @click="onBatchDelete">删除</el-button>
@@ -34,59 +35,32 @@
             template-file-name="销售订单导入模板"
             import-instructions="从第 3 行填写，带 * 的列必填。新订单填写来源订单号，同单续行从商品编号起填。仓库可留空。文件中所有订单一起校验并存为草稿。"
           />
-          <el-button :loading="refreshing" type="primary" @click="onRefresh">刷新</el-button>
+          <el-button :loading="refreshing" plain @click="onRefresh">刷新</el-button>
         </div>
       </div>
     </div>
 
-    <!-- 表格 + 固定横向滚动条 + 状态栏 -->
+    <el-alert v-if="queryError" type="error" :title="queryError" :closable="false" show-icon>
+      <el-button link @click="loadTableData">重新加载</el-button>
+    </el-alert>
     <div class="table-section">
       <!-- 表格滚动容器 -->
-      <div ref="tableWrapper" class="table-wrapper">
+      <div ref="registerGrid" class="table-wrapper">
         <el-table
           ref="tableRef"
-          :data="pagedData"
+          empty-text="没有符合条件的销售订单，可调整条件或点击重置"
+          :data="pagedData" scrollbar-always-on max-height="clamp(300px, 100vh - 340px, 760px)"
           border
           style="width: 100%"
           :header-cell-style="{ background: '#fafafa' }"
           @selection-change="handleSelectionChange"
-          v-loading="loading"
+          v-loading="loading || batchBusy"
         >
-          <el-table-column fixed="left" type="selection" width="48" align="center" />
+          <el-table-column fixed="left" type="selection" width="42" align="center" />
 
           <!-- 动态列 -->
-          <el-table-column
-            v-for="col in columns"
-            :key="col.prop"
-            :prop="col.prop"
-            :label="col.label"
-            :width="col.width"
-            align="center"
-            header-align="center"
-            :show-overflow-tooltip="true"
-          >
-            <template #header="{ column }">
-              <div class="header-sortable">
-                <span class="col-title">{{ column.label }}</span>
-                <div v-if="col.sortable" class="sort-vertical">
-                  <el-icon
-                    :class="{ active: sortKey === col.prop && sortOrder === 'asc' }"
-                    title="升序"
-                    @click.stop="sortTable(col.prop, 'asc')"
-                    ><ArrowUp
-                  /></el-icon>
-                  <el-icon
-                    :class="{ active: sortKey === col.prop && sortOrder === 'desc' }"
-                    title="降序"
-                    @click.stop="sortTable(col.prop, 'desc')"
-                    ><ArrowDown
-                  /></el-icon>
-                </div>
-              </div>
-            </template>
-          </el-table-column>
-
-          <el-table-column fixed="right" label="下一步" width="160" align="center">
+          <RegisterColumns :columns="columns" :summary-width="compact ? summaryWidth : 0" />
+          <el-table-column fixed="right" label="下一步" :width="compact ? 108 : 160" align="center">
             <template #default="{ row }">
               <div class="op-row">
                 <el-button type="primary" link @click="openDetail(row)">{{
@@ -99,17 +73,12 @@
         </el-table>
       </div>
 
-      <!-- 固定横向拖动条（紧贴状态栏上方；与表格联动） -->
-      <div ref="xScroll" class="x-scroll scrollbar">
-        <div ref="xInner" class="x-scroll-inner"></div>
-      </div>
-
       <!-- 底部状态栏 -->
       <div class="status-bar">
         <div class="status-left">
           <el-pagination
             background
-            layout="prev, pager, next, sizes, jumper, total"
+            :pager-count="5" :layout="compact ? 'prev, pager, next, total' : 'prev, pager, next, sizes, jumper, total'"
             :total="totalCount"
             v-model:current-page="currentPage"
             v-model:page-size="pageSize"
@@ -119,8 +88,8 @@
           />
         </div>
         <div class="status-right">
-          <span>总单据金额：{{ totalAmount.toLocaleString() }}</span>
-          <span class="ml-24">总实际金额：{{ totalRealAmount.toLocaleString() }}</span>
+          <span>本页单据金额：{{ totalAmount.toLocaleString(undefined, { maximumFractionDigits: 4 }) }}</span>
+          <span class="ml-24">本页实际金额：{{ totalRealAmount.toLocaleString(undefined, { maximumFractionDigits: 4 }) }}</span>
         </div>
       </div>
     </div>
@@ -137,14 +106,15 @@ import {
   ref,
   reactive,
   computed,
-  onMounted,
-  onBeforeUnmount,
-  nextTick,
-  defineAsyncComponent
+  onMounted
 } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useHttp } from '@/plugins/http'
-import { ArrowUp, ArrowDown } from '@element-plus/icons-vue'
+import { bookingColumns, useRegisterLayout } from '@/components/trade/registerColumns'
+import RegisterColumns from '@/components/trade/RegisterColumns.vue'
+import '@/components/trade/register.css'
+import { inject } from 'vue'
+import { routeLocationKey } from 'vue-router'
 import { useDocumentList } from '@/composables/useDocumentList'
 import SalesBookDetailDialog from './SalesBookDetailDialog.vue'
 
@@ -156,8 +126,7 @@ import OperationButtons from '@/components/operationbuttons/OperationButtons.vue
 // 导入API
 import salesBookApi, {
   type SaleOrderData,
-  type SaleOrderQuery,
-  type SaleOrderVerifyRequest
+  type SaleOrderQuery
 } from '@/apis/sales/booking/salesBookApi'
 
 const detailVisible = ref(false)
@@ -172,7 +141,6 @@ const openDetail = (row: SaleOrderData) => {
   detailVisible.value = true
 }
 
-
 // 表格数据
 const tableData = ref<SaleOrderData[]>([])
 
@@ -181,21 +149,7 @@ const totalCount = ref(0)
 const currentPage = ref(1)
 const pageSize = ref(10)
 
-const columns = [
-  { prop: 'frame', label: '所属组织', width: 120 },
-  { prop: 'customerName', label: '客户', width: 170 },
-  { prop: 'customerNumber', label: '客户编号', width: 155 },
-  { prop: 'time', label: '单据时间', width: 130, sortable: true },
-  { prop: 'number', label: '单据编号', width: 200, sortable: true },
-  { prop: 'total', label: '单据金额', width: 130, sortable: true },
-  { prop: 'actual', label: '实际金额', width: 130, sortable: true },
-  { prop: 'arrival', label: '预计交货日期', width: 130 },
-  { prop: 'people', label: '关联人员', width: 120 },
-  { prop: 'examineText', label: '审核状态', width: 100 },
-  { prop: 'stateText', label: '出库状态', width: 100 },
-  { prop: 'user', label: '制单人', width: 100 },
-  { prop: 'data', label: '备注信息', width: 180 }
-]
+const columns = bookingColumns(true)
 
 // 审核状态映射
 const examineMap: Record<number, string> = {
@@ -231,22 +185,9 @@ const handleSelectionChange = (rows: SaleOrderData[]) => {
   selected.value = rows
 }
 
-const sortKey = ref<string>('')
-const sortOrder = ref<'asc' | 'desc' | ''>('')
-const sortTable = (key: string, order: 'asc' | 'desc') => {
-  sortKey.value = key
-  sortOrder.value = order
-  tableData.value.sort((a, b) => {
-    const va = a[key as keyof SaleOrderData] as any
-    const vb = b[key as keyof SaleOrderData] as any
-    if (order === 'asc') return va > vb ? 1 : va < vb ? -1 : 0
-    return va < vb ? 1 : va > vb ? -1 : 0
-  })
-}
-
 /* 合计 */
-const totalAmount = computed(() => tableData.value.reduce((s, r) => s + (r.total || 0), 0))
-const totalRealAmount = computed(() => tableData.value.reduce((s, r) => s + (r.actual || 0), 0))
+const totalAmount = computed(() => tableData.value.reduce((s, r) => s + Number(r.total || 0), 0))
+const totalRealAmount = computed(() => tableData.value.reduce((s, r) => s + Number(r.actual || 0), 0))
 
 // 分页数据
 const pagedData = computed(() => tableData.value)
@@ -268,12 +209,17 @@ type SearchFormData = {
   [k: string]: any
 }
 
-const searchModel = reactive<SearchFormData>({})
+const route = inject(routeLocationKey, undefined)
+const { registerGrid, compact, summaryWidth } = useRegisterLayout()
+const routeNumber = typeof route?.query.number === 'string' ? route.query.number : ''
+const searchModel = reactive<SearchFormData>({ number: routeNumber })
 const goodSearchRef = ref<InstanceType<typeof GoodSearchForm> | null>(null)
 
 // 加载表格数据
-let activeFilters: Partial<SaleOrderQuery> = {}
+let activeFilters: Partial<SaleOrderQuery> = routeNumber ? { number: routeNumber } : {}
 let requestVersion = 0
+const queryError = ref('')
+const batchBusy = ref(false)
 useDocumentList(detailVisible, () => loadTableData(), () => {
   requestVersion++
   selected.value = []
@@ -282,6 +228,7 @@ useDocumentList(detailVisible, () => loadTableData(), () => {
 })
 const loadTableData = async (): Promise<boolean> => {
   const request = ++requestVersion
+  queryError.value = ''
   try {
     loading.value = true
     const params: SaleOrderQuery = {
@@ -320,7 +267,7 @@ const loadTableData = async (): Promise<boolean> => {
     tableData.value = []
     totalCount.value = 0
     selected.value = []
-    ElMessage.error(error instanceof Error ? error.message : '加载数据失败')
+    queryError.value = error instanceof Error ? error.message : '销售订单加载失败，请重新加载'
     return false
   } finally {
     if (request === requestVersion) loading.value = false
@@ -410,113 +357,55 @@ async function importOrders(file: File) {
   return true
 }
 
-/* 删除 */
-const onDelete = (row: SaleOrderData) => {
-  ElMessageBox.confirm(`确定删除单据【${row.number}】吗？`, '提示', {
-    type: 'warning',
-    confirmButtonText: '删除',
-    cancelButtonText: '取消'
-  })
-    .then(async () => {
-      if (!row.id) {
-        ElMessage.error('单据ID不存在')
-        return
-      }
-      try {
-        // 修复：直接传递数组，而不是对象包装
-        const response = await salesBookApi.deleteSaleOrders([row.id])
-        if (response.code === 10000) {
-          ElMessage.success('删除成功')
-          loadTableData()
-        } else {
-          ElMessage.error(response.message || '删除失败')
-        }
-      } catch (error) {
-        console.error('删除失败:', error)
-        ElMessage.error('删除失败')
-      }
-    })
-    .catch(() => {})
-}
+const onDelete = (row: SaleOrderData) => processOrders('删除', row)
+const onBatchDelete = () => processOrders('删除')
+const onBatchExamine = (type: 1 | 0) => processOrders(type ? '审核' : '反审核')
 
-/* 批量审核/反审核 */
-const onBatchExamine = async (type: 1 | 0) => {
-  if (selected.value.length === 0) {
-    ElMessage.warning('请选择要操作的单据')
+async function processOrders(action: '审核' | '反审核' | '删除', single?: SaleOrderData) {
+  if (loading.value || batchBusy.value) return
+  const rows = single ? [single] : [...selected.value]
+  const ids = rows.map(row => row.id?.trim() ?? '')
+  const expected = action === '反审核' ? 1 : 0
+  if (!rows.length || new Set(ids).size !== ids.length || rows.some((row, index) =>
+    !ids[index] || ids[index] === '0' || row.state !== 0 || row.examine !== expected ||
+    (action !== '删除' && !row.version?.trim())
+  )) {
+    ElMessage.warning('订单信息不完整或状态不一致，请刷新后重新选择')
     return
   }
-
-  const validRows = selected.value.filter((row) => row.id)
-  if (validRows.length === 0) {
-    ElMessage.warning('选中的单据没有有效的ID')
-    return
-  }
-
-  const ids = validRows.map((row) => row.id!)
-
+  const version = requestVersion
+  const summary = rows.slice(0, 3).map(row => row.number).join('、') + (rows.length > 3 ? ' 等' : '')
+  const effect = action === '审核' ? '审核后可按订单发货，库存不变。'
+    : action === '反审核' ? '已有出库记录的订单不能反审核。' : '删除后无法恢复。'
+  batchBusy.value = true
   try {
-    const request: SaleOrderVerifyRequest = {
-      ids,
-      versions: Object.fromEntries(validRows.map(row => [row.id!, row.version || ''])),
-      num: type
+    await ElMessageBox.confirm(
+      `确认${action} ${rows.length} 张销售订单？${summary}。${effect}`,
+      action + '销售订单', { type: 'warning', confirmButtonText: '确认' + action, cancelButtonText: '返回核对' }
+    )
+    if (version !== requestVersion || (!single && (rows.length !== selected.value.length ||
+        rows.some((row, i) => row !== selected.value[i])))) {
+      ElMessage.warning('列表或选中订单已变化，请重新核对')
+      return
     }
-    const response = await salesBookApi.verifySaleOrders(request)
-    if (response.code === 10000) {
-      ElMessage.success(`操作成功！共处理 ${validRows.length} 条单据`)
-      selected.value = []
-      if (tableRef.value) {
-        tableRef.value.clearSelection()
-      }
-      loadTableData()
-    } else {
-      ElMessage.error(response.message || '操作失败')
-    }
+    const response = action === '删除'
+      ? await salesBookApi.deleteSaleOrders(ids)
+      : await salesBookApi.verifySaleOrders({
+          ids, versions: Object.fromEntries(rows.map((row, index) => [ids[index], row.version!])),
+          num: action === '审核' ? 1 : 0
+        })
+    if (response.code !== 10000) throw new Error(response.message || action + '失败')
+    selected.value = []
+    tableRef.value?.clearSelection?.()
+    ElMessage.success(`已${action} ${ids.length} 张销售订单`)
+    await loadTableData()
   } catch (error) {
-    console.error('操作失败:', error)
-    ElMessage.error('操作失败')
+    if (error !== 'cancel' && error !== 'close') {
+      ElMessage.error(error instanceof Error ? error.message : '未能确认结果，请刷新核对后再操作')
+    }
+  } finally {
+    batchBusy.value = false
   }
-}
-
-/* 批量删除 */
-const onBatchDelete = () => {
-  if (selected.value.length === 0) {
-    ElMessage.warning('未选择要删除的数据！')
-    return
-  }
-
-  const validRows = selected.value.filter((row) => row.id)
-  if (validRows.length === 0) {
-    ElMessage.warning('选中的单据没有有效的ID')
-    return
-  }
-
-  const ids = validRows.map((row) => row.id!)
-
-  ElMessageBox.confirm(`确定删除选中的 ${validRows.length} 条单据吗？`, '提示', {
-    type: 'warning',
-    confirmButtonText: '删除',
-    cancelButtonText: '取消'
-  })
-    .then(async () => {
-      try {
-        // 修复：直接传递数组，而不是对象包装
-        const response = await salesBookApi.deleteSaleOrders(ids)
-        if (response.code === 10000) {
-          ElMessage.success(`删除成功！共删除 ${validRows.length} 条单据`)
-          selected.value = []
-          if (tableRef.value) {
-            tableRef.value.clearSelection()
-          }
-          loadTableData()
-        } else {
-          ElMessage.error(response.message || '删除失败')
-        }
-      } catch (error) {
-        console.error('删除失败:', error)
-        ElMessage.error('删除失败')
-      }
-    })
-    .catch(() => {})
 }
 
 // 分页处理
@@ -531,233 +420,6 @@ const handleCurrentChange = (newPage: number) => {
   loadTableData()
 }
 
-/* —— 固定横向滚动条：仅显示这一个，隐藏表格内部横向条 —— */
 const tableRef = ref()
-const tableWrapper = ref<HTMLElement | null>(null)
-const bodyWrapper = ref<HTMLElement | null>(null)
-const headerWrapper = ref<HTMLElement | null>(null)
-
-const xScroll = ref<HTMLElement | null>(null)
-const xInner = ref<HTMLElement | null>(null)
-let ro: ResizeObserver | null = null
-
-const setWidths = () => {
-  if (!bodyWrapper.value || !xInner.value) return
-  xInner.value.style.width = bodyWrapper.value.scrollWidth + 'px'
-}
-
-const bodyScroll = () => {
-  if (!xScroll.value || !bodyWrapper.value) return
-  if (xScroll.value.scrollLeft !== bodyWrapper.value.scrollLeft) {
-    xScroll.value.scrollLeft = bodyWrapper.value.scrollLeft
-  }
-  if (headerWrapper.value) headerWrapper.value.scrollLeft = bodyWrapper.value.scrollLeft
-}
-
-const xScrollScroll = () => {
-  if (!xScroll.value || !bodyWrapper.value) return
-  if (bodyWrapper.value.scrollLeft !== xScroll.value.scrollLeft) {
-    bodyWrapper.value.scrollLeft = xScroll.value.scrollLeft
-    if (headerWrapper.value) headerWrapper.value.scrollLeft = xScroll.value.scrollLeft
-  }
-}
-
-onMounted(async () => {
-  // 加载初始数据
-  loadTableData()
-
-  await nextTick()
-  const tableEl = (tableRef.value?.$el ?? null) as HTMLElement | null
-  bodyWrapper.value = tableEl?.querySelector('.el-table__body-wrapper') as HTMLElement | null
-  headerWrapper.value = tableEl?.querySelector('.el-table__header-wrapper') as HTMLElement | null
-
-  if (bodyWrapper.value) {
-    bodyWrapper.value.addEventListener('scroll', bodyScroll, { passive: true })
-  }
-  if (xScroll.value) {
-    xScroll.value.addEventListener('scroll', xScrollScroll, { passive: true })
-  }
-  setWidths()
-  if (bodyWrapper.value) {
-    ro = new ResizeObserver(() => setWidths())
-    ro.observe(bodyWrapper.value)
-  }
-})
-
-onBeforeUnmount(() => {
-  if (bodyWrapper.value) bodyWrapper.value.removeEventListener('scroll', bodyScroll)
-  if (xScroll.value) xScroll.value.removeEventListener('scroll', xScrollScroll)
-  if (ro && bodyWrapper.value) ro.unobserve(bodyWrapper.value)
-  ro = null
-})
+onMounted(() => { void loadTableData() })
 </script>
-
-<style scoped>
-/* 批量 + 刷新贴合为一组 */
-.btn-join {
-  display: inline-flex;
-  align-items: center;
-}
-
-/* 相邻边界合并成 1px，无缝贴合 */
-.btn-join > * + * {
-  margin-left: -1px;
-}
-
-/* 统一圆角：中间不圆角，仅两端有圆角 */
-.btn-join :deep(.el-button) {
-  border-radius: 0;
-}
-.btn-join :deep(.el-button:first-child) {
-  border-top-left-radius: 4px;
-  border-bottom-left-radius: 4px;
-}
-.btn-join :deep(.el-button:last-child) {
-  border-top-right-radius: 4px;
-  border-bottom-right-radius: 4px;
-}
-
-:root {
-  --status-h: 20px;
-}
-
-.sales-book-form {
-  display: flex;
-  flex-direction: column;
-  min-height: 100vh;
-  background: #fff;
-}
-
-/* 顶部工具栏 */
-.toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 10px;
-}
-
-/* 主体布局 */
-.table-section {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  position: relative;
-}
-.table-wrapper {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding-bottom: 14px;
-  border-bottom: 1px solid #ebeef5;
-}
-
-/* ——隐藏表格自带横向滚动条—— */
-.table-wrapper :deep(.el-table__body-wrapper) {
-  overflow-x: hidden !important;
-}
-.table-wrapper :deep(.el-table__header-wrapper) {
-  overflow: hidden !important;
-}
-
-/* 固定横向拖动条（紧贴状态栏上方） */
-.x-scroll {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: var(--status-h);
-  z-index: 6;
-  height: 12px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  background: #f0f2f5;
-  border-top: 1px solid #ebeef5;
-}
-.x-scroll-inner {
-  height: 1px;
-}
-
-/* 统一滚动条样式（横/纵一致） */
-.scrollbar::-webkit-scrollbar,
-.table-wrapper::-webkit-scrollbar {
-  height: 12px;
-  width: 12px;
-}
-.scrollbar::-webkit-scrollbar-track,
-.table-wrapper::-webkit-scrollbar-track {
-  background: #f0f2f5;
-  border-radius: 6px;
-}
-.scrollbar::-webkit-scrollbar-thumb,
-.table-wrapper::-webkit-scrollbar-thumb {
-  background: #c0c4cc;
-  border-radius: 6px;
-  border: 2px solid #f0f2f5;
-}
-.scrollbar::-webkit-scrollbar-thumb:hover,
-.table-wrapper::-webkit-scrollbar-thumb:hover {
-  background: #a8abb2;
-}
-
-/* 表头：列名 + 垂直排序箭头（列名右侧上下排列） */
-.header-sortable {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.col-title {
-  white-space: nowrap;
-}
-.sort-vertical {
-  display: inline-flex;
-  flex-direction: column;
-  margin-left: 4px;
-  line-height: 10px;
-}
-.sort-vertical .el-icon {
-  font-size: 14px;
-  color: #c0c4cc;
-  cursor: pointer;
-}
-.sort-vertical .el-icon.active {
-  color: #409eff;
-}
-
-.op-row {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.selection-hint {
-  margin-right: 12px;
-  font-size: 13px;
-  color: var(--el-text-color-regular);
-}
-
-/* 底部状态栏（贴底） */
-.status-bar {
-  position: sticky;
-  bottom: 0;
-  z-index: 5;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background: #f7f8fa;
-  border-top: 1px solid #ebeef5;
-  height: var(--status-h);
-  padding: 4px 10px;
-}
-.status-right {
-  font-size: 13px;
-  color: #606266;
-}
-.ml-24 {
-  margin-left: 24px;
-}
-
-/* 小工具类 */
-.mr-8 {
-  margin-right: 8px;
-}
-</style>

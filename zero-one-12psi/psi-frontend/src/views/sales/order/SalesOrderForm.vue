@@ -1,10 +1,10 @@
 <template>
-  <div class="sales-order-form">
+  <div class="sales-order-form trade-register">
     <!-- 顶部操作栏 -->
     <div class="toolbar">
       <div class="toolbar-left">
         <!-- 左上角搜索组件 -->
-        <DocumentListSearch kind="sale" :initial-number="routeNumber" @search="onGoodSearch" />
+        <DocumentListSearch :compact="compact" kind="sale" :initial-number="routeNumber" @search="onGoodSearch" />
       </div>
       <div class="toolbar-right">
         <div class="btn-join">
@@ -16,22 +16,19 @@
             <el-button v-if="canDelete" :disabled="batchReviewBusy" @click="onBatchDelete" type="danger" plain>删除</el-button>
             <span v-if="!canCheck && !canAudit && !canUncheck && !canReverse" class="selection-hint">请选择审核状态相同的销售单</span>
           </template>
-          <el-button :loading="refreshing" type="primary" @click="onRefresh">刷新</el-button>
+          <el-button :loading="refreshing" plain @click="onRefresh">刷新</el-button>
         </div>
       </div>
     </div>
 
-    <!-- 表格 + 固定横向滚动条 + 状态栏 -->
     <el-alert v-if="queryError" :title="queryError" type="error" :closable="false" show-icon><el-button link @click="loadSaleList">重新加载</el-button></el-alert>
     <div class="table-section">
       <!-- 表格滚动容器 -->
-      <div ref="tableWrapper" class="table-wrapper">
+      <div ref="registerGrid" class="table-wrapper">
         <el-table
           ref="tableRef"
-          :data="pagedData"
+          :data="pagedData" scrollbar-always-on max-height="clamp(300px, 100vh - 340px, 760px)"
           v-loading="listLoading"
-          show-overflow-tooltip
-          max-height="540"
           empty-text="没有符合条件的销售单，可调整条件或点击重置"
           border
           style="width: 100%"
@@ -39,197 +36,12 @@
           @selection-change="handleSelectionChange"
         >
           <!-- 左侧固定选择列 -->
-          <el-table-column fixed="left" type="selection" width="48" align="center" />
+          <el-table-column fixed="left" type="selection" width="42" align="center" />
 
-          <!-- 所属组织 -->
-          <el-table-column
-            prop="org"
-            label="所属组织"
-            width="120"
-            align="center"
-            header-align="center"
-          />
-
-          <!-- 客户 -->
-          <el-table-column
-            prop="customer"
-            label="客户"
-            width="120"
-            align="center"
-            header-align="center"
-          />
-
-          <!-- 单据时间（可排序） -->
-          <el-table-column label="单据时间" width="130" align="center" header-align="center">
-            <template #header>
-              <div class="header-sortable">
-                <span class="col-title">单据时间</span>
-                <div class="sort-vertical">
-                  <el-icon
-                    :class="{ active: sortKey === 'billTime' && sortOrder === 'asc' }"
-                    @click.stop="sortTable('billTime', 'asc')"
-                    ><ArrowUp
-                  /></el-icon>
-                  <el-icon
-                    :class="{ active: sortKey === 'billTime' && sortOrder === 'desc' }"
-                    @click.stop="sortTable('billTime', 'desc')"
-                    ><ArrowDown
-                  /></el-icon>
-                </div>
-              </div>
-            </template>
-            <template #default="{ row }">
-              {{ row.billTime }}
-            </template>
-          </el-table-column>
-
-          <!-- 单据编号（可排序） -->
-          <el-table-column label="单据编号" width="200" align="center" header-align="center">
-            <template #header>
-              <div class="header-sortable">
-                <span class="col-title">单据编号</span>
-                <div class="sort-vertical">
-                  <el-icon
-                    :class="{ active: sortKey === 'billNo' && sortOrder === 'asc' }"
-                    @click.stop="sortTable('billNo', 'asc')"
-                    ><ArrowUp
-                  /></el-icon>
-                  <el-icon
-                    :class="{ active: sortKey === 'billNo' && sortOrder === 'desc' }"
-                    @click.stop="sortTable('billNo', 'desc')"
-                    ><ArrowDown
-                  /></el-icon>
-                </div>
-              </div>
-            </template>
-            <template #default="{ row }">
-              {{ row.billNo }}
-            </template>
-          </el-table-column>
-
-          <!-- 单据金额（可排序） -->
-          <el-table-column label="单据金额" width="130" align="center" header-align="center">
-            <template #header>
-              <div class="header-sortable">
-                <span class="col-title">单据金额</span>
-                <div class="sort-vertical">
-                  <el-icon
-                    :class="{ active: sortKey === 'billAmount' && sortOrder === 'asc' }"
-                    @click.stop="sortTable('billAmount', 'asc')"
-                    ><ArrowUp
-                  /></el-icon>
-                  <el-icon
-                    :class="{ active: sortKey === 'billAmount' && sortOrder === 'desc' }"
-                    @click.stop="sortTable('billAmount', 'desc')"
-                    ><ArrowDown
-                  /></el-icon>
-                </div>
-              </div>
-            </template>
-            <template #default="{ row }">
-              {{ formatNumber(row.billAmount) }}
-            </template>
-          </el-table-column>
-
-          <!-- 实际金额（可排序） -->
-          <el-table-column label="实际金额" width="130" align="center" header-align="center">
-            <template #header>
-              <div class="header-sortable">
-                <span class="col-title">实际金额</span>
-                <div class="sort-vertical">
-                  <el-icon
-                    :class="{ active: sortKey === 'realAmount' && sortOrder === 'asc' }"
-                    @click.stop="sortTable('realAmount', 'asc')"
-                    ><ArrowUp
-                  /></el-icon>
-                  <el-icon
-                    :class="{ active: sortKey === 'realAmount' && sortOrder === 'desc' }"
-                    @click.stop="sortTable('realAmount', 'desc')"
-                    ><ArrowDown
-                  /></el-icon>
-                </div>
-              </div>
-            </template>
-            <template #default="{ row }">
-              {{ formatNumber(row.realAmount) }}
-            </template>
-          </el-table-column>
-
-          <!-- 单据收款（可排序） -->
-          <el-table-column label="单据收款" width="130" align="center" header-align="center">
-            <template #header>
-              <div class="header-sortable">
-                <span class="col-title">单据收款</span>
-                <div class="sort-vertical">
-                  <el-icon
-                    :class="{ active: sortKey === 'receiptAmount' && sortOrder === 'asc' }"
-                    @click.stop="sortTable('receiptAmount', 'asc')"
-                    ><ArrowUp
-                  /></el-icon>
-                  <el-icon
-                    :class="{ active: sortKey === 'receiptAmount' && sortOrder === 'desc' }"
-                    @click.stop="sortTable('receiptAmount', 'desc')"
-                    ><ArrowDown
-                  /></el-icon>
-                </div>
-              </div>
-            </template>
-            <template #default="{ row }">
-              {{ formatNumber(row.receiptAmount) }}
-            </template>
-          </el-table-column>
-
-          <!-- 单据费用（可排序） -->
-          <el-table-column label="单据费用" width="130" align="center" header-align="center">
-            <template #header>
-              <div class="header-sortable">
-                <span class="col-title">单据费用</span>
-                <div class="sort-vertical">
-                  <el-icon
-                    :class="{ active: sortKey === 'feeAmount' && sortOrder === 'asc' }"
-                    @click.stop="sortTable('feeAmount', 'asc')"
-                    ><ArrowUp
-                  /></el-icon>
-                  <el-icon
-                    :class="{ active: sortKey === 'feeAmount' && sortOrder === 'desc' }"
-                    @click.stop="sortTable('feeAmount', 'desc')"
-                    ><ArrowDown
-                  /></el-icon>
-                </div>
-              </div>
-            </template>
-            <template #default="{ row }">
-              {{ formatNumber(row.feeAmount) }}
-            </template>
-          </el-table-column>
-
-          <!-- 关联人员 -->
-          <el-table-column
-            prop="relatedPerson"
-            label="关联人员"
-            width="130"
-            align="center"
-            header-align="center"
-          />
-
-          <!-- 审核状态（黑白文字） -->
-          <el-table-column label="审核状态" width="100" align="center" header-align="center">
-            <template #default="{ row }">
-              <span>{{ row.auditStatus }}</span>
-            </template>
-          </el-table-column>
-
+          <RegisterColumns :columns="columns" :summary-width="compact ? summaryWidth : 0" />
           <el-table-column prop="writeoffStatus" label="核销状态" width="108" align="center" />
           <el-table-column prop="feeStatus" label="费用状态" width="108" align="center" />
           <el-table-column prop="invoiceStatus" label="发票状态" width="108" align="center" />
-          <el-table-column
-            prop="checkStatus"
-            label="核对状态"
-            width="100"
-            align="center"
-            header-align="center"
-          />
-
           <!-- 制单人 -->
           <el-table-column
             prop="maker"
@@ -250,7 +62,7 @@
           />
 
           <!-- 操作列 -->
-          <el-table-column fixed="right" label="下一步" width="160" align="center">
+          <el-table-column fixed="right" label="下一步" :width="compact ? 108 : 160" align="center">
             <template #default="{ row }">
               <div class="op-row">
                 <el-button type="primary" link @click="openDetail(row)">
@@ -272,7 +84,7 @@
         <div class="status-left">
           <el-pagination
             background
-            layout="prev, pager, next, sizes, jumper, total"
+            :pager-count="5" :layout="compact ? 'prev, pager, next, total' : 'prev, pager, next, sizes, jumper, total'"
             :total="serverTotal"
             v-model:current-page="currentPage"
             v-model:page-size="pageSize"
@@ -280,10 +92,10 @@
           />
         </div>
         <div class="status-right">
-          <span>本页单据金额：{{ totalBillAmount.toLocaleString() }}</span>
-          <span class="ml-24">本页实际金额：{{ totalRealAmount.toLocaleString() }}</span>
-          <span class="ml-24">本页单据收款：{{ totalReceipt.toLocaleString() }}</span>
-          <span class="ml-24">本页单据费用：{{ totalFee.toLocaleString() }}</span>
+          <span>本页单据金额：{{ totalBillAmount.toLocaleString(undefined, { maximumFractionDigits: 4 }) }}</span>
+          <span class="ml-24">本页实际金额：{{ totalRealAmount.toLocaleString(undefined, { maximumFractionDigits: 4 }) }}</span>
+          <span class="ml-24">本页单据收款：{{ totalReceipt.toLocaleString(undefined, { maximumFractionDigits: 4 }) }}</span>
+          <span class="ml-24">本页单据费用：{{ totalFee.toLocaleString(undefined, { maximumFractionDigits: 4 }) }}</span>
         </div>
       </div>
     </div>
@@ -301,7 +113,9 @@ import { ref, reactive, computed, onMounted, watch, inject } from 'vue'
 import { routeLocationKey } from 'vue-router'
 import { useDocumentList } from '@/composables/useDocumentList'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowUp, ArrowDown } from '@element-plus/icons-vue'
+import { billColumns, useRegisterLayout } from '@/components/trade/registerColumns'
+import RegisterColumns from '@/components/trade/RegisterColumns.vue'
+import '@/components/trade/register.css'
 import SalesOrderDetailDialog from './SalesOrderDetailDialog.vue'
 
 import DocumentListSearch from '@/components/trade/DocumentListSearch.vue'
@@ -336,6 +150,8 @@ interface RowData {
 }
 
 /* 当前页只展示服务器实际返回的单据。 */
+const columns = billColumns(true)
+
 const tableData = ref<RowData[]>([])
 const serverTotal = ref(0)
 const listLoading = ref(false)
@@ -447,9 +263,9 @@ type SearchFormData = {
 }
 const searchModel = reactive<SearchFormData>({})
 const route = inject(routeLocationKey, undefined)
+const { registerGrid, compact, summaryWidth } = useRegisterLayout()
 const routeNumber = computed(() => route?.path === '/sales-order-report' && typeof route.query.number === 'string' ? route.query.number : '')
 const appliedSearch = ref<SearchFormData>(routeNumber.value ? { number: routeNumber.value } : {})
-
 
 /* 选择 */
 const selected = ref<RowData[]>([])
@@ -463,25 +279,11 @@ const handleSelectionChange = (rows: RowData[]) => {
   selected.value = rows
 }
 
-/* 排序 */
-const sortKey = ref<string>('')
-const sortOrder = ref<'asc' | 'desc' | ''>('')
-const sortTable = (key: string, order: 'asc' | 'desc') => {
-  sortKey.value = key
-  sortOrder.value = order
-  tableData.value.sort((a, b) => {
-    const va = (a as any)[key]
-    const vb = (b as any)[key]
-    if (order === 'asc') return va > vb ? 1 : va < vb ? -1 : 0
-    return va < vb ? 1 : va > vb ? -1 : 0
-  })
-}
-
 /* 合计 / 分页 */
-const totalBillAmount = computed(() => tableData.value.reduce((s, r) => s + (r.billAmount || 0), 0))
-const totalRealAmount = computed(() => tableData.value.reduce((s, r) => s + (r.realAmount || 0), 0))
-const totalReceipt = computed(() => tableData.value.reduce((s, r) => s + (r.receiptAmount || 0), 0))
-const totalFee = computed(() => tableData.value.reduce((s, r) => s + (r.feeAmount || 0), 0))
+const totalBillAmount = computed(() => tableData.value.reduce((s, r) => s + Number(r.billAmount || 0), 0))
+const totalRealAmount = computed(() => tableData.value.reduce((s, r) => s + Number(r.realAmount || 0), 0))
+const totalReceipt = computed(() => tableData.value.reduce((s, r) => s + Number(r.receiptAmount || 0), 0))
+const totalFee = computed(() => tableData.value.reduce((s, r) => s + Number(r.feeAmount || 0), 0))
 
 const currentPage = ref(1)
 const pageSize = ref(10)
@@ -509,8 +311,6 @@ const onRefresh = async () => {
   try {
     const loaded = await loadSaleList()
     if (!loaded) return
-    sortKey.value = ''
-    sortOrder.value = ''
     ElMessage.success('已刷新，查询条件保持不变')
   } catch (error) {
     console.error('刷新失败:', error)
@@ -633,168 +433,4 @@ const onBatchDelete = async () => {
 const tableRef = ref()
 onMounted(() => { void loadSaleList() })
 
-/* 工具函数：数字加千分位 */
-const formatNumber = (n: number | undefined | null) => {
-  const num = Number(n ?? 0)
-  return Number.isFinite(num) ? num.toLocaleString() : '0'
-}
 </script>
-
-<style scoped>
-.sales-order-form {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  min-width: 0;
-  max-width: 100%;
-  background: #fff;
-}
-.toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 10px;
-}
-.table-section {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  position: relative;
-}
-.table-wrapper {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding-bottom: 14px;
-  border-bottom: 1px solid #ebeef5;
-}
-.table-wrapper :deep(.el-table__body-wrapper) {
-  overflow-x: auto !important;
-}
-.table-wrapper :deep(.el-table__header-wrapper) {
-  overflow: hidden !important;
-}
-
-.bottom-bar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  background: #f7f8fa;
-  border-top: 1px solid #ebeef5;
-  padding: 4px 10px;
-  height: 40px;
-  /* 贴底 */
-  position: sticky;
-  bottom: 0;
-  z-index: 5;
-}
-
-/* 左边分页不挤 */
-.status-left {
-  flex: 0 0 auto;
-}
-
-/* 中间的横向拖动条占剩余空间 */
-.x-scroll {
-  flex: 1 1 auto;
-  height: 12px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  background: #f0f2f5;
-  border-radius: 6px;
-  /* 让滚动条更好点 */
-}
-.x-scroll-inner {
-  height: 1px;
-}
-.scrollbar::-webkit-scrollbar,
-.table-wrapper::-webkit-scrollbar {
-  height: 12px;
-  width: 12px;
-}
-.scrollbar::-webkit-scrollbar-thumb,
-.table-wrapper::-webkit-scrollbar-thumb {
-  background: #c0c4cc;
-  border-radius: 6px;
-  border: 2px solid #f0f2f5;
-}
-
-/* 状态栏 */
-.status-bar {
-  position: sticky;
-  bottom: 0;
-  z-index: 5;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background: #f7f8fa;
-  border-top: 1px solid #ebeef5;
-  height: 28px;
-  padding: 4px 10px;
-  font-size: 13px;
-  color: #606266;
-}
-/* 右边合计不换行 */
-.status-right {
-  flex: 0 0 auto;
-  white-space: nowrap;
-  font-size: 13px;
-  color: #606266;
-}
-.ml-24 {
-  margin-left: 24px;
-}
-
-/* 顶部按钮联动 */
-.btn-join {
-  display: inline-flex;
-  align-items: center;
-}
-.selection-hint {
-  color: var(--el-text-color-regular);
-  margin-right: 12px;
-  font-size: 13px;
-}
-
-/* 表头排序样式 */
-.header-sortable {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.col-title {
-  white-space: nowrap;
-}
-.sort-vertical {
-  display: inline-flex;
-  flex-direction: column;
-  margin-left: 4px;
-  line-height: 10px;
-}
-.sort-vertical .el-icon {
-  font-size: 14px;
-  color: #c0c4cc;
-  cursor: pointer;
-}
-.sort-vertical .el-icon.active {
-  color: #409eff;
-}
-
-/* 操作列按钮 */
-.op-row {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-</style>
-
-<style scoped>.toolbar{flex-wrap:wrap;align-items:flex-start!important}.toolbar-left{flex:1 1 100%;width:100%;min-width:0}.toolbar-right{margin-left:auto}.sales-order-form>.el-alert{margin:12px 0}</style>
-
-<style scoped>
-.table-section,.table-wrapper{min-width:0;max-width:100%}.table-wrapper{overflow:visible;padding-bottom:0}
-.status-bar{position:static;height:auto;min-height:52px;flex-wrap:wrap;gap:12px;padding:12px;max-width:100%}
-.status-left{max-width:100%;min-width:0}.status-left :deep(.el-pagination){padding-top:0;max-width:100%;flex-wrap:wrap}
-.status-right{display:flex;flex:1 1 100%;flex-wrap:wrap;gap:10px 20px;white-space:normal}.status-right>span{white-space:nowrap;margin-left:0}
-</style>

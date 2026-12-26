@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Search } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
-import { documentTask, matchingEntries } from '@/utils/documentTasks'
+import { documentTask, matchingEntries, numberLookups, tradePurpose } from '@/utils/documentTasks'
 import { navigationEntries } from '@/utils/workspaceNavigation'
 const emit = defineEmits<{ navigate: [path: string] }>()
 const router = useRouter()
@@ -17,9 +17,13 @@ const entries = computed(() =>
 )
 const keyword = ref('')
 const results = computed(() => matchingEntries(entries.value, keyword.value))
+const allowed = computed(() => new Set(entries.value.map(entry => entry.path)))
+const lookups = computed(() => numberLookups(allowed.value, keyword.value).map(item => ({
+  ...item, address: router.resolve({ path: item.path, query: { number: item.number } }).fullPath
+})))
 function filterMenus(value: string) { keyword.value = value }
 function navigate(path: string) {
-  if (entries.value.some((entry) => entry.path === path)) emit('navigate', path)
+  if (allowed.value.has(path) || lookups.value.some(item => item.address === path)) emit('navigate', path)
   selected.value = undefined
 }
 </script>
@@ -30,16 +34,22 @@ function navigate(path: string) {
     filterable
     clearable
     aria-label="搜索功能"
-    placeholder="搜业务，如货到了、客户退货"
+    placeholder="搜功能或单号"
+    popper-class="workspace-search-menu"
+    :default-first-option="lookups.length <= 1"
     :filter-method="filterMenus"
     @visible-change="open => { if (!open) keyword = '' }"
     no-match-text="没有匹配的功能，请换个关键词"
-    no-data-text="暂无可用菜单入口"
+    :no-data-text="keyword ? '未找到匹配项，试试单号或业务名称' : '暂无可用菜单入口'"
     @change="navigate"
   >
     <template #prefix
       ><el-icon><Search /></el-icon
     ></template>
+    <el-option v-for="item in lookups" :key="item.address" :value="item.address"
+      :label="item.name + ' ' + item.number" class="number-lookup">
+      <strong>查{{ item.name }}</strong><span>{{ item.number }}</span>
+    </el-option>
     <el-option
       v-for="entry in results"
       :key="entry.path"
@@ -47,7 +57,7 @@ function navigate(path: string) {
       :label="[entry.group, entry.label].filter(Boolean).join(' / ')"
     >
       <span class="navigation-search__label">{{ entry.label }}</span
-      ><span class="navigation-search__group">{{ documentTask(entry.path)?.purpose || entry.group }}</span>
+      ><span class="navigation-search__group">{{ documentTask(entry.path)?.purpose || tradePurpose(entry.path) || entry.group }}</span>
     </el-option>
   </el-select>
 </template>
@@ -84,4 +94,22 @@ function navigate(path: string) {
     max-width: 42vw;
   }
 }
+</style>
+
+<style>
+.workspace-search-menu .el-select-dropdown__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 40px;
+  height: auto;
+  line-height: 1.45;
+  padding: 9px 14px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.workspace-search-menu .number-lookup strong { flex: none; color: var(--el-color-primary); }
+.workspace-search-menu .number-lookup span { font-variant-numeric: tabular-nums; }
+.workspace-search-menu, .workspace-search-menu .el-select-dropdown { min-width: min(355px, 92vw) !important; max-width: 94vw; }
 </style>

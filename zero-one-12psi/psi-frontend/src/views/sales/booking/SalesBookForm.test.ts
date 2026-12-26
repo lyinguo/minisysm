@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import ElementPlus, { ElTable } from 'element-plus'
+import ElementPlus, { ElMessageBox, ElTable } from 'element-plus'
 import SalesBookForm from './SalesBookForm.vue'
 
 const { list, verify } = vi.hoisted(() => ({list: vi.fn(), verify: vi.fn()}))
@@ -15,6 +15,7 @@ vi.mock('@/components/operationbuttons/OperationButtons.vue', () => ({default: {
 describe('销售订单列表', () => {
   it('批量审核只处理同状态且未出库的订单，已全部出库的订单只保留详情', async () => {
     vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} })
+    const confirm = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
     const draft = {id:'draft', number:'SO1', customer:'buyer', customerName:'客户甲', state:0, examine:0, version:'v1'}
     const rows = [
       draft, {...draft, id:'approved', examine:1}, {...draft, id:'partial', examine:1, state:1},
@@ -39,12 +40,23 @@ describe('销售订单列表', () => {
       expect(await actions(0, 1)).toEqual(['刷新'])
       expect(await actions(2)).toEqual(['刷新'])
       expect(await actions(3)).toEqual(['刷新'])
+      await actions(0, 0)
+      await wrapper.get('.btn-join button').trigger('click')
+      await flushPromises()
+      expect(confirm).not.toHaveBeenCalled()
+      expect(verify).not.toHaveBeenCalled()
+      await actions(0, 4)
+      confirm.mockRejectedValueOnce('cancel')
+      await wrapper.get('.btn-join button').trigger('click')
+      await flushPromises()
+      expect(verify).not.toHaveBeenCalled()
       expect(await actions(0, 4)).toEqual(['审核订单', '删除', '刷新'])
       await wrapper.get('.btn-join button').trigger('click')
       await flushPromises()
       expect(verify).toHaveBeenCalledWith({num:1, ids:['draft','second'], versions:{draft:'v1', second:'v2'}})
       expect(list).toHaveBeenCalledTimes(2)
     } finally {
+      confirm.mockRestore()
       wrapper.unmount()
       vi.unstubAllGlobals()
     }

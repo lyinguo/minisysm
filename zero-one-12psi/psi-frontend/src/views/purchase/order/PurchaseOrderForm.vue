@@ -1,32 +1,21 @@
 <template>
-    <div class="purchase-order-form">
+    <div class="purchase-order-form trade-register">
       <!-- 顶部操作栏 -->
       <div class="toolbar">
         <div class="toolbar-left">
           <!-- 左上角搜索组件 -->
-          <DocumentListSearch kind="purchase" :initial-number="routeNumber" @search="onGoodSearch" />
+          <DocumentListSearch :compact="compact" kind="purchase" :initial-number="routeNumber" @search="onGoodSearch" />
         </div>
         <div class="toolbar-right">
           <div class="btn-join">
-            <!-- 批量操作按钮组：当有选中项时显示 -->
-            <template v-if="selected.length > 0">
-              <el-popover
-                class="btnGroupPopover"
-                placement="bottom"
-                popper-class="blockPopover"
-                trigger="click"
-              >
-                <template #reference>
-                  <el-button type="info">操作</el-button>
-                </template>
-                <ul>
-                  <li @click="onBatchExamine(1)">审核</li>
-                  <li @click="onBatchExamine(0)">反审核</li>
-                  <li @click="onBatchCheck(1)">核对</li>
-                  <li @click="onBatchCheck(0)">反核对</li>
-                </ul>
-              </el-popover>
-              <el-button v-if="selected.every(row => row.auditStatus === '未审核' && row.checkStatus === '未核对')" @click="onBatchDelete" type="danger" plain>删除</el-button>
+            <template v-if="selected.length">
+              <span>已选 {{ selected.length }} 张</span>
+              <el-button v-if="canCheck" :disabled="checking" type="primary" plain @click="onBatchCheck(1)">核对</el-button>
+              <el-button v-if="canAudit" :disabled="checking" type="primary" plain @click="onBatchExamine(1)">审核</el-button>
+              <el-button v-if="canUncheck" :disabled="checking" @click="onBatchCheck(0)">反核对</el-button>
+              <el-button v-if="canReverse" :disabled="checking" @click="onBatchExamine(0)">反审核</el-button>
+              <el-button v-if="canCheck && !canUncheck" :disabled="checking || deleting" @click="onBatchDelete" type="danger" plain>删除</el-button>
+              <span v-if="!canCheck && !canUncheck && !canReverse" class="selection-hint">请选择审核状态相同的采购单</span>
             </template>
             <OperationButtons
               :show-add="false"
@@ -42,239 +31,32 @@
               export-file-name="简单报表导出"
               @import-data="onImportData"
             />
-            <el-button :loading="refreshing" type="primary" @click="onRefresh">刷新</el-button>
+            <el-button :loading="refreshing" plain @click="onRefresh">刷新</el-button>
           </div>
         </div>
       </div>
-  
+
       <el-alert v-if="queryError" type="error" :closable="false" show-icon><template #title>{{ queryError }}</template><el-button @click="loadPurchaseList">重新加载</el-button></el-alert>
       <el-alert v-if="actionError" type="error" :title="actionError" :closable="false" show-icon />
-      <!-- 表格 + 固定横向滚动条 + 状态栏 -->
+
       <div class="table-section">
         <!-- 表格滚动容器 -->
-        <div ref="tableWrapper" class="table-wrapper">
+        <div ref="registerGrid" class="table-wrapper">
           <el-table
             ref="tableRef"
             v-loading="refreshing"
-            :data="pagedData"
+            empty-text="没有符合条件的采购单，可调整条件或点击重置"
+          :data="pagedData" scrollbar-always-on max-height="clamp(300px, 100vh - 340px, 760px)"
             border
             style="width: 100%"
             :header-cell-style="{ background: '#fafafa' }"
             @selection-change="handleSelectionChange"
           >
             <!-- 左侧固定选择列 -->
-            <el-table-column fixed="left" type="selection" width="48" align="center" />
-  
-            <!-- 所属组织 -->
-            <el-table-column
-              prop="org"
-              label="所属组织"
-              width="120"
-              align="center"
-              header-align="center"
-            />
-  
-            <!-- 供应商 -->
-            <el-table-column
-              prop="supplier"
-              label="供应商"
-              width="120"
-              align="center"
-              header-align="center"
-            />
-  
-            <!-- 单据时间（可排序） -->
-            <el-table-column label="单据时间" width="130" align="center" header-align="center">
-              <template #header>
-                <div class="header-sortable">
-                  <span class="col-title">单据时间</span>
-                  <div class="sort-vertical">
-                    <el-icon
-                      :class="{ active: sortKey === 'billTime' && sortOrder === 'asc' }"
-                      @click.stop="sortTable('billTime', 'asc')"
-                      ><ArrowUp
-                    /></el-icon>
-                    <el-icon
-                      :class="{ active: sortKey === 'billTime' && sortOrder === 'desc' }"
-                      @click.stop="sortTable('billTime', 'desc')"
-                      ><ArrowDown
-                    /></el-icon>
-                  </div>
-                </div>
-              </template>
-              <template #default="{ row }">
-                {{ row.billTime }}
-              </template>
-            </el-table-column>
-  
-            <!-- 单据编号（可排序） -->
-            <el-table-column label="单据编号" width="200" align="center" header-align="center">
-              <template #header>
-                <div class="header-sortable">
-                  <span class="col-title">单据编号</span>
-                  <div class="sort-vertical">
-                    <el-icon
-                      :class="{ active: sortKey === 'billNo' && sortOrder === 'asc' }"
-                      @click.stop="sortTable('billNo', 'asc')"
-                      ><ArrowUp
-                    /></el-icon>
-                    <el-icon
-                      :class="{ active: sortKey === 'billNo' && sortOrder === 'desc' }"
-                      @click.stop="sortTable('billNo', 'desc')"
-                      ><ArrowDown
-                    /></el-icon>
-                  </div>
-                </div>
-              </template>
-              <template #default="{ row }">
-                {{ row.billNo }}
-              </template>
-            </el-table-column>
-  
-            <!-- 单据金额（可排序） -->
-            <el-table-column label="单据金额" width="130" align="center" header-align="center">
-              <template #header>
-                <div class="header-sortable">
-                  <span class="col-title">单据金额</span>
-                  <div class="sort-vertical">
-                    <el-icon
-                      :class="{ active: sortKey === 'billAmount' && sortOrder === 'asc' }"
-                      @click.stop="sortTable('billAmount', 'asc')"
-                      ><ArrowUp
-                    /></el-icon>
-                    <el-icon
-                      :class="{ active: sortKey === 'billAmount' && sortOrder === 'desc' }"
-                      @click.stop="sortTable('billAmount', 'desc')"
-                      ><ArrowDown
-                    /></el-icon>
-                  </div>
-                </div>
-              </template>
-              <template #default="{ row }">
-                {{ formatNumber(row.billAmount) }}
-              </template>
-            </el-table-column>
-  
-            <!-- 实际金额（可排序） -->
-            <el-table-column label="实际金额" width="130" align="center" header-align="center">
-              <template #header>
-                <div class="header-sortable">
-                  <span class="col-title">实际金额</span>
-                  <div class="sort-vertical">
-                    <el-icon
-                      :class="{ active: sortKey === 'realAmount' && sortOrder === 'asc' }"
-                      @click.stop="sortTable('realAmount', 'asc')"
-                      ><ArrowUp
-                    /></el-icon>
-                    <el-icon
-                      :class="{ active: sortKey === 'realAmount' && sortOrder === 'desc' }"
-                      @click.stop="sortTable('realAmount', 'desc')"
-                      ><ArrowDown
-                    /></el-icon>
-                  </div>
-                </div>
-              </template>
-              <template #default="{ row }">
-                {{ formatNumber(row.realAmount) }}
-              </template>
-            </el-table-column>
-  
-            <!-- 单据付款（可排序） -->
-            <el-table-column label="单据付款" width="130" align="center" header-align="center">
-              <template #header>
-                <div class="header-sortable">
-                  <span class="col-title">单据付款</span>
-                  <div class="sort-vertical">
-                    <el-icon
-                      :class="{ active: sortKey === 'paymentAmount' && sortOrder === 'asc' }"
-                      @click.stop="sortTable('paymentAmount', 'asc')"
-                      ><ArrowUp
-                    /></el-icon>
-                    <el-icon
-                      :class="{ active: sortKey === 'paymentAmount' && sortOrder === 'desc' }"
-                      @click.stop="sortTable('paymentAmount', 'desc')"
-                      ><ArrowDown
-                    /></el-icon>
-                  </div>
-                </div>
-              </template>
-              <template #default="{ row }">
-                {{ formatNumber(row.paymentAmount) }}
-              </template>
-            </el-table-column>
-  
-            <!-- 核销金额（可排序） -->
-            <el-table-column label="核销金额" width="130" align="center" header-align="center">
-              <template #header>
-                <div class="header-sortable">
-                  <span class="col-title">核销金额</span>
-                  <div class="sort-vertical">
-                    <el-icon
-                      :class="{ active: sortKey === 'writeoffAmount' && sortOrder === 'asc' }"
-                      @click.stop="sortTable('writeoffAmount', 'asc')"
-                      ><ArrowUp
-                    /></el-icon>
-                    <el-icon
-                      :class="{ active: sortKey === 'writeoffAmount' && sortOrder === 'desc' }"
-                      @click.stop="sortTable('writeoffAmount', 'desc')"
-                      ><ArrowDown
-                    /></el-icon>
-                  </div>
-                </div>
-              </template>
-              <template #default="{ row }">
-                {{ formatNumber(row.writeoffAmount) }}
-              </template>
-            </el-table-column>
-  
-            <!-- 单据费用（可排序） -->
-            <el-table-column label="单据费用" width="130" align="center" header-align="center">
-              <template #header>
-                <div class="header-sortable">
-                  <span class="col-title">单据费用</span>
-                  <div class="sort-vertical">
-                    <el-icon
-                      :class="{ active: sortKey === 'feeAmount' && sortOrder === 'asc' }"
-                      @click.stop="sortTable('feeAmount', 'asc')"
-                      ><ArrowUp
-                    /></el-icon>
-                    <el-icon
-                      :class="{ active: sortKey === 'feeAmount' && sortOrder === 'desc' }"
-                      @click.stop="sortTable('feeAmount', 'desc')"
-                      ><ArrowDown
-                    /></el-icon>
-                  </div>
-                </div>
-              </template>
-              <template #default="{ row }">
-                {{ formatNumber(row.feeAmount) }}
-              </template>
-            </el-table-column>
-  
-            <!-- 关联人员 -->
-            <el-table-column
-              prop="relatedPerson"
-              label="关联人员"
-              width="130"
-              align="center"
-              header-align="center"
-            />
-  
-            <!-- 审核状态（黑白文字） -->
-            <el-table-column label="审核状态" width="100" align="center" header-align="center">
-              <template #default="{ row }">
-                <span>{{ row.auditStatus }}</span>
-              </template>
-            </el-table-column>
-  
-            <!-- 入库状态 -->
-            <el-table-column label="库存流水" width="120" align="center" header-align="center">
-              <template #default="{ row }">
-                <span>{{ row.stockStatus }}</span>
-              </template>
-            </el-table-column>
-  
-            <!-- 核销状态：已核销 / 部分核销 时带小表格弹出 -->
+            <el-table-column fixed="left" type="selection" width="42" align="center" />
+
+            <RegisterColumns :columns="columns" :summary-width="compact ? summaryWidth : 0" />
+          <!-- 核销状态：已核销 / 部分核销 时带小表格弹出 -->
             <el-table-column label="核销状态" width="120" align="center" header-align="center">
               <template #default="{ row }">
                 <div class="status-with-trigger" v-if="row.writeoffStatus">
@@ -317,7 +99,7 @@
                 </div>
               </template>
             </el-table-column>
-  
+
             <!-- 费用状态：未结算 时可展开 -->
             <el-table-column label="费用状态" width="120" align="center" header-align="center">
               <template #default="{ row }">
@@ -361,7 +143,7 @@
                 </div>
               </template>
             </el-table-column>
-  
+
             <!-- 发票状态：已开具 时可展开 -->
             <el-table-column label="发票状态" width="120" align="center" header-align="center">
               <template #default="{ row }">
@@ -405,18 +187,7 @@
                 </div>
               </template>
             </el-table-column>
-  
-            <!-- 核对状态（普通文字） -->
-            <el-table-column
-              prop="checkStatus"
-              label="核对状态"
-              width="100"
-              align="center"
-              header-align="center"
-            />
-  
-            <!-- 到货日期 -->
-  
+
             <!-- 制单人 -->
             <el-table-column
               prop="maker"
@@ -425,7 +196,7 @@
               align="center"
               header-align="center"
             />
-  
+
             <!-- 备注信息 -->
             <el-table-column
               prop="remark"
@@ -435,9 +206,9 @@
               header-align="center"
               :show-overflow-tooltip="true"
             />
-  
+
             <!-- 操作列 -->
-            <el-table-column fixed="right" label="下一步" width="160" align="center">
+            <el-table-column fixed="right" label="下一步" :width="compact ? 108 : 160" align="center">
               <template #default="{ row }">
                 <div class="op-row">
                   <el-button type="primary" link @click="openDetail(row)">
@@ -453,18 +224,13 @@
             </el-table-column>
           </el-table>
         </div>
-  
-        <!-- 中：我们的自定义横向拖动条 -->
-        <div ref="xScroll" class="x-scroll">
-          <div ref="xInner" class="x-scroll-inner"></div>
-        </div>
-  
+
         <!-- 底部状态栏 -->
         <div class="status-bar">
           <div class="status-left">
             <el-pagination
               background
-              layout="prev, pager, next, sizes, jumper, total"
+              :pager-count="5" :layout="compact ? 'prev, pager, next, total' : 'prev, pager, next, sizes, jumper, total'"
               :total="serverTotal"
               v-model:current-page="currentPage"
               v-model:page-size="pageSize"
@@ -480,7 +246,7 @@
           </div>
         </div>
       </div>
-  
+
       <!-- 采购单详情弹窗 -->
       <PurchaseOrderDetailDialog
         v-model:visible="detailVisible"
@@ -489,20 +255,23 @@
       />
     </div>
   </template>
-  
+
   <script setup lang="ts">
-  import { ref, reactive, computed, onMounted, onBeforeUnmount, watch, nextTick, inject, type Ref } from 'vue'
+  import { ref, computed, onMounted, watch, inject } from 'vue'
   import { useDocumentList } from '@/composables/useDocumentList'
   import { routeLocationKey } from 'vue-router'
   import { ElMessage, ElMessageBox } from 'element-plus'
-  import { ArrowUp, ArrowDown } from '@element-plus/icons-vue'
+  import { ArrowDown } from '@element-plus/icons-vue'
+  import { billColumns, useRegisterLayout } from '@/components/trade/registerColumns'
+  import RegisterColumns from '@/components/trade/RegisterColumns.vue'
+import '@/components/trade/register.css'
   import PurchaseOrderDetailDialog from './PurchaseOrderDetailDialog.vue'
-  
+
   import DocumentListSearch from '@/components/trade/DocumentListSearch.vue'
   import { extractErrorMessage } from '@/apis/utils/jsonResponse'
   import OperationButtons from '@/components/operationbuttons/OperationButtons.vue'
   import { PurchaseNoteAPI } from '@/apis/purchase/purchaseOrder'
-  
+
   /** 表格行结构 */
   interface WriteoffDetail {
     billType: string
@@ -510,21 +279,21 @@
     billNo: string
     amount: number
   }
-  
+
   interface FeeDetail {
     expenseType: string
     amount: number
     settleAmount: number
     settleStatus: string
   }
-  
+
   interface InvoiceDetail {
     invoiceDate: string
     invoiceNo: string
     invoiceTitle: string
     invoiceAmount: number
   }
-  
+
   interface RowData {
     version?: string
     id?: number | string // 订单ID
@@ -554,11 +323,12 @@
     feeDetails?: FeeDetail[]
     invoiceDetails?: InvoiceDetail[]
   }
-  
+
   const tableData = ref<RowData[]>([])
   const serverTotal = ref(0)
   const queryError = ref('')
   const route = inject(routeLocationKey, undefined)
+  const { registerGrid, compact, summaryWidth } = useRegisterLayout()
   const routeNumber = computed(() => route?.path === '/purchase-order-report' && typeof route.query.number === 'string' ? route.query.number : '')
   const appliedQuery = ref<Record<string, any>>(routeNumber.value ? { number: routeNumber.value } : {})
   let querySequence = 0
@@ -587,97 +357,40 @@
         checkStatus: Number(item.checkStatus) === 1 ? '已核对' : '未核对', arrivalDate: '',
         maker: item.userName || item.noteUser || '', remark: item.data || '', writeoffDetails: [], feeDetails: [], invoiceDetails: []
       }))
-      originalAllData.value = JSON.parse(JSON.stringify(tableData.value))
     } catch (error) {
       if (sequence !== querySequence) return
-      tableData.value = []; originalAllData.value = []; serverTotal.value = 0
+      tableData.value = []; serverTotal.value = 0
       selected.value = []
       queryError.value = extractErrorMessage(error)
     } finally { if (sequence === querySequence) refreshing.value = false }
   }
 
-  // 给 OperationButtons 用的列描述（不是表格必须按这个渲染）
-  const columns: Array<{ prop: string; label: string; width: number }> = [
-    { prop: 'org', label: '所属组织', width: 120 },
-    { prop: 'supplier', label: '供应商', width: 120 },
-    { prop: 'billTime', label: '单据时间', width: 130 },
-    { prop: 'billNo', label: '单据编号', width: 200 },
-    { prop: 'billAmount', label: '单据金额', width: 130 },
-    { prop: 'realAmount', label: '实际金额', width: 130 },
-    { prop: 'paymentAmount', label: '单据付款', width: 130 },
-    { prop: 'writeoffAmount', label: '核销金额', width: 130 },
-    { prop: 'feeAmount', label: '单据费用', width: 130 },
-    { prop: 'relatedPerson', label: '关联人员', width: 130 },
-    { prop: 'auditStatus', label: '审核状态', width: 100 },
-    { prop: 'stockStatus', label: '库存流水', width: 120 },
-    { prop: 'writeoffStatus', label: '核销状态', width: 120 },
-    { prop: 'feeStatus', label: '费用状态', width: 120 },
-    { prop: 'invoiceStatus', label: '发票状态', width: 120 },
-    { prop: 'checkStatus', label: '核对状态', width: 100 },
-    { prop: 'maker', label: '制单人', width: 100 },
-    { prop: 'remark', label: '备注信息', width: 160 }
-  ]
+  const columns = billColumns(false)
 
-  /* 搜索部分 */
-  type SearchFormData = {
-    supplier?: string | null
-    number?: string
-    startTime?: string
-    endTime?: string
-    [k: string]: any
-  }
-  const searchModel = reactive<SearchFormData>({})
-
-
-  const originalAllData = ref<RowData[]>([])
-
-  /* 选择 */
+/* 选择 */
   const selected = ref<RowData[]>([])
+  const unposted = computed(() => selected.value.every(row => row.auditStatus === '未审核'))
+  const canCheck = computed(() => unposted.value && selected.value.some(row => row.checkStatus === '未核对'))
+  const canUncheck = computed(() => unposted.value && selected.value.some(row => row.checkStatus === '已核对'))
+  const canAudit = computed(() => canUncheck.value && !canCheck.value)
+  const canReverse = computed(() => selected.value.every(row => row.auditStatus === '已审核'))
   const handleSelectionChange = (rows: RowData[]) => {
+    actionError.value = ''
     selected.value = rows
   }
-  
-  // 获取选中的订单ID数组
-  const selectedOrderIds = computed(() => {
-    return selected.value.map(row => {
-      // 优先使用 id 字段，如果没有则使用 billNo（单据编号）
-      return (row as any).id || row.billNo || ''
-    }).filter(id => id !== '')
-  })
-  
-  // 导出简单报表的处理函数
-  const handleExportSimpleReport = async (orderId: string | number) => {
-    try {
-      const result = await PurchaseNoteAPI.exportSimpleReport(orderId)
-      return result
-    } catch (error: any) {
-      console.error('导出简单报表失败:', error)
-      throw error
-    }
-  }
 
-  /* 排序 */
-  const sortKey = ref<string>('')
-  const sortOrder = ref<'asc' | 'desc' | ''>('')
-  const sortTable = (key: string, order: 'asc' | 'desc') => {
-    sortKey.value = key
-    sortOrder.value = order
-    tableData.value.sort((a, b) => {
-      const va = (a as any)[key]
-      const vb = (b as any)[key]
-      if (order === 'asc') return va > vb ? 1 : va < vb ? -1 : 0
-      return va < vb ? 1 : va > vb ? -1 : 0
-    })
-  }
+  const selectedOrderIds = computed(() => selected.value.map(row => String(row.id ?? '').trim()))
+
+  const handleExportSimpleReport = (ids: string | number) => PurchaseNoteAPI.exportSimpleReport(ids)
 
   /* 合计 / 分页 */
-  const totalBillAmount = computed(() => tableData.value.reduce((s, r) => s + (r.billAmount || 0), 0))
-  const totalRealAmount = computed(() => tableData.value.reduce((s, r) => s + (r.realAmount || 0), 0))
-  const totalPayment = computed(() => tableData.value.reduce((s, r) => s + (r.paymentAmount || 0), 0))
+  const totalBillAmount = computed(() => tableData.value.reduce((s, r) => s + Number(r.billAmount || 0), 0))
+  const totalRealAmount = computed(() => tableData.value.reduce((s, r) => s + Number(r.realAmount || 0), 0))
+  const totalPayment = computed(() => tableData.value.reduce((s, r) => s + Number(r.paymentAmount || 0), 0))
   const totalWriteoff = computed(() =>
-    tableData.value.reduce((s, r) => s + (r.writeoffAmount || 0), 0)
+    tableData.value.reduce((s, r) => s + Number(r.writeoffAmount || 0), 0)
   )
-  const totalFee = computed(() => tableData.value.reduce((s, r) => s + (r.feeAmount || 0), 0))
+  const totalFee = computed(() => tableData.value.reduce((s, r) => s + Number(r.feeAmount || 0), 0))
 
   const currentPage = ref(1)
   const pageSize = ref(10)
@@ -758,7 +471,14 @@
     } finally { deleting.value = false }
   }
   const onDelete = (row: RowData) => deletePurchases(row.id ? [String(row.id)] : [])
-  const onBatchDelete = () => deletePurchases(selected.value.map(row => String(row.id || '')).filter(Boolean))
+  const onBatchDelete = () => {
+    const ids = selectedOrderIds.value
+    if (ids.some(id => !id || id === '0') || new Set(ids).size !== ids.length) {
+      ElMessage.error('采购单编号缺失或重复，请刷新后重新选择')
+      return
+    }
+    return deletePurchases(ids)
+  }
   const checking = ref(false)
   const actionError = ref('')
   const reviewedBatch = async (type:0|1,audit:boolean) => {
@@ -788,61 +508,8 @@
   const onBatchExamine=(type:0|1)=>reviewedBatch(type,true)
   const onBatchCheck=(type:0|1)=>reviewedBatch(type,false)
 
-  /* 固定横向滚动条联动 */
   const tableRef = ref()
-  const tableWrapper = ref<HTMLElement | null>(null)
-  const bodyWrapper = ref<HTMLElement | null>(null)
-  const headerWrapper = ref<HTMLElement | null>(null)
-  const xScroll = ref<HTMLElement | null>(null)
-  const xInner = ref<HTMLElement | null>(null)
-  let ro: ResizeObserver | null = null
-
-  const setWidths = () => {
-    if (!bodyWrapper.value || !xInner.value) return
-    xInner.value.style.width = bodyWrapper.value.scrollWidth + 'px'
-  }
-  const bodyScroll = () => {
-    if (!xScroll.value || !bodyWrapper.value) return
-    if (xScroll.value.scrollLeft !== bodyWrapper.value.scrollLeft) {
-      xScroll.value.scrollLeft = bodyWrapper.value.scrollLeft
-    }
-    if (headerWrapper.value) headerWrapper.value.scrollLeft = bodyWrapper.value.scrollLeft
-  }
-  const xScrollScroll = () => {
-    if (!xScroll.value || !bodyWrapper.value) return
-    if (bodyWrapper.value.scrollLeft !== xScroll.value.scrollLeft) {
-      bodyWrapper.value.scrollLeft = xScroll.value.scrollLeft
-      if (headerWrapper.value) headerWrapper.value.scrollLeft = xScroll.value.scrollLeft
-    }
-  }
-
-  onMounted(async () => {
-    void loadPurchaseList()
-
-    await nextTick()
-    const tableEl = (tableRef.value?.$el ?? null) as HTMLElement | null
-    bodyWrapper.value = tableEl?.querySelector('.el-table__body-wrapper') as HTMLElement | null
-    headerWrapper.value = tableEl?.querySelector('.el-table__header-wrapper') as HTMLElement | null
-
-    if (bodyWrapper.value) {
-      bodyWrapper.value.addEventListener('scroll', bodyScroll, { passive: true })
-    }
-    if (xScroll.value) {
-      xScroll.value.addEventListener('scroll', xScrollScroll, { passive: true })
-    }
-    setWidths()
-    if (bodyWrapper.value) {
-      ro = new ResizeObserver(() => setWidths())
-      ro.observe(bodyWrapper.value)
-    }
-  })
-
-  onBeforeUnmount(() => {
-    if (bodyWrapper.value) bodyWrapper.value.removeEventListener('scroll', bodyScroll)
-    if (xScroll.value) xScroll.value.removeEventListener('scroll', xScrollScroll)
-    if (ro && bodyWrapper.value) ro.unobserve(bodyWrapper.value)
-    ro = null
-  })
+  onMounted(() => { void loadPurchaseList() })
 
   /* 工具函数：数字加千分位 */
   const formatNumber = (n: number | undefined | null) => {
@@ -852,99 +519,6 @@
 </script>
 
 <style scoped>
-.purchase-order-form {
-  display: flex;
-  flex-direction: column;
-  min-height: 100vh;
-  background: #fff;
-}
-.toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 10px;
-}
-.table-section {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  position: relative;
-}
-.table-wrapper { flex:1; min-height:0; min-width:0; width:100%; overflow:hidden; }
-.x-scroll { display:none; }
-/* 状态栏 */
-.status-bar {
-  position: sticky;
-  bottom: 0;
-  z-index: 5;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background: #f7f8fa;
-  border-top: 1px solid #ebeef5;
-  min-height: 36px;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 4px 10px;
-  font-size: 13px;
-  color: #606266;
-}
-/* 左边分页不挤 */
-.status-left {
-  flex: 0 0 auto;
-}
-/* 右边合计不换行 */
-.status-right {
-  flex: 0 0 auto;
-  white-space: normal;
-  font-size: 13px;
-  color: #606266;
-}
-.ml-24 {
-  margin-left: 24px;
-}
-
-/* 顶部按钮联动 */
-.btn-join {
-  display: inline-flex;
-  align-items: center;
-}
-.btn-join > * + * {
-  margin-left: -1px;
-}
-
-/* 表头排序样式 */
-.header-sortable {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.col-title {
-  white-space: normal;
-}
-.sort-vertical {
-  display: inline-flex;
-  flex-direction: column;
-  margin-left: 4px;
-  line-height: 10px;
-}
-.sort-vertical .el-icon {
-  font-size: 14px;
-  color: #c0c4cc;
-  cursor: pointer;
-}
-.sort-vertical .el-icon.active {
-  color: #409eff;
-}
-
-/* 操作列按钮 */
-.op-row {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-/* 状态 + 小按钮 */
 .status-with-trigger {
   display: inline-flex;
   align-items: center;
@@ -981,25 +555,6 @@
 .inner-pop-table td.empty {
   text-align: center;
   color: #909399;
-}
-
-.mr-8 {
-  margin-right: 8px;
-}
-</style>
-<style scoped>
-.purchase-order-form,.table-section{min-width:0;max-width:100%}.toolbar{flex-wrap:wrap;gap:12px}.toolbar-left{width:100%;min-width:0}.status-right{display:flex;flex-wrap:wrap;gap:8px}.status-right .ml-24{margin-left:0}
-</style>
-
-<style scoped>
-.toolbar-right,.btn-join{max-width:100%;flex-wrap:wrap;gap:4px}.btn-join>*+*{margin-left:0}.status-left{max-width:100%;overflow-x:auto}
-
-@media (max-width: 760px) {
-  .purchase-order-form { width: 100%; box-sizing: border-box; }
-  .table-section { overflow-x: auto; }
-  .status-bar { flex-direction: column; align-items: stretch; gap: 6px; height: auto; }
-  .status-left, .status-right, .toolbar > * { min-width: 0; max-width: 100%; }
-  .status-left :deep(.el-pagination) { flex-wrap: wrap; gap: 4px; }
 }
 
 </style>

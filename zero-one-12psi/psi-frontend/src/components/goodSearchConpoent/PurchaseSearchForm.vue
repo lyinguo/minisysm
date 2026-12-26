@@ -11,7 +11,6 @@
 
 <script setup lang="ts">
 import { ref, reactive, watch, onDeactivated, onBeforeUnmount } from 'vue'
-import { ElMessage } from 'element-plus'
 import GoodSearchForm from './GoodSearchForm.vue'
 import type { SearchFormData, GoodSearchConfig } from './type'
 import { PurchaseOrderAPI, type PurchaseOrderListQuery, type PurchaseOrderListItem } from '@/apis/purchase/PurchaseBooking/order'
@@ -21,6 +20,7 @@ import type { ApiResponse, PageDTO } from '@/apis/type'
  * 组件属性
  */
 interface Props {
+  initialNumber?: string
   /** 分页页码 */
   pageIndex?: number
   /** 每页条数 */
@@ -39,6 +39,7 @@ interface Emits {
   /** 查询参数变化事件 */
   (e: 'query-change', query: PurchaseOrderListQuery): void
   /** 加载状态变化事件 */
+  (e: 'load-error', message: string): void
   (e: 'loading-change', loading: boolean): void
 }
 
@@ -54,7 +55,7 @@ const emit = defineEmits<Emits>()
 const goodSearchRef = ref<InstanceType<typeof GoodSearchForm> | null>(null)
 
 // 搜索表单数据
-const searchModel = reactive<SearchFormData>({})
+const searchModel = reactive<SearchFormData>({ number: props.initialNumber || '' })
 
 // 搜索配置：只显示采购订单需要的字段
 const searchConfig: GoodSearchConfig = {
@@ -205,65 +206,34 @@ function cancelRead() {
 }
 onDeactivated(cancelRead)
 onBeforeUnmount(cancelRead)
+// Paging and refresh keep the last submitted filters, even while a new search is being typed.
+let applied: SearchFormData = { number: props.initialNumber || '' }
 const handleSearch = async (formData?: SearchFormData, pageIndex = props.pageIndex) => {
   const version = ++requestVersion
+  if (formData) applied = { ...formData }
+  const query = { ...convertSearchToQuery(applied), pageIndex }
+  pendingPage = pageIndex + '/' + props.pageSize
+  loading.value = true
+  emit('loading-change', true)
+  emit('load-error', '')
   try {
-    pendingPage = pageIndex + '/' + props.pageSize
-    loading.value = true
-    emit('loading-change', true)
-
-    // 使用传入的 formData 或当前的 searchModel
-    const searchData = formData || searchModel
-    
-    // 更新 searchModel（如果传入了新的 formData）
-    if (formData) {
-      Object.assign(searchModel, formData)
-    }
-
-    // 转换搜索条件
-    const query = { ...convertSearchToQuery(searchData), pageIndex }
-    
-    console.log('采购订单搜索，查询参数:', query)
-    
-    // 调用接口
     const response = await PurchaseOrderAPI.getPurchaseOrderList(query)
-    if (version !== requestVersion) return
-    
-    if (response.code === 10000 && response.data) {
-      console.log('获取采购订单列表成功，共', response.data.total || 0, '条')
-      
-      // 标记已初始化
-      hasInitialized.value = true
-      
-      // 触发搜索事件，传递查询参数和结果
-      emit('search', query, response.data)
-      emit('query-change', query)
-    } else {
-      ElMessage.error(response.message || '获取采购订单列表失败')
-      // 即使失败也触发事件，传递空结果
-      emit('search', query, { 
-        pageIndex,
-        pageSize: props.pageSize, 
-        rows: [], 
-        total: 0 
-      })
-      emit('query-change', query)
+    if (version !== requestVersion) return false
+    if (response.code !== 10000 || !response.data) throw new Error(response.message || '获取采购订单列表失败')
+    hasInitialized.value = true
+    const last = Math.max(1, Math.ceil(Number(response.data.total || 0) / props.pageSize))
+    if (pageIndex > last) {
+      emit('update:pageIndex', last)
+      return false
     }
-  } catch (error: any) {
-    if (version !== requestVersion) return
-    console.error('加载采购订单列表失败:', error)
-    const errorMessage = error?.response?.data?.message || error?.message || '获取采购订单列表失败，请稍后重试'
-    ElMessage.error(errorMessage)
-    
-    // 即使失败也触发事件，传递空结果
-    const query = { ...convertSearchToQuery(formData || searchModel), pageIndex }
-    emit('search', query, { 
-      pageIndex,
-      pageSize: props.pageSize, 
-      rows: [], 
-      total: 0 
-    })
+    emit('search', query, response.data)
     emit('query-change', query)
+    return true
+  } catch (error: any) {
+    if (version !== requestVersion) return false
+    emit('load-error', error?.response?.data?.message || error?.message || '采购订单加载失败，请重新加载')
+    emit('search', query, { pageIndex, pageSize: props.pageSize, rows: [], total: 0 })
+    return false
   } finally {
     if (version === requestVersion) {
       loading.value = false
@@ -280,7 +250,7 @@ watch(
   () => {
     // 快速翻页时后发的请求优先。同一次筛选触发的页码归一不再重复查询。
     if (hasInitialized.value && (!loading.value || pendingPage !== props.pageIndex + '/' + props.pageSize)) {
-      handleSearch(searchModel)
+      void handleSearch()
     }
   }
 )

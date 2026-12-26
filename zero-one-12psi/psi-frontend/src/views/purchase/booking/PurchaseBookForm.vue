@@ -1,5 +1,5 @@
 <template>
-  <div class="purchase-book-form">
+  <div class="purchase-book-form trade-register">
     <el-alert v-if="batchAuditError" :title="batchAuditError" type="error" :closable="false" show-icon />
     <!-- 顶部操作栏 -->
     <div class="toolbar">
@@ -8,10 +8,12 @@
         <PurchaseSearchForm
           v-model:page-index="currentPage"
           :default-days="0"
+          :initial-number="routeNumber"
           :page-size="pageSize"
           class="mr-8"
           @search="handlePurchaseSearch"
           @loading-change="listBusy = $event"
+          @load-error="queryError = $event"
           ref="purchaseSearchRef"
         />
       </div>
@@ -19,7 +21,7 @@
         <div class="btn-join">
           <OperationButtons
             :show-add="false"
-            :show-batch="false"
+            :show-batch="true"
             :show-refresh="false"
             :table-columns="columns"
             :import-api="handleImportFile"
@@ -33,69 +35,44 @@
             export-detail-file-name="详细报表导出"
             @import-data="onImportData"
           />
-          <el-button :loading="refreshing" type="primary" @click="onRefresh">刷新</el-button>
+          <el-button :loading="refreshing" plain @click="onRefresh">刷新</el-button>
         </div>
       </div>
     </div>
 
-    <div v-if="selected.length" class="selected-actions">
+    <el-alert v-if="queryError" :title="queryError" type="error" :closable="false" show-icon>
+      <el-button link @click="onRefresh">重新加载</el-button>
+    </el-alert>
+    <div v-if="selected.length && !listBusy" class="selected-actions">
       <strong>已选 {{ selected.length }} 张订单</strong>
-      <el-button type="primary" :disabled="batchAuditBusy" @click="onBatchExamine(0)">批量审核</el-button>
-      <el-button :disabled="batchAuditBusy" @click="onBatchExamine(1)">批量反审核</el-button>
-      <el-button :disabled="batchAuditBusy" @click="onBatchDelete" type="danger" plain>删除草稿</el-button>
+      <el-button v-if="canApprove" type="primary" :disabled="batchAuditBusy" @click="onBatchExamine(0)">批量审核</el-button>
+      <el-button v-else-if="canReverse" :disabled="batchAuditBusy" @click="onBatchExamine(1)">批量反审核</el-button>
+      <span v-else class="selection-hint" role="alert">请分开选择未入库的已审核和未审核订单。有入库记录时先查看收货进度。</span>
+      <el-button v-if="canDelete" :disabled="batchAuditBusy" @click="onBatchDelete" type="danger" plain>删除草稿</el-button>
     </div>
-    <!-- 表格 + 固定横向滚动条 + 状态栏 -->
+
     <div class="table-section">
       <!-- 表格滚动容器 -->
-      <div ref="tableWrapper" class="table-wrapper">
+      <div ref="registerGrid" class="table-wrapper">
         <el-table
           ref="tableRef"
-          v-loading="listBusy"
-          :data="pagedData"
+          v-loading="listBusy || batchAuditBusy"
+          empty-text="没有符合条件的采购订单，可调整条件或点击重置"
+          :data="pagedData" scrollbar-always-on max-height="clamp(300px, 100vh - 340px, 760px)"
           border
           style="width: 100%"
           :header-cell-style="{ background: '#fafafa' }"
           @selection-change="handleSelectionChange"
         >
-          <el-table-column fixed="left" type="selection" width="48" align="center" />
+          <el-table-column fixed="left" type="selection" width="42" align="center" />
 
           <!-- 动态列 -->
-          <el-table-column
-            v-for="col in columns"
-            :key="col.prop"
-            :prop="col.prop"
-            :label="col.label"
-            :width="col.width"
-            align="center"
-            header-align="center"
-            :show-overflow-tooltip="true"
-          >
-            <template #header="{ column }">
-              <div class="header-sortable">
-                <span class="col-title">{{ column.label }}</span>
-                <div v-if="col.sortable" class="sort-vertical">
-                  <el-icon
-                    :class="{ active: sortKey === col.prop && sortOrder === 'asc' }"
-                    title="升序"
-                    @click.stop="sortTable(col.prop, 'asc')"
-                    ><ArrowUp
-                  /></el-icon>
-                  <el-icon
-                    :class="{ active: sortKey === col.prop && sortOrder === 'desc' }"
-                    title="降序"
-                    @click.stop="sortTable(col.prop, 'desc')"
-                    ><ArrowDown
-                  /></el-icon>
-                </div>
-              </div>
-            </template>
-          </el-table-column>
-
-          <el-table-column fixed="right" label="操作" width="210" align="center">
+          <RegisterColumns :columns="columns" :summary-width="compact ? summaryWidth : 0" />
+          <el-table-column fixed="right" label="下一步" :width="compact ? 108 : 210" align="center">
             <template #default="{row}">
               <div class="op-row">
                 <el-button link type="primary" :loading="loadingDetail && currentRow?.id === row.id"
-                  @click="openDetail(row)">{{ row.auditStatus === '待审核' ? '查看并审核' : row.auditStatus === '已审核' ? '详情与收货' : '详情' }}</el-button>
+                  @click="openDetail(row)">{{ row.auditStatus === '待审核' ? '查看并审核' : row.auditStatus === '已审核' ? (['未入库','部分入库'].includes(row.stockStatus) ? '详情与收货' : '查看详情') : '详情' }}</el-button>
                 <OrderSubmission v-if="['未审核','待审核'].includes(row.auditStatus) && row.stockStatus === '未入库'"
                   :key="row.id" size="small" :id="String(row.id)" :number="row.orderNo" :version="row.version"
                   :supplier="row.supplier" :submitted="row.auditStatus === '待审核'"
@@ -108,17 +85,12 @@
         </el-table>
         </div>
 
-      <!-- 固定横向拖动条（紧贴状态栏上方；与表格联动） -->
-      <div ref="xScroll" class="x-scroll scrollbar">
-        <div ref="xInner" class="x-scroll-inner"></div>
-        </div>
-
       <!-- 底部状态栏 -->
       <div class="status-bar">
         <div class="status-left">
           <el-pagination
             background
-            layout="prev, pager, next, sizes, jumper, total"
+            :pager-count="5" :layout="compact ? 'prev, pager, next, total' : 'prev, pager, next, sizes, jumper, total'"
             :total="total"
             v-model:current-page="currentPage"
             v-model:page-size="pageSize"
@@ -150,12 +122,12 @@ import {
   watch,
   computed,
   onMounted,
-  onBeforeUnmount,
-  nextTick,
-  defineAsyncComponent
+  nextTick
 } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowUp, ArrowDown } from '@element-plus/icons-vue'
+import { bookingColumns, useRegisterLayout } from '@/components/trade/registerColumns'
+import RegisterColumns from '@/components/trade/RegisterColumns.vue'
+import '@/components/trade/register.css'
 import { routeLocationKey } from 'vue-router'
 import { useDocumentList } from '@/composables/useDocumentList'
 import OrderSubmission from './OrderSubmission.vue'
@@ -171,9 +143,12 @@ import OperationButtons from '@/components/operationbuttons/OperationButtons.vue
 const detailVisible = ref(false)
 const currentRow = ref<Partial<RowData> | null>(null)
 const route = inject(routeLocationKey, undefined)
+const { registerGrid, compact, summaryWidth } = useRegisterLayout()
+const routeNumber = typeof route?.query.number === 'string' ? route.query.number : ''
 let detailRequest = 0
 const loadingDetail = ref(false)
 const listBusy = ref(false)
+const queryError = ref('')
 
 const openDetail = async (row: Partial<RowData>) => {
   if (!row.id) {
@@ -187,7 +162,7 @@ const openDetail = async (row: Partial<RowData>) => {
     // 调用接口获取订单详情
     const response = await PurchaseOrderAPI.getPurchaseOrderDetail(row.id)
     if (request !== detailRequest) return
-    
+
     if (response.code === 10000 && response.data) {
       // 将详情数据传递给对话框
       currentRow.value = {
@@ -243,24 +218,16 @@ interface RowData {
 /* 表格数据 */
 const tableData = ref<RowData[]>([])
 
-const columns = [
-  { prop: 'supplier', label: '供应商', width: 180 },
-  { prop: 'auditStatus', label: '审核状态', width: 100 },
-  { prop: 'orderNo', label: '单据编号', width: 235, sortable: true },
-  { prop: 'date', label: '单据时间', width: 130, sortable: true },
-  { prop: 'org', label: '所属组织', width: 120 },
-  { prop: 'amount', label: '单据金额', width: 130, sortable: true },
-  { prop: 'realAmount', label: '实际金额', width: 130, sortable: true },
-  { prop: 'arrivalDate', label: '预计到货日期', width: 150 },
-  { prop: 'contact', label: '关联人员', width: 120 },
-  { prop: 'stockStatus', label: '入库状态', width: 100 },
-  { prop: 'maker', label: '制单人', width: 100 },
-  { prop: 'remark', label: '备注信息', width: 180 }
-]
+const columns = bookingColumns(false)
 
 /* 选择 / 排序 */
 const selected = ref<RowData[]>([])
+const unreceived = computed(() => selected.value.every(row => row.stockStatus === '未入库'))
+const canApprove = computed(() => unreceived.value && selected.value.every(row => ['未审核', '待审核'].includes(row.auditStatus)))
+const canDelete = computed(() => canApprove.value && selected.value.every(row => row.auditStatus === '未审核'))
+const canReverse = computed(() => unreceived.value && selected.value.every(row => row.auditStatus === '已审核'))
 const handleSelectionChange = (rows: RowData[]) => {
+  batchAuditError.value = ''
   selected.value = rows
 }
 
@@ -273,22 +240,9 @@ const handleExportDetailReport = async (ids: (string | number)[]) => {
   return PurchaseOrderAPI.exportDetailReport(ids)
 }
 
-const sortKey = ref<string>('')
-const sortOrder = ref<'asc' | 'desc' | ''>('')
-const sortTable = (key: string, order: 'asc' | 'desc') => {
-  sortKey.value = key
-  sortOrder.value = order
-  tableData.value.sort((a, b) => {
-    const va = a[key as keyof RowData] as any
-    const vb = b[key as keyof RowData] as any
-    if (order === 'asc') return va > vb ? 1 : va < vb ? -1 : 0
-    return va < vb ? 1 : va > vb ? -1 : 0
-  })
-}
-
 /* 合计 / 分页 */
-const totalAmount = computed(() => tableData.value.reduce((s, r) => s + (r.amount || 0), 0))
-const totalRealAmount = computed(() => tableData.value.reduce((s, r) => s + (r.realAmount || 0), 0))
+const totalAmount = computed(() => tableData.value.reduce((s, r) => s + Number(r.amount || 0), 0))
+const totalRealAmount = computed(() => tableData.value.reduce((s, r) => s + Number(r.realAmount || 0), 0))
 const currentPage = ref(1)
 const pageSize = ref(10)
 const total = ref(0) // 总条数
@@ -325,73 +279,27 @@ const handlePurchaseSearch = (query: PurchaseOrderListQuery, result: PageDTO<Pur
   // 更新表格数据
   tableData.value = (result.rows || []).map(convertToRowData)
   total.value = result.total || 0
-  
-  console.log('采购订单搜索完成，共', total.value, '条，当前页', tableData.value.length, '条')
+
+  selected.value = []
+  tableRef.value?.clearSelection?.()
 }
 
-/** ---------------- 批量/导入/刷新 ---------------- */
-    
-
-/** ---------------- 批量/导入/刷新 ---------------- */
 const refreshing = ref(false)
 const onRefresh = async () => {
-  if (refreshing.value) return
+  if (listBusy.value || refreshing.value) return
   refreshing.value = true
   try {
-    // Refresh the current query/page; resetting filters is a separate user action.
-    await purchaseSearchRef.value?.search?.()
-    ElMessage.success('已刷新')
-  } catch (error) {
-    console.error('刷新失败:', error)
+    if (await purchaseSearchRef.value?.search()) ElMessage.success('已刷新')
   } finally {
     refreshing.value = false
   }
 }
 
-/** 处理文件导入 - 直接上传文件到接口 */
-const handleImportFile = async (file: File) => {
-  try {
-    const response = await PurchaseOrderAPI.importPurchaseOrders(file)
-    return response
-  } catch (error: any) {
-    // 错误已经在 API 层处理，这里直接抛出
-    throw error
-  }
-}
-
-/** 承接 OperationButtons 的导入数据事件 */
-const onImportData = async (data: any) => {
-  // 如果提供了 importApi，data 会是 { success, result, file } 格式
-  if (data && typeof data === 'object' && 'success' in data) {
-    if (data.success) {
-      // 导入成功
-      ElMessage.success(data.result?.message || '导入成功')
-      // 重新加载列表
-      purchaseSearchRef.value?.search?.()
-    } else {
-      // 导入失败（错误信息已经在 API 层显示）
-      console.error('导入失败:', data.error)
-    }
-    return
-  }
-  
-  // 兼容旧的数据格式（解析Excel后的数据数组）
-  if (Array.isArray(data)) {
-    try {
-      const { utils, write } = await import('xlsx')
-      const workbook = utils.book_new()
-      utils.book_append_sheet(workbook, utils.json_to_sheet(data), '采购订单')
-      const content = write(workbook, { bookType: 'xlsx', type: 'array' })
-      const response = await handleImportFile(new File([content], '采购订单导入.xlsx', {
-        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-      }))
-      if (response.code !== 10000) throw new Error(response.message || '导入失败')
-      purchaseSearchRef.value?.search?.()
-      ElMessage.success(response.message || '导入成功')
-    } catch (error) {
-      ElMessage.error(error instanceof Error ? error.message : '导入失败')
-    }
-  }
+const handleImportFile = (file: File) => PurchaseOrderAPI.importPurchaseOrders(file)
+const onImportData = (event: { success: boolean; result?: { data?: string } }) => {
+  if (!event.success) return
+  ElMessage.success(event.result?.data || '已导入采购订单草稿，请核对后提交审批')
+  void purchaseSearchRef.value?.search()
 }
 
 /* 删除 */
@@ -418,7 +326,7 @@ const onDelete = (row: RowData) => {
 const batchAuditBusy = ref(false)
 const batchAuditError = ref('')
 const onBatchExamine = async (type: 0 | 1) => {
-  if (batchAuditBusy.value) return
+  if (batchAuditBusy.value || listBusy.value) return
   batchAuditError.value = ''
   const rows = [...selected.value]
   if (!rows.length) { ElMessage.warning('请先选择要操作的单据'); return }
@@ -447,12 +355,17 @@ const onBatchExamine = async (type: 0 | 1) => {
       (type === 0 ? '审核订单不会入库或付款。' : '有后续业务的订单不能反审核。'),
       '批量' + actionName, { confirmButtonText: '确认' + actionName, cancelButtonText: '返回核对' }
     )
+    if (listBusy.value || rows.some((row, i) => selected.value[i] !== row) || rows.length !== selected.value.length) {
+      batchAuditError.value = '选中订单已变化，请重新选择'
+      return
+    }
     const response = await PurchaseOrderAPI.auditPurchaseOrders(orderIds, type === 0 ? 1 : 0, versions)
     if (response.code !== 10000) throw new Error(response.message || '整批审核失败')
     committed = true
     selected.value = []
     tableRef.value?.clearSelection()
     await purchaseSearchRef.value?.search?.()
+    if (queryError.value) throw new Error(queryError.value)
     ElMessage.success(`${actionName}成功！共处理 ${orderIds.length} 条单据`)
   } catch (error: any) {
     if (error === 'cancel' || error === 'close') return
@@ -463,7 +376,9 @@ const onBatchExamine = async (type: 0 | 1) => {
 
 /* 批量删除 */
 const onBatchDelete = () => {
-  if (selected.value.length === 0) {
+  const rows = [...selected.value]
+  if (listBusy.value || batchAuditBusy.value) return
+  if (rows.length === 0) {
     ElMessage.warning('未选择要删除的数据！')
     return
   }
@@ -478,17 +393,20 @@ const onBatchDelete = () => {
     }
   )
     .then(async () => {
-      // 提取订单ID
-      const orderIds = selected.value
+      if (listBusy.value || rows.some((row, i) => selected.value[i] !== row) || rows.length !== selected.value.length) {
+        ElMessage.warning('选中订单已变化，请重新选择')
+        return
+      }
+      const orderIds = rows
         .map(row => row.id)
-    .filter(id => id !== undefined && id !== null && String(id).trim() !== '' && String(id) !== '0') as (number | string)[]
+        .filter(id => id !== undefined && id !== null && String(id).trim() !== '' && String(id) !== '0') as (number | string)[]
 
       if (orderIds.length === 0) {
         ElMessage.error('选中的单据缺少订单ID，无法执行删除操作')
         return
       }
 
-      if (orderIds.length !== selected.value.length) {
+      if (orderIds.length !== rows.length || new Set(orderIds.map(String)).size !== rows.length) {
         ElMessage.error('选中的单据包含无效订单ID，请刷新列表后重新选择')
         return
       }
@@ -497,7 +415,7 @@ const onBatchDelete = () => {
         // 调用批量删除接口
         const response = await PurchaseOrderAPI.deletePurchaseOrders(orderIds)
         if (response.code !== 10000) throw new Error(response.message || '删除失败，所选订单已保留')
-        
+
         // 清空选中项
         selected.value = []
         if (tableRef.value) {
@@ -517,37 +435,7 @@ const onBatchDelete = () => {
     .catch(() => {})
 }
 
-/* —— 固定横向滚动条：仅显示这一个，隐藏表格内部横向条 —— */
 const tableRef = ref()
-const tableWrapper = ref<HTMLElement | null>(null)
-const bodyWrapper = ref<HTMLElement | null>(null)
-const headerWrapper = ref<HTMLElement | null>(null)
-
-const xScroll = ref<HTMLElement | null>(null)
-const xInner = ref<HTMLElement | null>(null)
-let ro: ResizeObserver | null = null
-
-const setWidths = () => {
-  if (!bodyWrapper.value || !xInner.value) return
-  xInner.value.style.width = bodyWrapper.value.scrollWidth + 'px'
-}
-
-const bodyScroll = () => {
-  if (!xScroll.value || !bodyWrapper.value) return
-  if (xScroll.value.scrollLeft !== bodyWrapper.value.scrollLeft) {
-    xScroll.value.scrollLeft = bodyWrapper.value.scrollLeft
-  }
-  if (headerWrapper.value) headerWrapper.value.scrollLeft = bodyWrapper.value.scrollLeft
-}
-
-const xScrollScroll = () => {
-  if (!xScroll.value || !bodyWrapper.value) return
-  if (bodyWrapper.value.scrollLeft !== xScroll.value.scrollLeft) {
-    bodyWrapper.value.scrollLeft = xScroll.value.scrollLeft
-    if (headerWrapper.value) headerWrapper.value.scrollLeft = xScroll.value.scrollLeft
-  }
-}
-
 // 分页变化处理
 const handlePageChange = (page: number) => {
   currentPage.value = page
@@ -570,208 +458,7 @@ useDocumentList(detailVisible, () => purchaseSearchRef.value?.search?.(), () => 
 }, 'order')
 
 onMounted(async () => {
-  // 初始化加载数据（通过搜索组件触发）
   await nextTick()
-  purchaseSearchRef.value?.search?.()
-
-  await nextTick()
-  const tableEl = (tableRef.value?.$el ?? null) as HTMLElement | null
-  bodyWrapper.value = tableEl?.querySelector('.el-table__body-wrapper') as HTMLElement | null
-  headerWrapper.value = tableEl?.querySelector('.el-table__header-wrapper') as HTMLElement | null
-
-  if (bodyWrapper.value) {
-    bodyWrapper.value.addEventListener('scroll', bodyScroll, { passive: true })
-  }
-  if (xScroll.value) {
-    xScroll.value.addEventListener('scroll', xScrollScroll, { passive: true })
-  }
-  setWidths()
-  if (bodyWrapper.value) {
-    ro = new ResizeObserver(() => setWidths())
-    ro.observe(bodyWrapper.value)
-  }
-})
-
-onBeforeUnmount(() => {
-  if (bodyWrapper.value) bodyWrapper.value.removeEventListener('scroll', bodyScroll)
-  if (xScroll.value) xScroll.value.removeEventListener('scroll', xScrollScroll)
-  if (ro && bodyWrapper.value) ro.unobserve(bodyWrapper.value)
-  ro = null
+  void purchaseSearchRef.value?.search?.()
 })
 </script>
-
-<style scoped>
-/* 批量 + 刷新贴合为一组 */
-.btn-join {
-  display: inline-flex;
-  align-items: center;
-}
-
-/* 相邻边界合并成 1px，无缝贴合 */
-.btn-join > * + * {
-  margin-left: -1px;
-}
-
-/* 统一圆角：中间不圆角，仅两端有圆角 */
-.btn-join :deep(.el-button) {
-  border-radius: 0;
-}
-.btn-join :deep(.el-button:first-child) {
-  border-top-left-radius: 4px;
-  border-bottom-left-radius: 4px;
-}
-.btn-join :deep(.el-button:last-child) {
-  border-top-right-radius: 4px;
-  border-bottom-right-radius: 4px;
-}
-
-:root {
-  --status-h: 20px;
-} /* 状态栏高度（同步 x-scroll 粘附位置） */
-
-.purchase-book-form {
-  display: flex;
-  flex-direction: column;
-  min-height: 100vh;
-  background: #fff;
-}
-
-/* 顶部工具栏 */
-.toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 10px;
-}
-
-.selected-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  padding: 12px;
-  background: var(--el-color-primary-light-9);
-}
-.selected-actions .el-button { margin: 0; }
-/* 主体布局 */
-.table-section {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  position: relative;
-}
-.table-wrapper {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding-bottom: 14px;
-  border-bottom: 1px solid #ebeef5;
-}
-
-/* ——隐藏表格自带横向滚动条—— */
-.table-wrapper :deep(.el-table__body-wrapper) {
-  overflow-x: hidden !important;
-}
-.table-wrapper :deep(.el-table__header-wrapper) {
-  overflow: hidden !important;
-}
-
-/* 固定横向拖动条（紧贴状态栏上方） */
-.x-scroll {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: var(--status-h);
-  z-index: 6;
-  height: 12px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  background: #f0f2f5;
-  border-top: 1px solid #ebeef5;
-}
-.x-scroll-inner {
-  height: 1px;
-}
-
-/* 统一滚动条样式（横/纵一致） */
-.scrollbar::-webkit-scrollbar,
-.table-wrapper::-webkit-scrollbar {
-  height: 12px;
-  width: 12px;
-}
-.scrollbar::-webkit-scrollbar-track,
-.table-wrapper::-webkit-scrollbar-track {
-  background: #f0f2f5;
-  border-radius: 6px;
-}
-.scrollbar::-webkit-scrollbar-thumb,
-.table-wrapper::-webkit-scrollbar-thumb {
-  background: #c0c4cc;
-  border-radius: 6px;
-  border: 2px solid #f0f2f5;
-}
-.scrollbar::-webkit-scrollbar-thumb:hover,
-.table-wrapper::-webkit-scrollbar-thumb:hover {
-  background: #a8abb2;
-}
-
-/* 表头：列名 + 垂直排序箭头（列名右侧上下排列） */
-.header-sortable {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.col-title {
-  white-space: nowrap;
-}
-.sort-vertical {
-  display: inline-flex;
-  flex-direction: column;
-  margin-left: 4px;
-  line-height: 10px;
-}
-.sort-vertical .el-icon {
-  font-size: 14px;
-  color: #c0c4cc;
-  cursor: pointer;
-}
-.sort-vertical .el-icon.active {
-  color: #409eff;
-}
-
-.op-row {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-}
-.op-row :deep(.el-button) { margin: 0; }
-
-/* 底部状态栏（贴底） */
-.status-bar {
-  position: sticky;
-  bottom: 0;
-  z-index: 5;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background: #f7f8fa;
-  border-top: 1px solid #ebeef5;
-  height: var(--status-h);
-  padding: 4px 10px;
-}
-.status-right {
-  font-size: 13px;
-  color: #606266;
-}
-.ml-24 {
-  margin-left: 24px;
-}
-
-/* 小工具类 */
-.mr-8 {
-  margin-right: 8px;
-}
-</style>

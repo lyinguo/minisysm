@@ -84,7 +84,11 @@ describe('sales document queries', () => {
     try {
       await flushPromises()
       await wrapper.find('input[placeholder="输入客户名称或编号"]').setValue(' 测试客户 ')
+      expect(wrapper.findComponent(ElDatePicker).exists()).toBe(false)
+      await wrapper.findAll('button').find(button => button.text() === '更多筛选')!.trigger('click')
       wrapper.findComponent(ElDatePicker).vm.$emit('update:modelValue', ['2026-11-15', '2026-11-15'])
+      await wrapper.findAll('button').find(button => button.text() === '收起筛选')!.trigger('click')
+      expect(wrapper.text()).toContain('更多筛选（已选 1 项）')
       await wrapper.find('form.document-search').trigger('submit')
       await flushPromises()
       const expected = { customer: '测试客户', startTime: '2026-11-15T00:00:00', endTime: '2026-11-15T23:59:59.999999', pageIndex: 1 }

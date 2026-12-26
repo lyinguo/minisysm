@@ -1,0 +1,47 @@
+.trade-register {
+  min-width: 0;
+  background: var(--el-bg-color);
+  border: 1px solid var(--psi-border);
+  border-radius: 12px;
+}
+.trade-register :is(.toolbar, .selected-actions, .btn-join, .status-bar, .status-right, .op-row) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.trade-register :is(.toolbar, .selected-actions, .status-bar) { padding: 12px 14px; }
+.trade-register .toolbar { align-items: flex-end; }
+.trade-register .toolbar-left { flex: 1 1 730px; min-width: 0; max-width: 100%; }
+.trade-register .toolbar-right { margin-left: auto; max-width: 100%; }
+.trade-register .btn-join > .el-button, .trade-register .op-row > .el-button,
+.trade-register .selected-actions > .el-button { margin: 0; }
+.trade-register .selected-actions { padding-top: 0; }
+.trade-register .selection-hint { color: var(--el-text-color-regular); font-size: 13px; }
+.trade-register :is(.table-section,.table-wrapper) { width: 100%; min-width: 0; }
+.trade-register .el-table .cell { line-height: 21px; }
+.trade-register .el-table .el-table__cell { padding: 10px 0; }
+.trade-register .compact-document .cell { white-space: normal; overflow-wrap: anywhere; word-break: normal; }
+.trade-register .op-row { justify-content: center; gap: 6px; }
+.trade-register .stage {
+  display: inline-block;
+  padding: 2px 9px;
+  background: var(--el-fill-color-light);
+  color: #526572;
+  border-radius: 6px;
+  font-size: 13px;
+}
+.trade-register .stage.done { background: #e8f7f2; color: #056b55; }
+.trade-register .stage.pending { background: #fff5dc; color: #915100; }
+.trade-register .status-bar { justify-content: space-between; gap: 10px 16px; }
+.trade-register .status-left { min-width: 0; max-width: 100%; overflow-x: auto; }
+.trade-register .status-right { color: var(--psi-muted); font-size: 13px; gap: 5px 14px; }
+.trade-register .status-right span { font-variant-numeric: tabular-nums; margin: 0; }
+@media (max-width: 760px) {
+  .trade-register .toolbar, .trade-register .selected-actions, .trade-register .status-bar { padding: 10px; }
+  .trade-register .toolbar-left { flex-basis: 100%; }
+  .trade-register .toolbar-right { margin-left: 0; }
+  .trade-register .op-row { flex-direction: column; }
+  .trade-register .op-row .el-button { font-size: 12px; padding: 3px 0; }
+  .trade-register .status-left .el-pagination { flex-wrap: wrap; gap: 6px; }
+}

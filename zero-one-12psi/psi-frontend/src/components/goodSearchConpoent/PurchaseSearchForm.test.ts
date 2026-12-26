@@ -18,3 +18,23 @@ it('starts a newly submitted purchase search on page one', async () => {
     wrapper.unmount()
   }
 })
+
+it('retries the submitted search after an error and never applies unsubmitted edits on paging', async () => {
+  list.mockResolvedValue({code: 10000, data: {rows: [], total: 42}})
+  const wrapper = shallowMount(Search, { props: { initialNumber: 'CGD123', pageIndex: 1, pageSize: 10 } })
+  try {
+    const filters = wrapper.findComponent({ name: 'GoodSearchForm' })
+    filters.vm.$emit('search', {number:'CGDD0123'})
+    await flushPromises()
+    filters.vm.$emit('update:modelValue', {number:'unfinished'})
+    list.mockRejectedValueOnce(new Error('读取超时'))
+    await wrapper.setProps({pageIndex: 2})
+    await flushPromises()
+    expect(wrapper.emitted('load-error')?.at(-1)).toEqual(['读取超时'])
+    expect(await wrapper.vm.search()).toBe(true)
+    expect(list).toHaveBeenLastCalledWith({ number:'CGDD0123', pageIndex:2, pageSize:10 })
+    expect(wrapper.emitted('load-error')?.at(-1)).toEqual([''])
+  } finally {
+    wrapper.unmount()
+  }
+})

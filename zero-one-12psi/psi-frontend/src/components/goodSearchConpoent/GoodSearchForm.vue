@@ -1047,6 +1047,8 @@ onMounted(() => {
   initFormData()
   initial = Object.fromEntries(Object.entries(formData).map(([key, value]) =>
     [key, Array.isArray(value) ? [...value] : value]))
+  // A number supplied by workspace search is a filter, not a reset default.
+  initial.number = ''
 })
 
 onBeforeUnmount(() => {
