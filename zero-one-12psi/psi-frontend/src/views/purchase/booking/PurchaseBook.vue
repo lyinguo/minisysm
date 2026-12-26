@@ -12,12 +12,12 @@
       </div>
       <el-form class="entry-header" label-position="top" :disabled="saving">
         <el-form-item :label="groups.length > 1 ? '本次采购主编号' : '采购订单编号'"
-          v-bind="fieldState(headerErrors.documentNumber, 'documentNumber')">
+          v-bind="fieldState(headerErrors.documentNumber, 'booking-documentNumber')">
           <el-input readonly :title="header.documentNumber" :model-value="header.documentNumber" maxlength="28" placeholder="自动生成" />
           <span v-if="headerErrors.documentNumber" id="booking-documentNumber" class="field-message">{{ headerErrors.documentNumber }}</span>
         </el-form-item>
         <el-form-item label="单据日期" required
-          v-bind="fieldState(headerErrors.documentDate, 'documentDate')">
+          v-bind="fieldState(headerErrors.documentDate, 'booking-documentDate')">
           <el-date-picker
             v-model="header.documentDate"
             :automatic-dropdown="!headerErrors.documentDate"
@@ -28,7 +28,7 @@
           <span v-if="headerErrors.documentDate" id="booking-documentDate" class="field-message">{{ headerErrors.documentDate }}</span>
         </el-form-item>
         <el-form-item label="预计到货日期" required
-          v-bind="fieldState(headerErrors.arrivalDate, 'arrivalDate')">
+          v-bind="fieldState(headerErrors.arrivalDate, 'booking-arrivalDate')">
           <el-date-picker
             v-model="header.arrivalDate"
             :automatic-dropdown="!headerErrors.arrivalDate"
@@ -55,14 +55,12 @@
       <div v-if="warehouseError" class="error" :class="{ 'field-error': attempted }" role="alert">
         {{ warehouseError }} <el-button link @click="loadWarehouses">重新加载仓库</el-button>
       </div>
-      <div v-else-if="rows.length" class="warehouse-hint">
+      <div v-else-if="rows.length && (separateCount || (!defaultWarehouse && rows.some(row => row.warehouseId)))" class="warehouse-hint">
         <template v-if="defaultWarehouse && separateCount">
           {{ separateCount }} 行已单独选仓，更换统一仓库时保留。
           <el-button link type="primary" :disabled="saving" @click="selectDefault(defaultWarehouse, true)">全部改用此仓</el-button>
         </template>
-        <template v-else-if="defaultWarehouse">新增商品沿用此仓，可按行改仓。</template>
-        <template v-else-if="rows.some(row => row.warehouseId)">当前按行选仓，选择统一仓库会替换全部行。</template>
-        <template v-else>选一次应用到整单，可按行改仓。</template>
+        <template v-else>当前按行选仓，选择统一仓库会替换全部行。</template>
       </div>
       <div class="bar goods-title">
         <h3>
@@ -79,7 +77,7 @@
           >添加商品</el-button
         >
       </div>
-      <div v-if="rows.length" class="bulk-settings">
+      <div v-if="rows.length > 1" class="bulk-settings">
         <label class="bulk-supplier">
           <span>统一供货商</span>
           <el-select-v2
@@ -109,7 +107,7 @@
         {{ catalogError }}
         <el-button link type="primary" @click="loadSupply()">重新加载供货商</el-button>
       </div>
-      <div v-else-if="rows.length && !loadingSupply && !supplierOptions.length" class="warning">
+      <div v-else-if="rows.length > 1 && !loadingSupply && !supplierOptions.length" class="warning">
         没有能供应全部商品的供货商。请在下方分别选择，或请资料管理员补充供货关系。
       </div>
       <div v-if="rows.length" class="line-grid headings" aria-hidden="true">
@@ -119,13 +117,13 @@
       </div>
       <OrderItemsEmpty v-if="!rows.length" purchase :disabled="saving" @add="productsOpen = true" />
       <div v-for="(row, index) in rows" :key="index" class="line-grid line">
-        <div class="product" v-bind="fieldState(lineErrors[index]?.product, 'product-' + index)">
+        <div class="product" v-bind="fieldState(lineErrors[index]?.product, 'booking-product-' + index)">
           <strong>{{ index + 1 }}. {{ row.productName }}</strong>
           <small>{{ row.productCode }} · {{ row.unit }}</small>
           <span v-if="lineErrors[index]?.product" :id="'booking-product-' + index"
             class="field-message">{{ lineErrors[index].product }}</span>
         </div>
-        <div class="supplier" v-bind="fieldState(lineErrors[index]?.supplier, 'supplier-' + index)">
+        <div class="supplier" v-bind="fieldState(lineErrors[index]?.supplier, 'booking-supplier-' + index)">
           <span class="field-label required">本行供应商</span>
           <div class="supplier-tools">
             <span v-if="catalogError">请重新加载</span>
@@ -166,7 +164,7 @@
             class="field-message">{{ lineErrors[index].supplier }}</span>
         </div>
         <div class="warehouse" :class="{ separate: isSeparate(row) }"
-          v-bind="fieldState(lineErrors[index]?.warehouse, 'warehouse-' + index)">
+          v-bind="fieldState(lineErrors[index]?.warehouse, 'booking-warehouse-' + index)">
           <span class="field-label required">入库仓库</span>
           <el-select-v2
             :model-value="row.warehouseId"
@@ -183,7 +181,7 @@
             class="field-message">{{ lineErrors[index].warehouse }}</span>
         </div>
         <div v-for="field in numericFields" :key="field.key" :class="field.key"
-          v-bind="fieldState(lineErrors[index]?.[field.key], field.key + '-' + index)">
+          v-bind="fieldState(lineErrors[index]?.[field.key], 'booking-' + field.key + '-' + index)">
           <span class="field-label" :class="{ required: field.required }">{{ field.label }}</span>
           <el-input-number
             v-model="row[field.key]"
@@ -281,7 +279,8 @@ import OrderItemsEmpty from '@/components/workspace/OrderItemsEmpty.vue'
 import { Plus } from '@element-plus/icons-vue'
 import { usePageRevisit } from '@/composables/usePageRevisit'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { receivingAmounts } from '@/utils/receivingAmounts'
+import { goodsId, usePurchaseSupply, type Row } from './usePurchaseSupply'
+import { numericFields, amountLimit, numericError, amounts, fieldState, locateError as focusError } from '../purchaseFields'
 import { h, computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { usePurchaseStore } from '@/stores/purchase'
@@ -294,9 +293,6 @@ import PurchaseBatchResult from './PurchaseBatchResult.vue'
 import { useOrderWarehouse } from './useOrderWarehouse'
 import type { BatchOrder } from '@/utils/purchaseEntry'
 import SupplyLinks from '@/views/basicdata/SupplyLinks.vue'
-type Row = Record<string, any>
-type Candidate = { id: string; name: string; number: string }
-type Supplier = Candidate & { enabled: number }
 const router = useRouter(),
   store = usePurchaseStore()
 const today = () => {
@@ -319,28 +315,26 @@ const { defaultWarehouse, separateCount, isSeparate, restoreWarehouse, selectDef
   useOrderWarehouse(() => rows.value)
 restoreWarehouse(cached?.headerForm.defaultWarehouseId)
 const entry = ref<HTMLElement>()
+const locateError = () => focusError(entry)
 const savedPanel = ref<HTMLElement>()
 const attempted = ref(false)
 const loadingWarehouses = ref(false)
 const productsOpen = ref(false),
   writing = ref(false),
-  linking = ref(false),
   submitting = ref(false),
-  saving = computed(() => writing.value || linking.value),
   error = ref(''),
   warehouseError = ref('')
+const {
+  catalog, catalogError, loadingSupply, canManage, supplyRow, activeSupply, validSupplier,
+  missingSuppliers, distinctGoods, commonSupplier, supplierOptions, coveredCount, supplierHint,
+  loadSupply, applySupplier, selectSupplier, openSupply, choose, linking, saving
+} = usePurchaseSupply(rows, writing, error)
 const warehouses = ref<Array<{ id: string; name: string }>>([])
 // A line's filtered dropdown can still be closing when the order changes its warehouse.
 const warehouseNames = computed(() => new Map(warehouses.value.map(w => [w.id, w.name])))
 const warehouseOptions = computed(() =>
   warehouses.value.map((w) => ({ value: w.id, label: w.name }))
 )
-const catalog = ref<Record<string, Supplier[]>>({})
-const catalogError = ref('')
-const loadingSupply = ref(false)
-const candidates = ref<Candidate[]>([])
-const canManage = ref(false)
-const supplyRow = ref<Row | null>(null)
 const saved = ref<BatchOrder[]>([])
 const savedNumber = ref('')
 function orderNumber(index: number) {
@@ -353,37 +347,7 @@ function startNext() {
   Object.assign(header, { documentNumber: newNumber(), documentDate: today(), arrivalDate: today(), remarks: '' })
   persist()
 }
-const goodsId = (row: Row) => String(row.goodsId || row.key || '')
 const round = (value: number) => Number(value.toFixed(4))
-const numericFields = [
-  { key: 'price', name: '单价', label: '单价', precision: 4, required: true },
-  { key: 'quantity', name: '数量', label: '数量', precision: 4, required: true },
-  { key: 'taxRate', name: '税率', label: '税率 %', precision: 2, required: false }
-] as const
-const amountLimit = 99_999_999.9999
-function numericError(value: unknown, field: typeof numericFields[number]) {
-  if (value == null || String(value).trim() === '') return field.required ? '请填写' + field.name : ''
-  const number = Number(value)
-  if (!Number.isFinite(number)) return '请填写有效数字'
-  if (field.key === 'taxRate' && (number < 0 || number > 100)) return '税率应在 0 到 100 之间'
-  if (field.key === 'quantity' && number <= 0) return '数量必须大于 0'
-  if (number < 0) return '单价不能为负'
-  if (number > amountLimit) return '整数部分最多 8 位'
-  if (Number(number.toFixed(field.precision)) !== number) return '最多 ' + field.precision + ' 位小数'
-  return ''
-}
-function amounts(row: Row) {
-  // A temporarily invalid input must not crash the live preview.
-  if (numericFields.some(field => numericError(row[field.key], field))) return { net: 0, total: 0, tax: 0 }
-  const { net, actual } = receivingAmounts(
-    Number(row.price), Number(row.quantity), Number(row.discount || 0), Number(row.taxRate || 0)
-  )
-  return { net, total: actual, tax: round(actual - net) }
-}
-const activeSupply = (row: Row) =>
-  (catalog.value[goodsId(row)] || []).filter((s) => Number(s.enabled) === 1)
-const validSupplier = (row: Row) => activeSupply(row).find((s) => s.id === row.supplierId)
-const missingSuppliers = computed(() => rows.value.filter((row) => !validSupplier(row)).length)
 const groups = computed(() => {
   const result = new Map<string, { id: string; name: string; rows: Row[]; total: number }>()
   rows.value.forEach((row) => {
@@ -401,14 +365,7 @@ const groups = computed(() => {
   })
   return [...result.values()]
 })
-const distinctGoods = computed(() => [...new Set(rows.value.map(goodsId))])
 const missingWarehouses = computed(() => rows.value.filter(row => !warehouseNames.value.has(row.warehouseId)).length)
-const commonSupplier = computed(() => {
-  const first = rows.value[0]?.supplierId
-  return first && rows.value.every((row) => row.supplierId === first && validSupplier(row))
-    ? first
-    : undefined
-})
 const warehouseSummary = computed(() => {
   const counts = new Map<string, number>()
   for (const row of rows.value) {
@@ -416,29 +373,6 @@ const warehouseSummary = computed(() => {
   }
   return warehouses.value.filter(w => counts.has(w.id))
     .map(w => w.name + ' ' + counts.get(w.id) + ' 行').join('、')
-})
-const supplierOptions = computed(() => {
-  const coverage = new Map<string, number>()
-  for (const id of distinctGoods.value) {
-    for (const supplier of catalog.value[id] || []) {
-      if (supplier.enabled === 1) coverage.set(supplier.id, (coverage.get(supplier.id) || 0) + 1)
-    }
-  }
-  return candidates.value
-    .map((s) => ({
-      ...s,
-      value: s.id,
-      label: s.name + (s.number ? ' · ' + s.number : ''),
-      missing: distinctGoods.value.length - (coverage.get(s.id) || 0)
-    }))
-    .filter((s) => canManage.value || !s.missing)
-    .sort((a, b) => a.missing - b.missing)
-})
-const coveredCount = computed(() => supplierOptions.value.filter(s => !s.missing).length)
-const supplierHint = computed(() => {
-  if (catalogError.value) return '供货商加载失败'
-  if (!supplierOptions.value.length) return '暂无共同供货商'
-  return missingSuppliers.value ? '为全部商品选择供货商' : '已分行选择供货商'
 })
 const batchTotal = computed(() =>
   rows.value.reduce((sum, row) => round(sum + amounts(row).total), 0)
@@ -478,21 +412,6 @@ const lineErrors = computed(() => {
 const issueCount = computed(() => Object.keys(headerErrors.value).length +
   lineErrors.value.reduce((sum, row) => sum + Object.keys(row).length, 0) +
   Number(!!catalogError.value) + Number(!!warehouseError.value))
-function fieldState(message: string | undefined, key: string) {
-  return message ? {
-    class: 'field-error', role: 'group', tabindex: -1, 'aria-invalid': true,
-    'aria-describedby': 'booking-' + key
-  } : {}
-}
-async function locateError() {
-  await nextTick()
-  const item = entry.value?.querySelector<HTMLElement>('.field-error')
-  if (!item) return
-  const control = item.querySelector<HTMLElement>('input:not([disabled]):not([type=hidden]), button:not([disabled])')
-  item.scrollIntoView?.({ block: 'center', inline: 'nearest' })
-  const target = control ?? item
-  target.focus({ preventScroll: true })
-}
 watch(() => rows.value.length, count => {
   if (!count) attempted.value = false
 })
@@ -500,8 +419,13 @@ const nextAction = computed(() => {
   if (loadingWarehouses.value) return '正在加载仓库…'
   if (loadingSupply.value) return '正在核对供货关系…'
   if (catalogError.value || warehouseError.value) return '请先重新加载供货商或仓库。'
+  if (rows.value.length === 1 && missingSuppliers.value) {
+    if (activeSupply(rows.value[0]).length) return '请选择这件商品的供货商。'
+    return canManage.value ? '请先为这件商品关联供货商。' : '请联系管理员为这件商品关联供货商。'
+  }
   if (missingSuppliers.value)
     return '还有 ' + missingSuppliers.value + ' 行未选供货商，请统一选择或按行选择。'
+  if (rows.value.length === 1 && missingWarehouses.value) return '请选择这件商品的入库仓库。'
   if (missingWarehouses.value)
     return '还有 ' + missingWarehouses.value + ' 行未选仓库，请统一选择或按行选择。'
   return '核对后送审 ' + groups.value.length + ' 张订单，到货后再收货入库。'
@@ -544,49 +468,6 @@ async function loadWarehouses() {
     loadingWarehouses.value = false
   }
 }
-let requestSequence = 0
-async function loadSupply(added: Row[] = [], preferred = '') {
-  const request = ++requestSequence
-  const goods = distinctGoods.value
-  catalogError.value = ''
-  if (!goods.length) {
-    loadingSupply.value = false
-    return
-  }
-  loadingSupply.value = true
-  try {
-    const result = await PurchaseOrderAPI.supplyCatalog(goods)
-    if (request !== requestSequence) return
-    if (result.code !== 10000 || !Array.isArray(result.data?.options))
-      throw new Error(result.message || '供货关系加载失败')
-    const links: Record<string, Supplier[]> = Object.fromEntries(goods.map((id) => [id, []]))
-    const suppliers = new Map<string, Candidate>()
-    for (const option of result.data.options) {
-      const supplier = { id: option.id, name: option.name, number: option.number }
-      suppliers.set(supplier.id, supplier)
-      if (option.goods && links[option.goods])
-        links[option.goods].push({ ...supplier, enabled: Number(option.enabled) })
-    }
-    canManage.value = result.data.canManage
-    candidates.value = [...suppliers.values()]
-    catalog.value = links
-    for (const line of rows.value) {
-      if (line.supplierId && !validSupplier(line)) selectSupplier(line, '')
-      if (!added.includes(line) || line.supplierId) continue
-      const choices = activeSupply(line)
-      if (preferred && choices.some((s) => s.id === preferred)) selectSupplier(line, preferred)
-      else if (choices.length === 1) selectSupplier(line, choices[0].id)
-    }
-  } catch (e) {
-    if (request !== requestSequence) return
-    catalogError.value = e instanceof Error ? e.message : '供货关系加载失败'
-    catalog.value = {}
-    candidates.value = []
-    canManage.value = false
-  } finally {
-    if (request === requestSequence) loadingSupply.value = false
-  }
-}
 function addProducts(products: Row[]) {
   const start = rows.value.length
   if (start + products.length > 200) {
@@ -607,85 +488,10 @@ function applyWarehouse(id: string, row?: Row) {
   if (row) selectLine(row, warehouse)
   else selectDefault(warehouse)
 }
-async function applySupplier(id: string) {
-  const supplier = supplierOptions.value.find((s) => s.id === id)
-  if (!supplier || saving.value || loadingSupply.value) return
-  const missing: string[] = []
-  const disabled: string[] = []
-  const names: string[] = []
-  for (const goods of distinctGoods.value) {
-    const link = catalog.value[goods]?.find((s) => s.id === id)
-    if (link?.enabled === 1) continue
-    const product = rows.value.find((row) => goodsId(row) === goods)!
-    names.push(
-      product.productName + '（' + product.productCode + '）' + (link ? ' · 已停用' : ' · 未关联')
-    )
-    missing.push(goods)
-    if (link) disabled.push(goods)
-  }
-  if (missing.length) {
-    if (!canManage.value) return
-    linking.value = true
-    try {
-      await ElMessageBox.confirm(
-        h('div', [
-          h('p', '请确认「' + supplier.name + '」能供应以下 ' + missing.length + ' 种商品。'),
-          h(
-            'ul',
-            { style: 'max-height:180px; overflow:auto; padding-left:20px; line-height:1.8' },
-            names.map((name) => h('li', name))
-          ),
-          h(
-            'p',
-            '确认后将立即建立或恢复供货关系，后续采购也可使用，并为本次全部商品选用这家供货商。'
-          )
-        ]),
-        '确认统一供货商',
-        { confirmButtonText: '关联并统一选用', cancelButtonText: '取消', type: 'warning' }
-      )
-      const result = await PurchaseOrderAPI.linkSuppliers(id, missing, disabled)
-      if (result.code !== 10000) throw new Error(result.message || '未能关联商品，请重新选择')
-      await loadSupply()
-    } catch (e) {
-      if (e !== 'cancel' && e !== 'close') {
-        ElMessage.error(e instanceof Error ? e.message : '关联失败，请检查权限并重试')
-        await loadSupply()
-      }
-      return
-    } finally {
-      linking.value = false
-    }
-  }
-  if (!rows.value.every((row) => activeSupply(row).some((s) => s.id === id))) {
-    ElMessage.warning('供货关系已变化，请重新选择')
-    return
-  }
-  rows.value.forEach((row) => selectSupplier(row, id))
-  error.value = ''
-}
-function selectSupplier(row: Row, id: string) {
-  row.supplierId = id || ''
-  row.supplierName = activeSupply(row).find((s) => s.id === id)?.name || ''
-}
-function openSupply(row: Row) {
-  supplyRow.value = row
-}
 function goManage() {
   persist()
   supplyRow.value = null
   void router.push('/supplier-manage')
-}
-async function choose(id: string) {
-  const row = supplyRow.value
-  if (!row) return
-  supplyRow.value = null
-  await loadSupply()
-  if (!activeSupply(row).some((s) => s.id === id)) {
-    error.value = catalogError.value || '供货关系已变化，请重新选择'
-    return
-  }
-  selectSupplier(row, id)
-  error.value = ''
 }
 async function save(submit: boolean) {
   if (saving.value || loadingSupply.value || loadingWarehouses.value || !rows.value.length) return

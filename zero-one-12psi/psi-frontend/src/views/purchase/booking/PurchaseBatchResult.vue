@@ -3,12 +3,10 @@
     <div class="actions">
       <h3>{{ orders.length === 1 ? '采购订单编号' : '本次采购主编号' }} <span>{{ batchNumber }}</span></h3>
       <el-button link @click="copyNumber">复制编号</el-button>
-      <el-button link type="primary" :disabled="busy" @click="router.push('/purchase-booking-report')">查看全部订单</el-button>
-      <el-button link type="primary" :disabled="busy" @click="emit('new-order')">新建下一单</el-button>
     </div>
     <div class="actions summary" role="status">
       <div class="summary-text">
-        <strong>{{ status }} · {{ orders.length }} 张采购订单 · 含税合计 {{ total }} 元</strong>
+        <strong>{{ status }} · <template v-if="orders.length > 1">{{ orders.length }} 张采购订单 · </template>含税合计 {{ total }} 元</strong>
         <div class="next-step"><span>下一步</span>{{ hint }}</div>
       </div>
       <el-button v-if="drafts.length > 1 && !stale" type="primary" :disabled="busy"
@@ -25,34 +23,32 @@
         <el-tag :type="stale ? 'info' : approved ? 'success' : order.submitted ? 'warning' : 'info'">{{
           stale ? '请核对最新状态' : approved ? '已审核' : order.submitted ? '待审核' : '草稿'
         }}</el-tag>
-        <span class="amount">{{ order.lines.length }} 行<span v-if="items.length > 1"> · 含税 {{ order.total.toFixed(4) }} 元</span></span>
-        <el-button :link="!stale" type="primary" :disabled="busy"
+        <span v-if="items.length > 1" class="amount">含税 {{ order.total.toFixed(4) }} 元</span>
+        <el-button class="view-order" :link="!stale" type="primary" :disabled="busy"
           @click="router.push({path:'/purchase-booking-report', query:{order:order.id}})">查看本单</el-button>
         <template v-if="!stale">
-          <template v-if="approved">
-            <el-button v-if="receipts[order.id]" type="primary" :disabled="busy"
-              @click="openReceipt(receipts[order.id].number, receipts[order.id].id)">
-              打开采购单
-            </el-button>
-            <el-button :type="receipts[order.id] ? 'default' : 'primary'" :disabled="busy"
-              @click="receiving = order.id">收货及入库进度</el-button>
-          </template>
+          <PurchaseReceiptHandoff v-if="approved" :order-id="order.id"
+            v-model:receipt="receipts[order.id]" :disabled="busy" />
           <OrderSubmission v-else :id="order.id" :number="order.number" :supplier="order.supplierName"
             :version="order.version" :submitted="order.submitted" :disabled="busy"
             :link="order.submitted" :plain="!order.submitted && drafts.length > 1"
             @busy="changing = $event" @changed="value => Object.assign(order, value)" />
         </template>
       </div>
-      <p v-if="receipts[order.id]" class="receipt">已生成采购单 {{ receipts[order.id].number }}</p>
-      <ul>
-        <li v-for="(line, i) in order.lines" :key="i">
-          <span>{{ line.product }}</span><span>{{ line.quantity }} {{ line.unit }}</span>
-          <span>{{ line.warehouse }}</span><span>{{ line.amount.toFixed(4) }} 元</span>
-        </li>
-      </ul>
+      <details v-if="order.lines.length">
+        <summary>{{ stale ? '保存时的商品明细' : '商品明细' }}（{{ order.lines.length }} 行）</summary>
+        <ul>
+          <li v-for="(line, i) in order.lines" :key="i">
+            <span>{{ line.product }}</span><span>{{ line.quantity }} {{ line.unit }}</span>
+            <span>{{ line.warehouse }}</span><span>{{ line.amount.toFixed(4) }} 元</span>
+          </li>
+        </ul>
+      </details>
     </article>
-    <PurchaseReceiveDialog v-if="receiving" :visible="true" :order-id="receiving"
-      @update:visible="receiving = ''" @created="created" @open-draft="openReceipt" />
+    <footer class="actions">
+      <el-button link :disabled="busy" @click="router.push('/purchase-booking-report')">查看全部订单</el-button>
+      <el-button link type="primary" :disabled="busy" @click="emit('new-order')">新建下一单</el-button>
+    </footer>
   </div>
 </template>
 
@@ -64,7 +60,7 @@ import { PurchaseOrderAPI } from '@/apis/purchase/PurchaseBooking/order'
 import type { BatchOrder } from '@/utils/purchaseEntry'
 import { usePageRevisit } from '@/composables/usePageRevisit'
 import OrderSubmission from './OrderSubmission.vue'
-import PurchaseReceiveDialog from './PurchaseReceiveDialog.vue'
+import PurchaseReceiptHandoff from './PurchaseReceiptHandoff.vue'
 
 const props = defineProps<{ batchNumber: string; orders: BatchOrder[] }>()
 const emit = defineEmits<{ 'new-order': [] }>()
@@ -86,11 +82,11 @@ const status = computed(() => {
   if (!drafts.value.length) return '已提交审批'
   return drafts.value.length === items.value.length ? '已保存草稿' : '部分已送审'
 })
-const receipts = ref<Record<string, Receipt>>({})
+const receipts = ref<Record<string, { id: string; number: string } | undefined>>({})
 const hint = computed(() => {
   if (stale.value) return '点击“查看本单”，核实最新状态。'
   if (approved.value) {
-    if (Object.keys(receipts.value).length) return '打开采购单，核对实收数量和入库状态。'
+    if (Object.keys(receipts.value).length) return '点“打开采购单”核对实收数量，审核采购单后才入库。'
     return '到货后点“收货及入库进度”，按实收数量生成采购单，可分批收货。'
   }
   if (drafts.value.length > 1) return '核对明细后批量提交审批，也可按供应商单独提交。'
@@ -166,17 +162,6 @@ async function refresh() {
   }
 }
 usePageRevisit(refresh)
-
-type Receipt = { id: string; number: string }
-const receiving = ref('')
-function created(receipt: Receipt) {
-  receipts.value[receiving.value] = receipt
-  receiving.value = ''
-}
-function openReceipt(number: string, receipt: string) {
-  receiving.value = ''
-  void router.push({ path: '/purchase-order-report', query: { number, receipt } })
-}
 </script>
 
 <style scoped>
@@ -190,16 +175,18 @@ h3 span, .order-number { color: var(--el-color-primary); user-select: all; font-
 .next-step { margin-top: 4px; }
 .next-step span { margin-right: 8px; font-weight: 600; color: var(--el-color-primary-dark-2); }
 strong { color: var(--el-text-color-primary); font-size: 15px; }
-.amount { margin-left: auto; }
-.saved-row { padding-top: 14px; }
-.receipt { color: var(--el-color-success-dark-2); }
+.actions .view-order { margin-left: auto; }
+.saved-row { padding: 12px 0; border-bottom: 1px solid var(--psi-border); }
+summary { width: fit-content; margin-top: 4px; cursor: pointer; color: var(--el-color-primary); font-size: 13px; }
+footer { justify-content: flex-end; padding-top: 12px; }
 ul { list-style: none; padding: 0; margin: 8px 0 0; }
 li { display: grid; grid-template-columns: 2fr 1fr 1.3fr 1fr; gap: 6px 12px; padding: 10px 14px; border-bottom: 1px solid var(--el-border-color-lighter); }
 li:nth-child(odd) { background: var(--el-fill-color-lighter); }
 li span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
 @container (max-width: 630px) {
   h3 span { display: block; font-size: 14px; }
-  .amount { margin-left: 0; width: 100%; }
+  .order-number { flex-basis: 100%; }
+  .actions .view-order { margin-left: 0; }
   li { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   li span:nth-child(even) { text-align: right; }
 }

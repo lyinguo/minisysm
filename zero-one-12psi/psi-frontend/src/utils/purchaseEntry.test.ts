@@ -15,6 +15,11 @@ describe('procurement entry business payload', () => {
     expect(payload.purchaseNoteInfoDTOS[0]).toMatchObject({ goods: 'goods-uuid', warehouse: 'warehouse-uuid', total: 200, tat: 26, tpt: 226 })
     expect(JSON.parse(payload.purchaseNoteBuyDTO.file!)).toHaveLength(2)
   })
+  it('keeps half-up line amounts identical to the receipt preview and server', () => {
+    const payload = purchaseEntryPayload(header, 's', [{...row, price: 1.0001, quantity: 0.5, taxRate: 0}], {})
+    expect(payload.purchaseNoteBuyDTO.actual).toBe(0.5001)
+    expect(payload.purchaseNoteInfoDTOS[0].tpt).toBe(0.5001)
+  })
   it('rejects malformed money, overpayment and unfinished file uploads instead of recording zero', () => {
     expect(() => purchaseEntryPayload(header, 's', [row], { paidAmount: 'abc' })).toThrow('实付金额')
     expect(() => purchaseEntryPayload(header, 's', [{ ...row, quantity: '2abc' }], {})).toThrow('数量')

@@ -1,4 +1,6 @@
 import type { PurchaseNoteAddDTO } from '@/apis/purchase/purchaseOrder/type'
+import { receivingAmounts } from './receivingAmounts'
+
 export interface BatchOrder {
   id: string
   number: string
@@ -43,7 +45,9 @@ export function purchaseEntryPayload(header: Record<string, any>, supplier: stri
     const price = numeric(row.price, `第 ${index + 1} 行单价`), nums = numeric(row.quantity, `第 ${index + 1} 行数量`)
     const discount = numeric(row.discount, '折扣', true), tax = numeric(row.taxRate, '税率', true)
     if (!nums || discount > 100 || tax > 100) throw new Error(`第 ${index + 1} 行数量必须大于零，折扣和税率须在0到100之间`)
-    const gross = round(price * nums), dsc = round(gross * discount / 100), total = round(gross - dsc), tat = round(total * tax / 100), tpt = round(total + tat)
+    const { net: total, actual: tpt } = receivingAmounts(price, nums, discount, tax)
+    const dsc = discount ? round(receivingAmounts(price, nums, 0, 0).net - total) : 0
+    const tat = round(tpt - total)
     return {
       goods, warehouse, unit, price, nums, discount, dsc, total, tax, tat, tpt,
       attr: row.attr || '', batch: row.batch || '', mfd: row.mfd || '', serial: typeof row.serial === 'string' ? row.serial : JSON.stringify(row.serial || []),

@@ -252,7 +252,118 @@ class SubmissionSuite(SplitSuite, ReceiveSuite):
         print('PASS storage failure rollback, retry, buyer submits own order only, approval and catalog permissions separate')
 
 
-def browser_flow(page, suite):
+def direct_purchase(page, suite, goods, supplier, warehouse):
+    """Open a receipt without an order, stop before checking it, then remove just this draft."""
+    from urllib.parse import parse_qs
+    from navigation_browser_acceptance import ROOT
+    from playwright.sync_api import expect
+
+    writes = []
+    def observe(request):
+        if urlsplit(request.url).path.endswith('/purchase-note/add'):
+            writes.append(request.method)
+    page.on('request', observe)
+    with page.expect_response('**/purchase-order/supply/eligible*') as eligible:
+        page.goto(ROOT + '/purchase-order', wait_until='domcontentloaded')
+    assert eligible.value.json()['code'] == 10000
+
+    def choose(selector, name):
+        field = page.locator(selector)
+        field.locator('input').click()
+        field.locator('input').fill(name)
+        page.locator('.el-select-dropdown__item:visible').filter(has_text=name).first.click()
+        expect(field).to_contain_text(name)
+
+    choose('.supplier-input', supplier)
+    number = page.locator('.number-input input').input_value().strip()
+    assert number, 'Missing generated receipt number'
+    def pick_product(name):
+        search = page.get_by_placeholder('名称 / 编号 / 条码')
+        search.fill(name)
+        search.press('Enter')
+        page.locator('.el-table__row:visible').filter(has_text=name).first.locator('.el-checkbox').first.click()
+        page.get_by_text('确认选择（1）', exact=True).click()
+    page.locator('.order-items-empty button').click()
+    pick_product(goods+'A')
+    rows = page.locator('.table-wrapper .receipt-line:visible')
+    expect(rows).to_have_count(1)
+    expect(rows).to_contain_text(goods+'A')
+    save = page.locator('.entry-next button').filter(has_text='保存草稿并去核对')
+    owned = ('supplier=' + literal(suite.supplier) + ' AND number=' + literal(number)
+             + ' AND `user`=' + literal(suite.actor) + ' AND frame=' + literal(suite.state['frame_id']))
+    def draft_ids():
+        return sql(suite.state, 'SELECT id FROM buy WHERE ' + owned + ' AND examine=0 AND `check`=0').splitlines()
+    assert not draft_ids()
+    try:
+        expect(save).to_be_enabled()
+        save.click()
+        bad = page.locator('.field-error').first
+        expect(bad).to_be_visible()
+        expect(bad).to_have_attribute('aria-describedby', 'receipt-warehouse-0')
+        expect(bad.locator('#receipt-warehouse-0')).to_contain_text('仓库')
+        page.wait_for_function('''() => {
+            const field = document.querySelector('.field-error')
+            if (!field || !field.contains(document.activeElement)) return false
+            const rect = field.getBoundingClientRect()
+            return rect.top >= 0 && rect.bottom <= document.querySelector('.entry-next').getBoundingClientRect().top + 1
+        }''')
+        assert not writes and not draft_ids(), 'A missing warehouse must block saving'
+        page.keyboard.press('Escape')
+        page.locator('.goods-toolbar').get_by_role('button', name='添加商品', exact=True).click()
+        pick_product(goods+'B')
+        expect(rows).to_have_count(2)
+        # Even in large warehouses, don't mount a full copy of the directory for each line.
+        warehouse_controls = page.locator('.goods-toolbar .batch-warehouse input, .receipt-line .warehouse input')
+        expect(warehouse_controls).to_have_count(3)
+        for control in warehouse_controls.all():
+            control.click()
+            menu = page.locator('[id="' + control.get_attribute('aria-controls') + '"]')
+            expect(menu).to_be_visible()
+            assert 0 < menu.get_by_role('option').count() < 100
+            control.press('Escape')
+        choose('.goods-toolbar .batch-warehouse', warehouse)
+        expect(rows).to_contain_text([warehouse, warehouse])
+        expect(page.locator('.field-error')).to_have_count(0)
+        rows.filter(has_text=goods+'B').get_by_role('button', name='移除', exact=True).click()
+        expect(rows).to_have_count(1)
+        expect(rows).to_contain_text(goods+'A')
+        extras = page.locator('.receipt-extras')
+        extras.locator('button').first.click()
+        expect(extras.get_by_placeholder('请输入实付金额')).to_be_visible()
+        extras.locator('button').first.click()
+        expect(extras.get_by_placeholder('请输入实付金额')).to_be_hidden()
+        with page.expect_response('**/purchase-note/add*') as created:
+            save.click()
+        result = created.value.json()
+        assert result['code'] == 10000 and result['data'], result.get('message')
+        identifier = str(result['data'])
+        page.wait_for_url('**/purchase-order-report?**')
+        params = parse_qs(urlsplit(page.url).query)
+        assert params.get('receipt') == [identifier] and params.get('number') == [number]
+        note = page.locator('.po-detail-dialog:visible')
+        expect(note.get_by_role('button', name='核对', exact=True)).to_be_enabled()
+        expect(note.locator('.el-alert--error')).to_have_count(0)
+        assert writes == ['POST'] and draft_ids() == [identifier]
+        pid = literal(identifier)
+        assert sql(suite.state, "SELECT COUNT(*) FROM buy WHERE id=" + pid +
+                   " AND COALESCE(source,'0') IN ('','0') AND money=0 AND total=100 AND actual=100") == '1'
+        assert sql(suite.state, 'SELECT COUNT(*) FROM buy_info WHERE pid=' + pid) == '1'
+        assert sql(suite.state, 'SELECT COUNT(*) FROM buy_info WHERE pid=' + pid +
+                   ' AND goods=' + literal(suite.goods) + ' AND warehouse=' + literal(suite.warehouse) +
+                   ' AND nums=1 AND price=100 AND total=100 AND tpt=100') == '1'
+        suite.unchanged()
+    finally:
+        # Only this fresh QA supplier, generated number, actor and frame, and only unverified drafts.
+        for draft in draft_ids():
+            deleted = suite.request('POST', '/purchase-note/delete', [draft], service='purchase')
+            assert deleted.get('code') == 10000, deleted.get('message')
+            assert sql(suite.state, 'SELECT COUNT(*) FROM buy WHERE id=' + literal(draft)) == '0'
+            assert sql(suite.state, 'SELECT COUNT(*) FROM buy_info WHERE pid=' + literal(draft)) == '0'
+        suite.unchanged()
+    print('PASS direct receipt: required warehouse focus, batch selection, one line, exact review link, DB and cleanup')
+
+
+def browser_flow(page, suite, direct=False):
     from navigation_browser_acceptance import ROOT, sign_in
     from playwright.sync_api import expect
 
@@ -302,6 +413,10 @@ def browser_flow(page, suite):
     page.goto(ROOT+'/login', wait_until='domcontentloaded')
     sign_in(page)
     page.locator('.dashboard-section-heading').first.wait_for()
+    if direct:
+        direct_purchase(page, suite, goods, supplier+'A', warehouse)
+        assert not errors, errors
+        return
     page.goto(ROOT+'/product-manage', wait_until='domcontentloaded')
     query = page.locator('.operation-left input:visible').first
     query.fill(goods+'B')
@@ -723,13 +838,13 @@ def browser_flow(page, suite):
     print('PASS browser: link and choose, align, split, submit one, withdraw, resubmit, filter, review')
 
 
-def run_browser(suite):
+def run_browser(suite, direct=False):
     from playwright.sync_api import sync_playwright
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
         page = browser.new_page(viewport=dict(width=1280, height=900))
         try:
-            browser_flow(page, suite)
+            browser_flow(page, suite, direct)
         except Exception:
             print('UI errors:',page.locator('.el-alert--error:visible,.el-message--error:visible').all_inner_texts()[-3:])
             print('Last page:', urlsplit(page.url).path, 'buttons:', page.locator('button:visible').all_inner_texts()[-10:])
@@ -743,6 +858,8 @@ if __name__ == '__main__':
     suite = SubmissionSuite(read_state())
     if '--payment' in sys.argv:
         suite.targeted_payment()
+    elif '--direct-browser' in sys.argv:
+        run_browser(suite, direct=True)
     elif '--browser' in sys.argv:
         run_browser(suite)
     else:

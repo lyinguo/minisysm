@@ -18,6 +18,19 @@ function seed(pinia:ReturnType<typeof createPinia>){usePurchaseStore(pinia).save
 async function setup(shell=false){const pinia=createPinia();seed(pinia);const router=createRouter({history:createMemoryHistory(),routes:shell?[{path:'/',component:HomeView,children:[{path:'purchase-booking',component:PurchaseBook,meta:{label:'采购订单'}},{path:'supplier-manage',component:{template:'<div>供应商维护</div>'},meta:{label:'供应商管理'}}]}]:[{path:'/purchase-booking',component:PurchaseBook},{path:'/supplier-manage',component:{template:'<div>供应商维护</div>'}}]});await router.push('/purchase-booking');await router.isReady();const wrapper=mount({template:'<router-view />'},{global:{plugins:[pinia,router,ElementPlus]}});await flushPromises();return {wrapper,pinia,router}}
 async function save(wrapper:Awaited<ReturnType<typeof setup>>['wrapper']){await wrapper.findAll('button').find(b=>b.text()==='保存草稿')!.trigger('click');await flushPromises()}
 describe('per-row supplier purchase entry',()=>{
+  it('offers only the line supplier when one product remains', async () => {
+    const { wrapper } = await setup()
+    try {
+      expect(wrapper.find('.bulk-supplier').exists()).toBe(true)
+      await wrapper.findAll('.line').at(-1)!.get('.el-button--danger').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('.bulk-supplier').exists()).toBe(false)
+      wrapper.get('.line .supplier').getComponent({name:'ElSelect'}).vm.$emit('change', '')
+      await flushPromises()
+      expect(wrapper.get('.checkout').text()).toContain('请选择这件商品的供货商')
+      expect(wrapper.get('.checkout').text()).not.toContain('统一选择')
+    } finally { wrapper.unmount() }
+  })
   it('marks both missing dates and focuses the next remaining error after correction', async () => {
     const { wrapper } = await setup()
     try {

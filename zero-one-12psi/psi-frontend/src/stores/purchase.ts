@@ -24,6 +24,7 @@ export interface PurchaseBookData {
 
 export interface PurchaseOrderData {
   headerForm: {
+    defaultWarehouseId?: string
     supplier: string
     supplierId?: string
     documentDate: string
