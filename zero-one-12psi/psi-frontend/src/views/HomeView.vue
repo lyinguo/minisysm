@@ -1,4 +1,10 @@
 <template>
+  <el-result v-if="ustore.sessionEnded" icon="warning" title="当前登录已结束">
+    <template #extra>
+      <el-button type="primary" @click="router.replace('/login')">重新登录</el-button>
+    </template>
+  </el-result>
+  <template v-else>
   <div class="header-row">
     <!-- 应用信息栏 -->
     <div class="header-title" :class="{ 'is-collapsed': isCollapse }">
@@ -99,7 +105,7 @@
       <el-sub-menu v-for="item in sidebarMenus" :key="item.id" :class="{ 'settings-group': item.settings }" :index="item.id + 'submenu'">
         <template #title>
           <el-icon>
-            <component :is="groupIcons[item.text] || useRenderIcon(item.icon)" />
+            <component :is="groupIcons[item.text] || menuIcon(item.icon)" />
           </el-icon>
           <span>{{ item.text }}</span>
         </template>
@@ -113,7 +119,7 @@
                 <div class="sub-menu-title">
                   <div class="sub-menu-title-left">
                     <el-icon>
-                      <component :is="useRenderIcon(i.icon)" />
+                      <component :is="menuIcon(i.icon)" />
                     </el-icon>
                     <span>{{ i.text }}</span>
                   </div>
@@ -140,7 +146,7 @@
                 :disabled="!isNavigableMenuPath(j.href)"
               >
                 <el-icon>
-                  <component :is="useRenderIcon(j.icon)" />
+                  <component :is="menuIcon(j.icon)" />
                 </el-icon>
                 {{ j.text }}
               </el-menu-item>
@@ -156,7 +162,7 @@
               <div class="menu-item-content">
                 <div class="menu-item-left">
                   <el-icon>
-                    <component :is="useRenderIcon(i.icon)" />
+                    <component :is="menuIcon(i.icon)" />
                   </el-icon>
                   <span>{{ i.text }}</span>
                   <small v-if="tradePurpose(i.href)" class="trade-purpose">{{ tradePurpose(i.href) }}</small>
@@ -261,6 +267,7 @@
       <WorkspacePages />
     </div>
   </div>
+  </template>
 </template>
 
 <script setup lang="ts">
@@ -285,11 +292,12 @@ import {
 import BrandMark from '@/components/workspace/BrandMark.vue'
 import type { MenuInstance, TabPaneName, TabsPaneContext } from 'element-plus'
 import type { Menu } from '@/apis/login/type'
-import { useRenderIcon } from '@/components/ReIcon/src/hooks'
+import { menuIcon } from '@/components/workspace/menuIcons'
 import TradeScope from '@/components/workspace/TradeScope.vue'
 import WorkspacePages from '@/components/workspace/WorkspacePages.vue'
 import { documentTask, pageLabel, reportPath, tradePurpose } from '@/utils/documentTasks'
 import { sidebarGroups, usageGuide } from '@/utils/workspaceNavigation'
+import { invalidateOptions, observeOptions } from '@/apis/optionCache'
 import { resetWorkspace } from '@/stores/resetWorkspace'
 import { pendingReads } from '@/plugins/http'
 import NavigationSearch from '@/components/workspace/NavigationSearch.vue'
@@ -354,6 +362,7 @@ const pageTitle = computed(() =>
   route.path === '/dashboard' ? '工作台' : pageLabel(route.path, String(route.meta.label || groupName.value))
 )
 const tabstore = useTabStore()
+const stopOptionEvents = observeOptions()
 const { tabs, indexPath } = storeToRefs(tabstore)
 const sidebar = ref<MenuInstance>()
 const navigating = ref(false)
@@ -379,6 +388,7 @@ onUnmounted(() => {
   stopFinish()
   stopError()
   // 子页面卸载时可能回写草稿，退出后最后清理一次。
+  stopOptionEvents()
   if (ustore.getToken == null) resetWorkspace()
 })
 
@@ -485,7 +495,10 @@ async function handleReload() {
       '刷新当前页面',
       { confirmButtonText: '重新加载', cancelButtonText: '保留当前页面', type: 'warning' }
     )
-    if (route.fullPath === address) tabstore.bumpViewKey()
+    if (route.fullPath === address) {
+      invalidateOptions()
+      tabstore.bumpViewKey()
+    }
   } catch {
     /* Cancellation keeps the current page intact. */
   }
@@ -502,16 +515,17 @@ function handleCommand(command: string) {
 async function handleLogout() {
   try {
     // 调用 store 的退出登录方法（会自动调用后端接口）
-    await ustore.resetSaveData()
+    if (!await ustore.resetSaveData()) return
     // 跳转到登录页
-    router.push({ name: 'Login' })
+    await router.replace({ name: 'Login' })
     ElMessage({
       type: 'success',
       message: '退出登录成功!'
     })
   } catch (err) {
     // 即使后端接口失败，也继续清理前端数据并跳转
-    router.push({ name: 'Login' })
+    if (ustore.getToken) return
+    await router.replace({ name: 'Login' })
     ElMessage({
       type: 'warning',
       message: '退出登录时出现异常，但已清理本地数据'

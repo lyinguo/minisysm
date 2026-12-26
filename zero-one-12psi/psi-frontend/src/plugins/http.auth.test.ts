@@ -4,7 +4,9 @@ const mocks = vi.hoisted(() => ({
   interceptors: {} as any,
   store: {
     getToken: 'old-token' as string | null,
+    sessionVersion: 0,
     reloadToken: vi.fn(),
+    syncSharedSession: vi.fn(),
     clearSession: vi.fn()
   },
   replace: vi.fn(),
@@ -29,12 +31,14 @@ describe('expired login handling', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.store.getToken = 'old-token'
+    mocks.store.sessionVersion = 1
+    mocks.store.syncSharedSession.mockReturnValue(false)
     mocks.store.clearSession.mockImplementation(() => { mocks.store.getToken = null })
     mocks.replace.mockImplementation(() => {
       expect(mocks.store.getToken).toBeNull()
       return Promise.resolve()
     })
-    plugin.install({ provide: vi.fn() } as any, { router: { replace: mocks.replace } as any })
+    plugin.install({ provide: vi.fn(), onUnmount: (dispose: () => void) => dispose() } as any, { router: { replace: mocks.replace } as any })
   })
 
   it('keeps navigation available for reads and closes only the originating write mask', async () => {
@@ -96,5 +100,45 @@ describe('expired login handling', () => {
     })).rejects.toThrow('登录已过期')
     expect(mocks.store.reloadToken).not.toHaveBeenCalled()
     expect(mocks.replace).toHaveBeenCalledOnce()
+  })
+
+  it('blocks the first write after a login change even before the storage event arrives', async () => {
+    mocks.store.syncSharedSession.mockImplementationOnce(() => {
+      mocks.store.getToken = null
+      mocks.store.sessionVersion++
+      return true
+    })
+    expect(() => mocks.interceptors.requestInterceptor({
+      method: 'post', url: '/purchase-note/check', headers: {}
+    })).toThrow('会话已切换')
+    await Promise.resolve()
+    expect(mocks.replace).toHaveBeenCalledWith('/login')
+    expect(mocks.store.clearSession).not.toHaveBeenCalled()
+  })
+
+  it('ignores an outdated refresh rejection after another tab renews the same login', async () => {
+    mocks.store.getToken = 'new-token'
+    const config = {url:'/login/refresh-token', headers:{Authorization:'Bearer old-token'}}
+    await expect(mocks.interceptors.responseErrorInterceptor({ config, response:{status:401} })).rejects.toThrow('会话已切换')
+    expect(mocks.store.clearSession).not.toHaveBeenCalled()
+  })
+
+  it('ignores a late 401 from another login without retrying as the new user', async () => {
+    const config = mocks.interceptors.requestInterceptor({ method:'post', url:'/purchase-note/check', headers:{} })
+    mocks.store.sessionVersion++
+    mocks.store.getToken = 'different'
+    await expect(mocks.interceptors.responseErrorInterceptor({ config, response:{status:401} })).rejects.toThrow('会话已切换')
+    expect(mocks.store.clearSession).not.toHaveBeenCalled()
+    expect(mocks.retry).not.toHaveBeenCalled()
+  })
+
+  it('does not log out after a successful refresh when the retried request has a business error', async () => {
+    mocks.store.reloadToken.mockResolvedValueOnce(undefined)
+    mocks.retry.mockRejectedValueOnce(new Error('单据状态已变化'))
+    await expect(mocks.interceptors.responseErrorInterceptor({
+      config:{ url:'/purchase-note/check' }, response:{status:401}
+    })).rejects.toThrow('单据状态已变化')
+    expect(mocks.store.clearSession).not.toHaveBeenCalled()
+    expect(mocks.replace).not.toHaveBeenCalled()
   })
 })

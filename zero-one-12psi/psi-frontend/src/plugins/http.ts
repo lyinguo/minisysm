@@ -1,4 +1,4 @@
-import { type App, getCurrentInstance, inject, ref } from 'vue'
+import { type App, getCurrentInstance, inject, nextTick, ref } from 'vue'
 import type { AxiosError, AxiosResponse } from 'axios'
 import { stringify } from 'qs'
 import HttpClient, { closeLoading, DataUpType, showLoading } from '@/apis/http'
@@ -84,31 +84,76 @@ export default {
       loadingRequests.get(config)?.()
       loadingRequests.delete(config)
     }
-    let refreshPromise: Promise<void> | null = null
+    let renewal: { version: number; pending: Promise<void> } | undefined
     let sessionExpired = false
     // Axios 会复制配置，重试标记必须随配置传递。
-    type RetryConfig = { _authRetried?: boolean }
+    type RetryConfig = { _authRetried?: boolean; _sessionVersion?: number }
+    const previousSession = (config?: RetryConfig) =>
+      config?._sessionVersion !== undefined && config._sessionVersion !== store.sessionVersion
+    const sessionChanged = () => new Error('会话已切换，请重新加载当前页面')
     const isRefreshRequest = (url?: string) => !!url?.includes('/login/refresh-token')
-    const expireSession = () => {
-      // 先清凭证，再导航，避免登录页守卫把用户送回主页。
-      store.clearSession()
-      if (!sessionExpired) {
-        sessionExpired = true
-        ElMessage.warning('登录已过期，请重新登录')
-        void router.replace('/login')
-      }
+    function redirectToLogin(message: string) {
+      if (sessionExpired) return
+      sessionExpired = true
+      const version = store.sessionVersion
+      ElMessage.warning(message)
+      // Dismount editors before navigation so an expired request cannot trap a busy form on screen.
+      void nextTick(() => {
+        if (version === store.sessionVersion && !store.getToken) void router.replace('/login')
+      })
     }
-    const refreshSession = async () => {
-      if (!refreshPromise) {
-        refreshPromise = store.reloadToken().finally(() => { refreshPromise = null })
+    function syncLogin() {
+      if (!store.syncSharedSession()) return false
+      redirectToLogin('其他页面已退出或切换账号，请重新登录')
+      return true
+    }
+    function observeLogin(event: StorageEvent) {
+      if (!event.key || ['psi.loginInstance', 'token', 'refreshToken'].includes(event.key)) syncLogin()
+    }
+    window.addEventListener('storage', observeLogin)
+    app.onUnmount?.(() => window.removeEventListener('storage', observeLogin))
+    const expireSession = () => {
+      store.clearSession()
+      redirectToLogin('登录已过期，请重新登录')
+    }
+    async function retryExpired(config: AxiosResponse['config'] & RetryConfig): Promise<AxiosResponse> {
+      if (previousSession(config)) throw sessionChanged()
+      const version = store.sessionVersion
+      if (config._authRetried) {
+        expireSession()
+        throw new Error('登录已过期，请重新登录')
       }
-      await refreshPromise
+      const bearer = config.headers?.Authorization
+      if (!bearer || bearer === 'Bearer ' + store.getToken) {
+        if (!renewal || renewal.version !== version) {
+          const pending = store.reloadToken().finally(() => {
+            if (renewal?.pending === pending) renewal = undefined
+          })
+          renewal = { version, pending }
+        }
+        try {
+          await renewal.pending
+        } catch {
+          if (version !== store.sessionVersion) throw new Error('登录已过期，请重新登录')
+          if (!bearer || bearer === 'Bearer ' + store.getToken) {
+            expireSession()
+            throw new Error('登录已过期，请重新登录')
+          }
+        }
+      }
+      if (version !== store.sessionVersion || !store.getToken) throw sessionChanged()
+      config._authRetried = true
+      // A network or validation failure on the retried request is independent of authentication.
+      return http.getInstance().request(config)
     }
     // 创建插件实例
     const http: HttpClient = new HttpClient(
       {},
       {
         requestInterceptor: (config) => {
+          const tagged = config as RetryConfig
+          if (syncLogin() || previousSession(tagged)) throw sessionChanged()
+          tagged._sessionVersion = store.sessionVersion
           // 提交的时候携带登录凭证
           const token = store.getToken
           if (token) {
@@ -161,9 +206,13 @@ export default {
         responseInterceptor: async (response): Promise<AxiosResponse> => {
           // 关闭网络加载提示
           finishRequest(response.config)
+          if (syncLogin() || previousSession(response.config as RetryConfig)) throw sessionChanged()
+          if (isRefreshRequest(response.config.url) && response.config.headers?.Authorization &&
+              response.config.headers.Authorization !== 'Bearer ' + store.getToken) throw sessionChanged()
           // 二进制导出失败时，后端仍可能返回 JSON 鉴权/业务错误。
           if (response.data instanceof Blob && response.data.type.includes('json')) {
             response.data = JSON.parse(await response.data.text())
+            if (syncLogin() || previousSession(response.config as RetryConfig)) throw sessionChanged()
           }
           const integrityError = integrityMessage(response.data)
           if (integrityError) {
@@ -186,19 +235,11 @@ export default {
                 ElMessage.error('权限不够，请联系管理员')
                 return Promise.resolve(response)
               case dataCode.UNAUTHORIZED:
-                if (typeof data.data === 'string' && data.data.includes('Jwt expired at') &&
-                    !(response.config as RetryConfig)._authRetried) {
-                  try {
-                    await refreshSession()
-                    ;(response.config as RetryConfig)._authRetried = true
-                    return await http.getInstance().request(response.config)
-                  } catch {
-                    expireSession()
-                  }
-                } else {
-                  expireSession()
+                if (typeof data.data === 'string' && data.data.includes('Jwt expired at')) {
+                  return retryExpired(response.config)
                 }
-                return Promise.reject(new Error('登录已过期，请重新登录'))
+                expireSession()
+                throw new Error('登录已过期，请重新登录')
               case dataCode.NOT_FOUND:
                 ElMessage.warning(data.message || '404访问页面不存在')
                 return Promise.resolve(response)
@@ -276,26 +317,16 @@ export default {
         async responseErrorInterceptor(error): Promise<AxiosResponse> {
           // 关闭网络加载提示
           finishRequest(error.config)
+          if (syncLogin() || previousSession(error.config as RetryConfig)) throw sessionChanged()
           if (isRefreshRequest(error.config?.url)) {
+            if (error.config?.headers?.Authorization &&
+                error.config.headers.Authorization !== 'Bearer ' + store.getToken) throw sessionChanged()
             expireSession()
             return Promise.reject(new Error('登录已过期，请重新登录'))
           }
-          if (error.response?.status === 401 && store.getToken) {
-            const config = error.config
-            if (config && !(config as RetryConfig)._authRetried) {
-              try {
-                await refreshSession()
-                ;(config as RetryConfig)._authRetried = true
-                return await http.getInstance().request(config)
-              } catch {
-                expireSession()
-              }
-            } else {
-              expireSession()
-            }
-            return Promise.reject(new Error('登录已过期，请重新登录'))
+          if (error.response?.status === 401 && store.getToken && error.config) {
+            return retryExpired(error.config)
           }
-          console.error(error)
           // 网络错误处理
           if (!(error as AxiosError).response) {
             const networkError = (error as any).code === 'ECONNABORTED' ||
@@ -366,13 +397,18 @@ export default {
           
           return Promise.reject(enhancedError)
         }
+      },
+      () => {
+        const actor = store.user?.id
+        if (!actor || !store.getToken) return ''
+        return JSON.stringify([store.sessionVersion, actor, sessionStorage.getItem('psi.tradeActor'),
+          sessionStorage.getItem('psi.tradeFrame')])
       }
     )
     // 将插件实例提供给应用
     app.provide(PLUGIN_SYMBOL, http)
     // 保存到全局变量
     globalHttp = http
-    console.log('Http plugin installed.')
   }
 }
 

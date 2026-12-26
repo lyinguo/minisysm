@@ -9,7 +9,7 @@
       <div class="tools">
         <el-button type="primary" :icon="Plus" @click="add">新增</el-button>
         <el-button @click="openBatch">导入 / 导出</el-button>
-        <el-button :icon="Refresh" @click="refresh">刷新</el-button>
+        <el-button :icon="Refresh" @click="reloadSupplier">刷新</el-button>
       </div>
     </div>
     <el-alert v-if="taskId" type="info" :closable="false">
@@ -18,7 +18,7 @@
     </el-alert>
     <div v-if="expanded" class="filters">
       <OwnershipFields v-model:organization="search.frame" v-model:owner-user="search.belongUser"
-        :directory="directory" :error="directoryError" :loading="loadingDirectory" filtering @retry="loadDirectory" />
+        :directory="directory" :error="directoryError" :loading="loadingDirectory" filtering @retry="reloadDirectory" />
       <el-select v-model="search.category" clearable filterable allow-create default-first-option placeholder="供应商类别">
           <el-option v-for="item in choices.srCategory" :key="item" :value="item" :label="item" />
         </el-select>
@@ -26,7 +26,7 @@
     </div>
     <el-alert v-if="directoryError" type="warning" :closable="false">
       {{ directoryError }}
-      <el-button link type="primary" @click="loadDirectory">重新加载</el-button>
+      <el-button link type="primary" @click="reloadDirectory">重新加载</el-button>
     </el-alert>
     <NormalTable ref="supplierTable" v-loading="loading || opening || deleting" :tabdata="page"
       :istabmultiple="true" :istabpage="false" height="auto" min-height="205px"
@@ -104,7 +104,7 @@
               <el-form-item label="所属用户（跟进人）"><el-input :model-value="owner(form)" /></el-form-item>
             </div>
             <OwnershipFields v-else v-model:organization="form.frame" v-model:owner-user="form.user"
-              :directory="directory" :error="directoryError" :loading="loadingDirectory" partner="供应商" @retry="loadDirectory" />
+              :directory="directory" :error="directoryError" :loading="loadingDirectory" partner="供应商" @retry="reloadDirectory" />
             <div class="pair">
               <el-form-item label="供应商类别">
                 <el-select v-model="form.category" filterable allow-create default-first-option>
@@ -157,7 +157,7 @@
         <el-tab-pane label="导入数据" name="import">
           <p>每批最多 500 行，共用下方的负责团队。编号留空自动生成，已有编号和名称须分别唯一。税率用小数填写，例如 0.13 表示 13%。任意一行失败将取消整批导入。</p>
           <OwnershipFields v-model:organization="batch.frame" v-model:owner-user="batch.user" partner="供应商"
-            :directory="directory" :error="directoryError" :loading="loadingDirectory" @retry="loadDirectory" />
+            :directory="directory" :error="directoryError" :loading="loadingDirectory" @retry="reloadDirectory" />
           <ImportTemplatePicker v-if="batchVisible && batchTab === 'import'" business="supplier">
             <el-button type="primary" :loading="importing" @click="upload">上传模板</el-button>
           </ImportTemplatePicker>
@@ -204,7 +204,7 @@ const jumpInput = ref('1')
 const pageCount = computed(() => Math.max(1, Math.ceil(page.value.total / requestedSize.value)))
 const selected = ref<Supplier[]>([])
 const loading = ref(false)
-const { directory, loadingDirectory, directoryError, loadDirectory } = useOwnershipDirectory()
+const { directory, loadingDirectory, directoryError, loadDirectory, reloadDirectory } = useOwnershipDirectory()
 let requestVersion = 0
 const formatAmount = (n: number) => n.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 4 })
 const department = (row: { frame: string }) => directory.value?.paths.get(row.frame) || (loadingDirectory.value ? '加载中…' : directoryError.value ? '暂不可用' : '组织已失效')
@@ -274,6 +274,7 @@ function query() {
 }
 function reset() { Object.assign(search, emptySearch()); query() }
 function refresh() { void loadDirectory(); void loadList() }
+function reloadSupplier() { void reloadDirectory(); void loadList() }
 const route = useRoute()
 const taskId = ref('')
 function enterPage() {

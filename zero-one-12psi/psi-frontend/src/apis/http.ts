@@ -1,3 +1,4 @@
+import { invalidateOptions, isMutation, publishOptionChange, readOptions } from './optionCache'
 import Axios, {
   type AxiosInstance,
   type AxiosRequestConfig,
@@ -71,7 +72,8 @@ export default class HttpClient {
    * @param customConfig 自定义Axios配置
    * @param interceptors 自定义拦截器配置
    */
-  constructor(customConfig?: AxiosRequestConfig, interceptors?: InterceptorsConfig) {
+  constructor(customConfig?: AxiosRequestConfig, interceptors?: InterceptorsConfig,
+              private readonly optionScope?: () => string) {
     this.instance = Axios.create({ ...defaultConfig, ...customConfig })
     this.initInterceptors(interceptors)
   }
@@ -107,12 +109,14 @@ export default class HttpClient {
     url: string,
     config?: CustomAxiosRequestConfig
   ): Promise<JsonVO<T>> {
+    const writing = !!this.optionScope && isMutation(method, url)
+    if (writing) invalidateOptions()
     try {
       const response = await this.instance.request<JsonVO<T>>({ ...config, method, url })
-      return Promise.resolve(response.data)
-    } catch (error) {
-      console.error('request ex:', error)
-      return Promise.reject(error)
+      return response.data
+    } finally {
+      // A timed-out response may already have committed on the server.
+      if (writing) publishOptionChange()
     }
   }
 
@@ -128,7 +132,9 @@ export default class HttpClient {
     params?: any,
     config?: CustomAxiosRequestConfig
   ): Promise<JsonVO<T>> {
-    return this.request<T>('get', url, { upType: DataUpType.form, ...config, params })
+    const read = () => this.request<T>('get', url, { upType: DataUpType.form, ...config, params })
+    if (!this.optionScope || config) return read()
+    return readOptions(this, this.optionScope, url, params, read)
   }
 
   /**

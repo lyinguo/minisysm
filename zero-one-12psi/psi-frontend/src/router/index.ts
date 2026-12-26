@@ -69,10 +69,8 @@ router.beforeEach(async (to, from, next) => {
   if (store.getToken) {
     if (!store.isLoaded) {
       try {
-        await store.loadUser()
-        await store.loadMenus()
+        await store.ensureSession()
         if (!store.getToken) { next({ name: 'Login' }); return }
-        store.setLoaded(true)
       } catch (error) {
         if (!store.getToken) { next({ name: 'Login' }); return }
         next(error instanceof Error ? error : new Error('加载用户信息失败'))

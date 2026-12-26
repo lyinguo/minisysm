@@ -1,11 +1,3 @@
-/*
- * @Author: f1-duanhong 1271736670@qq.com
- * @Date: 2025-11-04 15:24:52
- * @LastEditors: f1-duanhong 1271736670@qq.com
- * @LastEditTime: 2025-11-12 10:23:45
- * @FilePath: \psi-frontend\src\main.ts
- * @Description: 这是默认设置,请设置`customMade`, 打开koroFileHeader查看配置 进行设置: https://github.com/OBKoro1/koro1FileHeader/wiki/%E9%85%8D%E7%BD%AE
- */
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import App from './App.vue'
@@ -17,7 +9,7 @@ import './assets/main.css'
 import * as ElementPlusIconsVue from '@element-plus/icons-vue'
 import '@/assets/lib.css' // 引入公用库CSS
 
-import ElementPlus from 'element-plus'
+import { ElLoading, ElMessage, ElMessageBox, provideGlobalConfig } from 'element-plus'
 
 import 'element-plus/dist/index.css'
 import './assets/workspace.css'
@@ -27,7 +19,11 @@ const app = createApp(App)
 app.use(createPinia())
 app.use(router)
 
-app.use(ElementPlus, { locale: zhCn })
+// Vite resolves components per page. Share just the locale and imperative services.
+provideGlobalConfig({ locale: zhCn }, app, true)
+app.use(ElLoading)
+app.use(ElMessage)
+app.use(ElMessageBox)
 
 for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
   app.component(key, component)

@@ -1,3 +1,4 @@
+import { invalidateOptions } from '@/apis/optionCache'
 import { onBeforeUnmount, onDeactivated, onMounted, ref, shallowRef } from 'vue'
 import { CustomerAPI } from '@/apis/basicdata/customer'
 import { organizationChanged } from '@/utils/organizationNames'
@@ -71,11 +72,16 @@ export function useOwnershipDirectory() {
     await read(true)
   }
 
+  function reloadDirectory() {
+    invalidateOptions()
+    return loadDirectory()
+  }
+
   function reconnect() {
-    if (retryOnConnect) void loadDirectory()
+    if (retryOnConnect) void reloadDirectory()
   }
   function refreshOrganizations() {
-    void loadDirectory()
+    void reloadDirectory()
   }
   onMounted(() => {
     window.addEventListener('online', reconnect)
@@ -88,5 +94,5 @@ export function useOwnershipDirectory() {
     window.removeEventListener(organizationChanged, refreshOrganizations)
   })
 
-  return { directory, loadingDirectory, directoryError, loadDirectory }
+  return { directory, loadingDirectory, directoryError, loadDirectory, reloadDirectory }
 }

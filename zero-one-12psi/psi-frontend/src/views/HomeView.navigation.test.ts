@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
-import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
+import { createMemoryHistory, createRouter, RouterView, onBeforeRouteLeave } from 'vue-router'
 import { flushPromises, mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import HomeView from './HomeView.vue'
@@ -64,6 +64,30 @@ async function workspace() {
 }
 
 describe('工作台连续导航', () => {
+  it('removes a busy editor before redirecting an expired session, while retaining its normal leave guard', async () => {
+    const pinia = createPinia()
+    const user = useUserStore(pinia)
+    user.setToken({ token:'test.session.token', tokenHead:'Bearer', refreshToken:'test.refresh.token' })
+    const guarded = defineComponent({
+      setup() { onBeforeRouteLeave(() => false); return () => h('div', '受保护的输入') }
+    })
+    const router = createRouter({ history: createMemoryHistory(), routes:[
+      {path:'/', component:HomeView, children:[{path:'receipt-order', component:guarded}]},
+      {path:'/login', name:'Login', component:{template:'<div>登录</div>'}}
+    ]})
+    await router.push('/receipt-order')
+    const wrapper = mount(RouterView, {global:{plugins:[pinia, router, ElementPlus]}})
+    dispose = () => wrapper.unmount()
+    await flushPromises()
+    await router.replace('/login')
+    expect(router.currentRoute.value.path).toBe('/receipt-order')
+    expect(wrapper.text()).toContain('受保护的输入')
+    user.clearSession()
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('受保护的输入')
+    await router.replace('/login')
+    expect(router.currentRoute.value.path).toBe('/login')
+  })
   it('慢页面未加载完又点回原页面时，保留原输入且不产生多余标签', async () => {
     const { router, tabs, field, select, tab } = await workspace()
     let release!: () => void
