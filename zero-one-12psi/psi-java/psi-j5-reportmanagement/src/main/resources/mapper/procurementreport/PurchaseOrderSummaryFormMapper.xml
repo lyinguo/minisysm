@@ -25,7 +25,7 @@
             <result column="purchase_amount" property="money"/>
         </association>
 
-        <!-- 采购退货单信息 bor -->
+        <!-- 采购退货单信息 bre（保留 bor 响应字段） -->
         <association property="bor"
                      javaType="com.zeroone.star.project.dto.j5.procurementreport.PurchaseOrderSummaryFormDTO$OrderInfo">
             <result column="return_price" property="price"/>
@@ -43,94 +43,75 @@
     </resultMap>
 
 
-    <!-- ====================== 主查询 SQL ====================== -->
+    <!-- 退货按自己的业务日计入。分开读取两个方向，避免一行商品多次退货放大原单。 -->
+    <sql id="posted">
+        WHERE h.examine = 1
+        <if test="query.startTime != null and query.startTime != ''">AND h.time &gt;= DATE(#{query.startTime})</if>
+        <if test="query.endTime != null and query.endTime != ''">AND h.time &lt; DATE_ADD(DATE(#{query.endTime}), INTERVAL 1 DAY)</if>
+    </sql>
+
     <select id="listPurchaseSummary"
             parameterType="com.zeroone.star.project.query.j5.procurementreport.PurchaseOrderSummaryFormQuery"
             resultMap="PurchaseOrderSummaryMap">
-
         SELECT
         <choose>
-            <when test="query.summaryType == 'supplier'">
-                bo.supplier AS supplier,
-            </when>
-            <when test="query.summaryType == 'people'">
-                bo.people AS people,
-            </when>
-            <when test="query.summaryType == 'user'">
-                bo.user AS user,
-            </when>
-            <otherwise>
-                NULL AS supplier,
-                NULL AS user,
-                NULL AS people,
-            </otherwise>
+            <when test="query.summaryType == 'supplier'">COALESCE(NULLIF(c.name, ''), NULLIF(t.supplier, ''), '未填写') AS supplier,</when>
+            <when test="query.summaryType == 'people'">COALESCE(NULLIF(p.name, ''), NULLIF(t.people, ''), '未填写') AS people,</when>
+            <when test="query.summaryType == 'user'">COALESCE(NULLIF(u.name, ''), NULLIF(t.user, ''), '未填写') AS user,</when>
         </choose>
-
-        -- 基础字段
-        bu.goods AS goodsName,
-        bu.attr AS attr,
-        bu.warehouse AS warehouse,
-        bu.unit AS unit,
-
-        -- 采购单信息
-        IFNULL(ROUND(AVG(bu.price), 4), 0) AS purchase_price,
-        SUM(bu.nums) AS purchase_quantity,
-        SUM(bu.total) AS purchase_amount,
-
-        -- 采购退货单信息
-        IFNULL(ROUND(AVG(br.price), 4), 0) AS return_price,
-        IFNULL(SUM(br.nums), 0) AS return_quantity,
-        IFNULL(SUM(br.total), 0) AS return_amount,
-
-        -- 汇总信息
-        (SUM(bu.nums) - IFNULL(SUM(br.nums), 0)) AS summary_quantity,
-        (SUM(bu.total) - IFNULL(SUM(br.total), 0)) AS summary_amount
-
-        FROM buy_info bu
-        LEFT JOIN bor bo ON bu.pid = bo.id
-        LEFT JOIN bre_info br ON br.source = bu.id
-
-        WHERE 1=1
-
-        <if test="query.goods != null and query.goods != ''">
-            AND bu.goods LIKE CONCAT('%', #{query.goods}, '%')
-        </if>
-        <if test="query.warehouse != null and query.warehouse != ''">
-            AND bu.warehouse LIKE CONCAT('%', #{query.warehouse}, '%')
-        </if>
-        <if test="query.supplier != null and query.supplier != ''">
-            AND bo.supplier LIKE CONCAT('%', #{query.supplier}, '%')
-        </if>
-        <if test="query.user != null and query.user != ''">
-            AND bo.user LIKE CONCAT('%', #{query.user}, '%')
-        </if>
-        <if test="query.people != null and query.people != ''">
-            AND bo.people LIKE CONCAT('%', #{query.people}, '%')
-        </if>
-        <if test="query.startTime != null and query.startTime != ''">
-            AND bo.time &gt;= #{query.startTime}
-        </if>
-        <if test="query.endTime != null and query.endTime != ''">
-            AND bo.time &lt;= #{query.endTime}
-        </if>
-
+        COALESCE(NULLIF(g.name, ''), NULLIF(t.goods, ''), '未填写') AS goodsName,
+        t.attr AS attr, COALESCE(NULLIF(w.name, ''), NULLIF(t.warehouse, ''), '未填写') AS warehouse, t.unit,
+        COALESCE(ROUND(SUM(IF(t.is_return = 0, t.price * t.nums, 0)) / NULLIF(SUM(IF(t.is_return = 0, t.nums, 0)), 0), 4), 0) AS purchase_price,
+        SUM(IF(t.is_return = 0, t.nums, 0)) AS purchase_quantity,
+        SUM(IF(t.is_return = 0, t.total, 0)) AS purchase_amount,
+        COALESCE(ROUND(SUM(IF(t.is_return = 1, t.price * t.nums, 0)) / NULLIF(SUM(IF(t.is_return = 1, t.nums, 0)), 0), 4), 0) AS return_price,
+        SUM(IF(t.is_return = 1, t.nums, 0)) AS return_quantity,
+        SUM(IF(t.is_return = 1, t.total, 0)) AS return_amount,
+        SUM(IF(t.is_return = 1, -t.nums, t.nums)) AS summary_quantity,
+        SUM(IF(t.is_return = 1, -t.total, t.total)) AS summary_amount
+        FROM (
+            SELECT h.supplier, h.people, h.user, d.goods, d.warehouse, COALESCE(d.attr, '') AS attr,
+                   d.unit, d.price, d.nums, d.total, 0 AS is_return
+            FROM buy h JOIN buy_info d ON d.pid = h.id
+            <include refid="posted"/>
+            UNION ALL
+            SELECT h.supplier, h.people, h.user, d.goods, d.warehouse, COALESCE(d.attr, '') AS attr,
+                   d.unit, d.price, d.nums, d.total, 1 AS is_return
+            FROM bre h JOIN bre_info d ON d.pid = h.id
+            <include refid="posted"/>
+        ) t
+        LEFT JOIN goods g ON g.id = t.goods
+        LEFT JOIN warehouse w ON w.id = t.warehouse
+        LEFT JOIN supplier c ON c.id = t.supplier
+        LEFT JOIN people p ON p.id = t.people
+        LEFT JOIN user u ON u.id = t.user
+        <where>
+            <if test="query.goods != null and query.goods != ''">
+                AND (t.goods = #{query.goods} OR g.name LIKE CONCAT('%', #{query.goods}, '%'))
+            </if>
+            <if test="query.warehouse != null and query.warehouse != ''">
+                AND (t.warehouse = #{query.warehouse} OR w.name = #{query.warehouse})
+            </if>
+            <if test="query.supplier != null and query.supplier != ''">
+                AND (t.supplier = #{query.supplier} OR c.name = #{query.supplier})
+            </if>
+            <if test="query.people != null and query.people != ''">
+                AND (t.people = #{query.people} OR p.name = #{query.people})
+            </if>
+            <if test="query.user != null and query.user != ''">
+                AND (t.user = #{query.user} OR u.name = #{query.user})
+            </if>
+        </where>
         GROUP BY
         <choose>
-            <when test="query.summaryType == 'supplier'">
-                bo.supplier, bu.goods , bu.attr, bu.warehouse, bu.unit
-            </when>
-            <when test="query.summaryType == 'people'">
-                bo.people, bu.goods, bu.attr, bu.warehouse, bu.unit
-            </when>
-            <when test="query.summaryType == 'user'">
-                bo.user, bu.goods, bu.attr, bu.warehouse, bu.unit
-            </when>
-            <otherwise>
-                bu.goods, bu.attr, bu.warehouse, bu.unit
-            </otherwise>
+            <when test="query.summaryType == 'supplier'">t.supplier, c.name,</when>
+            <when test="query.summaryType == 'people'">t.people, p.name,</when>
+            <when test="query.summaryType == 'user'">t.user, u.name,</when>
         </choose>
-
-        ORDER BY bu.goods
+        t.goods, g.name, t.warehouse, w.name, t.attr, t.unit
+        ORDER BY g.name, t.goods, t.warehouse, t.attr, t.unit
+        <if test="query.summaryType == 'supplier'">, t.supplier</if>
+        <if test="query.summaryType == 'people'">, t.people</if>
+        <if test="query.summaryType == 'user'">, t.user</if>
     </select>
-
 </mapper>

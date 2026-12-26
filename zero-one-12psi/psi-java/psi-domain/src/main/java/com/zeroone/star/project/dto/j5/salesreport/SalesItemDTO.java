@@ -17,7 +17,7 @@ public class SalesItemDTO {
     private BigDecimal price;
 
     @ApiModelProperty(value = "数量",example = "10")
-    private Integer quantity;
+    private BigDecimal quantity;
 
     @ApiModelProperty(value = "金额",example = "2999.00")
     private BigDecimal amount;

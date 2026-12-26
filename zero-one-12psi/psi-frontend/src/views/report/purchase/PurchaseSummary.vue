@@ -1,6 +1,9 @@
 <template>
   <div class="sys area">
-    <!-- 操作按钮 -->
+    <p class="summary-scope">
+      只统计已审核单据，退货按退货当天扣减。金额为未税金额，页末合计仅含本页。
+      <strong>{{ searchForm.startTime || '不限开始' }} 至 {{ searchForm.endTime || '不限结束' }}</strong>
+    </p>
     <div class="operation-bar">
       <div class="operation-left">
         <QuickLookup
@@ -220,16 +223,10 @@
           </template>
         </el-table-column>
 
-        <!-- 单据日期 -->
-        <el-table-column prop="billDate" label="单据日期" width="120" align="center">
-          <template #default="scope">
-            {{ scope.row.billDate }}
-          </template>
-        </el-table-column>
 
         <!-- 采购�?-->
         <el-table-column label="采购单" align="center">
-          <el-table-column prop="purchaseUnitPrice" label="单价" width="100" align="right">
+          <el-table-column prop="purchaseUnitPrice" label="加权均价" width="100" align="right">
             <template #default="scope">
               {{ formatCurrency(scope.row.purchaseUnitPrice) }}
             </template>
@@ -252,7 +249,7 @@
 
         <!-- 采购退货单 -->
         <el-table-column label="采购退货单" align="center">
-          <el-table-column prop="returnUnitPrice" label="单价" width="100" align="right">
+          <el-table-column prop="returnUnitPrice" label="加权均价" width="100" align="right">
             <template #default="scope">
               {{ formatCurrency(scope.row.returnUnitPrice) }}
             </template>
@@ -306,17 +303,17 @@
         </div>
         <div class="amount-summary">
           <div class="amount-item">
-            <span class="amount-label">采购总金额：</span>
+            <span class="amount-label">本页采购：</span>
             <span class="amount-value purchase-amount">{{
               formatCurrency(purchaseTotalAmount)
             }}</span>
           </div>
           <div class="amount-item">
-            <span class="amount-label">退货总金额：</span>
+            <span class="amount-label">本页退货：</span>
             <span class="amount-value return-amount">{{ formatCurrency(returnTotalAmount) }}</span>
           </div>
           <div class="amount-item">
-            <span class="amount-label">汇总金额：</span>
+            <span class="amount-label">本页净额：</span>
             <span class="amount-value total-amount">{{ formatCurrency(totalAmount) }}</span>
           </div>
         </div>
@@ -347,7 +344,6 @@ import type {
   PageDTO10
 } from '@/apis/report/purchase/types'
 
-// ===================== 1. 类型 & 基础状�?=====================
 
 type FilterType = 'product' | 'supplier' | 'user' | 'person'
 
@@ -360,7 +356,6 @@ interface PurchaseSummaryRow {
   auxiliaryAttr?: string
   warehouse?: string
   unit?: string
-  billDate?: string
   purchaseUnitPrice: number
   purchaseQuantity: number
   purchaseAmount: number
@@ -371,7 +366,6 @@ interface PurchaseSummaryRow {
   totalAmount: number
 }
 
-//  搜索弹框显示状�
 const filtersOpen = ref(false)
 
 // 搜索表单数据 - 默认筛选类型为"按商品
@@ -418,7 +412,6 @@ const showUserDialog = ref(false)
 
 const isClosingUserDialog = ref(false)
 
-//  筛选类型改变处�
 const handleFilterTypeChange = () => {
   if (searchForm.filterType !== 'supplier') searchForm.supplier = ''
   if (searchForm.filterType !== 'user') searchForm.user = ''
@@ -448,7 +441,6 @@ const handleWarehouseDialogSearch = (params: any) => {
   showWarehouseDialog.value = false
 }
 
-//  供应商相关处理函�
 const handleSupplierInputFocus = () => {
   if (!isClosingSupplierDialog.value && !supplierDisabled.value) {
     showSupplierDialog.value = true
@@ -519,7 +511,6 @@ const handleUserDialogSearch = (params: any) => {
 
 // ===================== 3. 查询参数 & 数据映射 =====================
 
-// �?filterType 转成接口需要的 summaryType
 const getSummaryType = (): string | undefined => {
   switch (searchForm.filterType) {
     case 'product':
@@ -553,7 +544,6 @@ const buildSearchParams = (): Partial<PurchaseOrderSummaryFormUsingGetParams> =>
   return params
 }
 
-//  后端 row �?前端表格�
 const mapBackendRowToItem = (item: any): PurchaseSummaryRow => {
   const row: PurchaseSummaryRow = {
     id: item.id ?? undefined,
@@ -564,7 +554,6 @@ const mapBackendRowToItem = (item: any): PurchaseSummaryRow => {
     auxiliaryAttr: item.auxiliaryAttr ?? item.attr ?? '',
     warehouse: item.warehouse ?? '',
     unit: item.unit ?? '',
-    billDate: item.billDate ?? item.date ?? '',
 
     purchaseUnitPrice: Number(item.buy?.price ?? 0),
     purchaseQuantity: Number(item.buy?.nums ?? 0),
@@ -583,7 +572,17 @@ const mapBackendRowToItem = (item: any): PurchaseSummaryRow => {
 
 // ===================== 4. 调用查询接口 =====================
 
+let requestVersion = 0
+function validRange() {
+  if (searchForm.startTime && searchForm.endTime && searchForm.startTime > searchForm.endTime) {
+    ElMessage.warning('开始日期不能晚于结束日期')
+    return false
+  }
+  return true
+}
 const fetchTableData = async () => {
+  if (!validRange()) return
+  const version = ++requestVersion
   loading.value = true
   try {
     const params: PurchaseOrderSummaryFormUsingGetParams = {
@@ -593,8 +592,8 @@ const fetchTableData = async () => {
     }
 
     const res = await purchaseOrderSummaryFormUsingGet({ params })
-    console.log('【采购汇总表接口返回】', res)
 
+    if (version !== requestVersion) return
     const anyRes: any = res
     let pageWrapper: PageDTO10 | undefined
 
@@ -606,7 +605,7 @@ const fetchTableData = async () => {
     } else if (anyRes?.rows || anyRes?.total != null) {
       pageWrapper = anyRes as PageDTO10
     } else {
-      console.warn('�?未识别的分页结构，请查看上面的接口返�?log', anyRes)
+      throw new Error('采购汇总数据格式异常，请刷新重试')
     }
 
     const list = pageWrapper?.rows ?? []
@@ -615,12 +614,13 @@ const fetchTableData = async () => {
     tableData.value = list.map((item: any) => mapBackendRowToItem(item))
     total.value = totalCount
   } catch (error: any) {
+    if (version !== requestVersion) return
     console.error('获取采购汇总表失败', error)
     ElMessage.error(error?.message || '获取采购汇总表失败')
     tableData.value = []
     total.value = 0
   } finally {
-    loading.value = false
+    if (version === requestVersion) loading.value = false
   }
 }
 
@@ -651,6 +651,7 @@ const handleResetSearch = () => {
 }
 
 const handleExport = async () => {
+  if (!validRange()) return
   try {
     ElMessage.info('正在导出数据...')
 
@@ -675,7 +676,7 @@ const handleExport = async () => {
     document.body.removeChild(link)
     URL.revokeObjectURL(url)
 
-    ElMessage.success('数据已刷新')
+    ElMessage.success('已导出全部符合条件的汇总记录')
   } catch (error: any) {
     console.error('导出采购汇总表失败', error)
     ElMessage.error(error?.message || '导出采购汇总表失败')
@@ -691,7 +692,7 @@ const formatCurrency = (value: number | string | null | undefined) => {
     '¥' +
     num.toLocaleString('zh-CN', {
       minimumFractionDigits: 2,
-      maximumFractionDigits: 2
+      maximumFractionDigits: 4
     })
   )
 }
@@ -767,8 +768,7 @@ watch(showUserDialog, (newVal, oldVal) => {
 onMounted(() => {
   // 默认筛选类型为“按商品  searchForm.filterType = 'product'
 
-  //  默认日期范围：最�?30 �?  
-const endDate = new Date()
+  const endDate = new Date()
   const startDate = new Date()
   startDate.setDate(endDate.getDate() - 30)
 
@@ -788,6 +788,15 @@ const endDate = new Date()
 </script>
 
 <style scoped>
+.summary-scope {
+  margin: 0;
+  padding: 10px 16px;
+  color: var(--el-text-color-regular);
+  background: var(--el-fill-color-light);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.summary-scope strong { color: var(--el-color-primary); }
 .sys.area {
   position: relative;
   padding: 16px;

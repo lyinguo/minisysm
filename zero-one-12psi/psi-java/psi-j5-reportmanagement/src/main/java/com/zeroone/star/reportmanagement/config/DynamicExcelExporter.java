@@ -51,9 +51,9 @@ public class DynamicExcelExporter {
         head.add(Collections.singletonList("销售单价"));
         head.add(Collections.singletonList("销售数量"));
         head.add(Collections.singletonList("销售金额"));
-        head.add(Collections.singletonList("购退单价"));
-        head.add(Collections.singletonList("购退数量"));
-        head.add(Collections.singletonList("购退金额"));
+        head.add(Collections.singletonList("销退单价"));
+        head.add(Collections.singletonList("销退数量"));
+        head.add(Collections.singletonList("销退金额"));
         head.add(Collections.singletonList("汇总数量"));
         head.add(Collections.singletonList("汇总金额"));
 

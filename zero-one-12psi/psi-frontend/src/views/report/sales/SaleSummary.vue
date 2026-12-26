@@ -1,6 +1,9 @@
 <template>
   <div class="sys area">
-    <!-- 操作按钮 -->
+    <p class="summary-scope">
+      只统计已审核单据，退货按退货当天扣减。金额为未税金额，页末合计仅含本页。
+      <strong>{{ searchForm.startTime || '不限开始' }} 至 {{ searchForm.endTime || '不限结束' }}</strong>
+    </p>
     <div class="operation-bar">
       <div class="operation-left">
         <QuickLookup
@@ -155,7 +158,7 @@
     <!-- 表格区域 - 占据主要空间 -->
     <div class="table-container">
       <el-table
-        :data="filteredTableData"
+        :data="originalTableData"
         style="width: 100%"
         v-loading="loading"
         border
@@ -227,16 +230,10 @@
           </template>
         </el-table-column>
 
-        <!-- 单据日期 -->
-        <el-table-column prop="billDate" label="单据日期" width="120" align="center">
-          <template #default="scope">
-            {{ scope.row.billDate }}
-          </template>
-        </el-table-column>
 
         <!-- 销售单 -->
         <el-table-column label="销售单" align="center">
-          <el-table-column prop="saleUnitPrice" label="单价" width="100" align="right">
+          <el-table-column prop="saleUnitPrice" label="加权均价" width="100" align="right">
             <template #default="scope">
               {{ formatCurrency(scope.row.saleUnitPrice) }}
             </template>
@@ -259,7 +256,7 @@
 
         <!-- 销售退货单 -->
         <el-table-column label="销售退货单" align="center">
-          <el-table-column prop="saleReturnUnitPrice" label="单价" width="100" align="right">
+          <el-table-column prop="saleReturnUnitPrice" label="加权均价" width="100" align="right">
             <template #default="scope">
               {{ formatCurrency(scope.row.saleReturnUnitPrice) }}
             </template>
@@ -313,17 +310,17 @@
         </div>
         <div class="amount-summary">
           <div class="amount-item">
-            <span class="amount-label">销售总金额：</span>
+            <span class="amount-label">本页销售：</span>
             <span class="amount-value sale-amount">{{ formatCurrency(saleTotalAmount) }}</span>
           </div>
           <div class="amount-item">
-            <span class="amount-label">销售退货总金额：</span>
+            <span class="amount-label">本页销退：</span>
             <span class="amount-value sale-return-amount">{{
               formatCurrency(saleReturnTotalAmount)
             }}</span>
           </div>
           <div class="amount-item">
-            <span class="amount-label">汇总金额：</span>
+            <span class="amount-label">本页净额：</span>
             <span class="amount-value total-amount">{{ formatCurrency(totalAmount) }}</span>
           </div>
         </div>
@@ -363,7 +360,7 @@ interface SearchFormModel {
   people: string
   startTime: string
   endTime: string
-  warehouseId?: number | null
+  warehouseId?: string | null
   customerId?: string | null
   userId?: string | null
   peopleId?: string | null
@@ -378,7 +375,6 @@ type SalesSummaryRow = {
   auxiliaryAttr?: string
   warehouse?: string
   unit?: string
-  billDate?: string
   saleUnitPrice?: number
   saleQuantity?: number
   saleAmount?: number
@@ -389,7 +385,6 @@ type SalesSummaryRow = {
   totalAmount?: number
 }
 
-//  搜索弹框显示状�
 const filtersOpen = ref(false)
 
 // 搜索表单数据 - 默认筛选类型为"按商品
@@ -447,50 +442,17 @@ const hideColumnsForProduct = computed(() => searchForm.filterType === 'product'
 
 const handleRefresh = () => loadTableData()
 
-const filteredTableData = computed(() => {
-  let result = [...originalTableData.value]
-  const startTime = searchForm.startTime
-  const endTime = searchForm.endTime
-
-  if (startTime && endTime) {
-    result = result.filter((item) => {
-      if (!item.billDate) return false
-      const billDate = new Date(item.billDate)
-      const startDate = new Date(startTime)
-      const endDateObj = new Date(endTime)
-      return billDate >= startDate && billDate <= endDateObj
-    })
-  } else if (startTime) {
-    result = result.filter((item) => {
-      if (!item.billDate) return false
-      const billDate = new Date(item.billDate)
-      const startDate = new Date(startTime)
-      return billDate >= startDate
-    })
-  } else if (endTime) {
-    result = result.filter((item) => {
-      if (!item.billDate) return false
-      const billDate = new Date(item.billDate)
-      const endDateObj = new Date(endTime)
-      return billDate <= endDateObj
-    })
-  }
-
-  return result
-})
-
 // 计算销售总金额、销售退货总金额和汇总金额（兼容后端返回 null/undefined）
 const saleTotalAmount = computed(() =>
-  filteredTableData.value.reduce((sum, item) => sum + (Number(item.saleAmount) || 0), 0)
+  originalTableData.value.reduce((sum, item) => sum + (Number(item.saleAmount) || 0), 0)
 )
 
 const saleReturnTotalAmount = computed(() =>
-  filteredTableData.value.reduce((sum, item) => sum + (Number(item.saleReturnAmount) || 0), 0)
+  originalTableData.value.reduce((sum, item) => sum + (Number(item.saleReturnAmount) || 0), 0)
 )
 
 const totalAmount = computed(() => saleTotalAmount.value - saleReturnTotalAmount.value)
 
-//  筛选类型改变处�
 const handleFilterTypeChange = () => {
   if (searchForm.filterType !== 'customer') {
     searchForm.customer = ''
@@ -531,7 +493,7 @@ const handleWarehouseDialogSearch = (params: any) => {
     const name = params.name || params.warehouseName || ''
     const id = params.id ?? params.warehouseId ?? params.value
     searchForm.warehouse = name
-    searchForm.warehouseId = typeof id === 'number' ? id : id ? Number(id) : null
+    searchForm.warehouseId = id == null ? null : String(id)
   }
   showWarehouseDialog.value = false
 }
@@ -654,14 +616,13 @@ const buildCommonParams = () => {
 const mapBackendRowToItem = (item: any): SalesSummaryRow => {
   return {
     id: item.id ?? undefined,
-    personName: item.personName ?? item.people ?? '',
-    userName: item.userName ?? item.user ?? '',
-    customerName: item.customerName ?? item.customer ?? '',
+    personName: item.personName ?? item.people ?? item.groupField ?? '',
+    userName: item.userName ?? item.user ?? item.groupField ?? '',
+    customerName: item.customerName ?? item.customer ?? item.groupField ?? '',
     productName: item.productName ?? item.goods ?? '',
-    auxiliaryAttr: item.auxiliaryAttr ?? item.attr ?? '',
+    auxiliaryAttr: item.auxiliaryAttr ?? item.attribute ?? item.attr ?? '',
     warehouse: item.warehouse ?? '',
     unit: item.unit ?? '',
-    billDate: item.billDate ?? item.date ?? '',
     saleUnitPrice: Number(item.sales?.price ?? 0),
     saleQuantity: Number(item.sales?.quantity ?? 0),
     saleAmount: Number(item.sales?.amount ?? 0),
@@ -673,7 +634,17 @@ const mapBackendRowToItem = (item: any): SalesSummaryRow => {
   }
 }
 
+let requestVersion = 0
+function validRange() {
+  if (searchForm.startTime && searchForm.endTime && searchForm.startTime > searchForm.endTime) {
+    ElMessage.warning('开始日期不能晚于结束日期')
+    return false
+  }
+  return true
+}
 const loadTableData = async () => {
+  if (!validRange()) return
+  const version = ++requestVersion
   loading.value = true
   try {
     const params: SalesSummaryUsingGetParams = {
@@ -683,6 +654,7 @@ const loadTableData = async () => {
     } as SalesSummaryUsingGetParams
 
     const res = await salesSummaryUsingGet({ params })
+    if (version !== requestVersion) return
     const anyRes: any = res
     let pageWrapper: any
 
@@ -693,7 +665,7 @@ const loadTableData = async () => {
     } else if (anyRes?.rows || anyRes?.total != null) {
       pageWrapper = anyRes
     } else {
-      console.warn('【销售汇总】未识别的分页结构', anyRes)
+      throw new Error('销售汇总数据格式异常，请刷新重试')
     }
 
     const list = pageWrapper?.rows ?? []
@@ -702,12 +674,13 @@ const loadTableData = async () => {
     originalTableData.value = list.map((item: any) => mapBackendRowToItem(item))
     total.value = totalCount
   } catch (error: any) {
+    if (version !== requestVersion) return
     console.error('获取销售汇总失败', error)
     ElMessage.error(error?.message || '获取销售汇总失败')
     originalTableData.value = []
     total.value = 0
   } finally {
-    loading.value = false
+    if (version === requestVersion) loading.value = false
   }
 }
 
@@ -738,6 +711,7 @@ const handleResetSearch = () => {
 }
 
 const handleExport = async () => {
+  if (!validRange()) return
   try {
     ElMessage.info('正在导出数据...')
 
@@ -769,7 +743,7 @@ const handleExport = async () => {
     document.body.removeChild(link)
     URL.revokeObjectURL(url)
 
-    ElMessage.success('数据已刷新')
+    ElMessage.success('已导出全部符合条件的汇总记录')
   } catch (error: any) {
     console.error('导出销售汇总失败', error)
     ElMessage.error(error?.message || '导出销售汇总失败')
@@ -782,7 +756,7 @@ const formatCurrency = (value: number | string | null | undefined) => {
     '¥' +
     num.toLocaleString('zh-CN', {
       minimumFractionDigits: 2,
-      maximumFractionDigits: 2
+      maximumFractionDigits: 4
     })
   )
 }
@@ -793,7 +767,6 @@ const getTotalAmountClass = (row: any) => {
   return val >= 0 ? 'positive-amount' : 'negative-amount'
 }
 
-//  分页处理：触发重新请�
 const handleSizeChange = (size: number) => {
   pageSize.value = size
   currentPage.value = 1
@@ -856,7 +829,6 @@ onMounted(() => {
   loadTableData()
 })
 
-//  日期格式化函�
 const formatDate = (date: Date): string => {
   const year = date.getFullYear()
   const month = String(date.getMonth() + 1).padStart(2, '0')
@@ -866,6 +838,15 @@ const formatDate = (date: Date): string => {
 </script>
 
 <style scoped>
+.summary-scope {
+  margin: 0;
+  padding: 10px 16px;
+  color: var(--el-text-color-regular);
+  background: var(--el-fill-color-light);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.summary-scope strong { color: var(--el-color-primary); }
 .sys.area {
   position: relative;
   padding: 16px;

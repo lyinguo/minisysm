@@ -30,25 +30,25 @@ public class SalesSummaryExportDTO {
     private String unit;
 
     @ExcelProperty("销售单价")
-    private BigDecimal SalesPrice;
+    private BigDecimal salesPrice;
 
     @ExcelProperty("销售数量")
-    private Integer salesQuantity;
+    private BigDecimal salesQuantity;
 
     @ExcelProperty("销售金额")
     private BigDecimal salesAmount;
 
-    @ExcelProperty("购退单价")
+    @ExcelProperty("销退单价")
     private BigDecimal returnPrice;
 
-    @ExcelProperty("购退数量")
-    private Integer returnQuantity;
+    @ExcelProperty("销退数量")
+    private BigDecimal returnQuantity;
 
-    @ExcelProperty("购退金额")
+    @ExcelProperty("销退金额")
     private BigDecimal returnAmount;
 
     @ExcelProperty("汇总数量")
-    private Integer totalQuantity;
+    private BigDecimal totalQuantity;
 
     @ExcelProperty("汇总金额")
     private BigDecimal totalAmount;

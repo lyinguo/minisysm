@@ -192,6 +192,9 @@
           <div v-else-if="!approved && plans[i]" class="allocation" :class="{short: plans[i].warning || plans[i].shortage || plans[i].moves.length}">
             <strong v-if="!plans[i].warning && !plans[i].service">{{ line.warehouse ? '指定仓可发' : '可发库存' }} {{ availability(plans[i], line.unit) }}</strong>
             {{ describePlan(plans[i], line.unit) }}
+            <span v-if="plans[i].shortage && plans[i].shortageReason === 'RESERVED'">。先查待出库销售单，避免重复备货。</span>
+            <span v-else-if="plans[i].shortage && plans[i].shortageReason === 'OTHER_ORG'">。其他组织的货不能从本单发出，请确认开单组织。</span>
+            <span v-else-if="plans[i].shortage && plans[i].shortageReason === 'MISSING_WAREHOUSE'">。请仓管核实库存对应的仓库后再发货。</span>
           </div>
           <div
             class="line-extras"

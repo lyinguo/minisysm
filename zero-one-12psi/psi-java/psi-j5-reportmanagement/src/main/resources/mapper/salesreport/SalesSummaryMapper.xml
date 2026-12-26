@@ -3,73 +3,72 @@
 <mapper namespace="com.zeroone.star.reportmanagement.mapper.salesreport.SalesSummaryMapper">
 
 
+    <!-- 退货按自己的业务日计入。分开读取两个方向，避免一行商品多次退货放大原单。 -->
+    <sql id="posted">
+        WHERE h.examine = 1
+        <if test="query.startDate != null">AND h.time &gt;= DATE(#{query.startDate})</if>
+        <if test="query.endDate != null">AND h.time &lt; DATE_ADD(DATE(#{query.endDate}), INTERVAL 1 DAY)</if>
+    </sql>
+
     <select id="selectSalesSummaryPage" resultType="com.zeroone.star.reportmanagement.entity.SalesSummaryDO">
-        select
-            <choose>
-                <when test="query.groupBy == 'customer'">
-                    customer.name as groupField,
-                </when>
-                <when test="query.groupBy == 'user'">
-                    user.name as groupField,
-                </when>
-                <when test="query.groupBy == 'people'">
-                    people.name as groupField,
-                </when>
-                <otherwise>
-                    goods.name as groupField, <!-- 商品分组时，用商品名称作为groupField -->
-                </otherwise>
-            </choose>
-            goods.name as productName,
-        COALESCE(sell_info.attr, '') as attribute,
-            warehouse.name as warehouse,
-            goods.unit as unit,
-            sell_info.price as salesPrice,
-            sell_info.nums as salesCount,
-            sell_info.total as salesTotalPrice,
-            sre_info.price as returnPrice,
-            sre_info.nums as returnCount,
-            sre_info.total as returnTotalPrice
-        from
-            goods
-        left join  sell_info on goods.id = sell_info.goods
-        left join sell on sell.id = sell_info.pid
-        left join warehouse on sell_info.warehouse = warehouse.id
-        left join sre on sre.source = sell.id
-        left join sre_info on sre_info.pid = sre.id
-        left join customer on customer.id = sell.customer
-        left join people on people.id = sell.people
-        left join user on user.id = sell.user
+        SELECT
+        <choose>
+            <when test="query.groupBy == 'customer'">COALESCE(NULLIF(c.name, ''), NULLIF(t.customer, ''), '未填写') AS groupField,</when>
+            <when test="query.groupBy == 'people'">COALESCE(NULLIF(p.name, ''), NULLIF(t.people, ''), '未填写') AS groupField,</when>
+            <when test="query.groupBy == 'user'">COALESCE(NULLIF(u.name, ''), NULLIF(t.user, ''), '未填写') AS groupField,</when>
+            <otherwise>COALESCE(NULLIF(g.name, ''), NULLIF(t.goods, ''), '未填写') AS groupField,</otherwise>
+        </choose>
+        COALESCE(NULLIF(g.name, ''), NULLIF(t.goods, ''), '未填写') AS productName,
+        t.attr AS attribute, COALESCE(NULLIF(w.name, ''), NULLIF(t.warehouse, ''), '未填写') AS warehouse, t.unit,
+        COALESCE(ROUND(SUM(IF(t.is_return = 0, t.price * t.nums, 0)) / NULLIF(SUM(IF(t.is_return = 0, t.nums, 0)), 0), 4), 0) AS salesPrice,
+        SUM(IF(t.is_return = 0, t.nums, 0)) AS salesCount,
+        SUM(IF(t.is_return = 0, t.total, 0)) AS salesTotalPrice,
+        COALESCE(ROUND(SUM(IF(t.is_return = 1, t.price * t.nums, 0)) / NULLIF(SUM(IF(t.is_return = 1, t.nums, 0)), 0), 4), 0) AS returnPrice,
+        SUM(IF(t.is_return = 1, t.nums, 0)) AS returnCount,
+        SUM(IF(t.is_return = 1, t.total, 0)) AS returnTotalPrice
+        FROM (
+            SELECT h.customer, h.people, h.user, d.goods, d.warehouse, COALESCE(d.attr, '') AS attr,
+                   d.unit, d.price, d.nums, d.total, 0 AS is_return
+            FROM sell h JOIN sell_info d ON d.pid = h.id
+            <include refid="posted"/>
+            UNION ALL
+            SELECT h.customer, h.people, h.user, d.goods, d.warehouse, COALESCE(d.attr, '') AS attr,
+                   d.unit, d.price, d.nums, d.total, 1 AS is_return
+            FROM sre h JOIN sre_info d ON d.pid = h.id
+            <include refid="posted"/>
+        ) t
+        LEFT JOIN goods g ON g.id = t.goods
+        LEFT JOIN warehouse w ON w.id = t.warehouse
+        LEFT JOIN customer c ON c.id = t.customer
+        LEFT JOIN people p ON p.id = t.people
+        LEFT JOIN user u ON u.id = t.user
         <where>
             <if test="query.productName != null and query.productName != ''">
-                AND goods.name LIKE CONCAT('%', #{query.productName}, '%')
+                AND (t.goods = #{query.productName} OR g.name LIKE CONCAT('%', #{query.productName}, '%'))
             </if>
-            <if test="query.warehouseId != null">
-                AND sell_info.warehouse = #{query.warehouseId}
+            <if test="query.warehouseId != null and query.warehouseId != ''">
+                AND t.warehouse = #{query.warehouseId}
             </if>
-            <if test="query.startDate != null">
-                AND sell.time >= UNIX_TIMESTAMP(#{query.startDate})
+            <if test="query.customerId != null and query.customerId != ''">
+                AND t.customer = #{query.customerId}
             </if>
-            <if test="query.endDate != null">
-                AND sell.time &lt;= UNIX_TIMESTAMP(#{query.endDate})
+            <if test="query.peopleId != null and query.peopleId != ''">
+                AND t.people = #{query.peopleId}
             </if>
-
-            <if test="query.customerId != null">
-                AND sell.customer = #{query.customerId}
-            </if>
-            <if test="query.userId != null">
-                AND sell.user = #{query.userId}
-            </if>
-            <if test="query.peopleId != null">
-                AND sell.people = #{query.peopleId}
+            <if test="query.userId != null and query.userId != ''">
+                AND t.user = #{query.userId}
             </if>
         </where>
+        GROUP BY
         <choose>
-            <when test="query.groupBy != null">
-                ORDER BY groupField DESC
-            </when>
-            <otherwise>
-                ORDER BY goods.name DESC
-            </otherwise>
+            <when test="query.groupBy == 'customer'">t.customer, c.name,</when>
+            <when test="query.groupBy == 'people'">t.people, p.name,</when>
+            <when test="query.groupBy == 'user'">t.user, u.name,</when>
         </choose>
+        t.goods, g.name, t.warehouse, w.name, t.attr, t.unit
+        ORDER BY g.name, t.goods, t.warehouse, t.attr, t.unit
+        <if test="query.groupBy == 'customer'">, t.customer</if>
+        <if test="query.groupBy == 'people'">, t.people</if>
+        <if test="query.groupBy == 'user'">, t.user</if>
     </select>
 </mapper>

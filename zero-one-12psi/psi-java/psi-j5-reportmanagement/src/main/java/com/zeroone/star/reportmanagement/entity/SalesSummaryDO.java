@@ -35,7 +35,7 @@ public class SalesSummaryDO {
     /**
      * 销售单中的销售数量
      */
-    private Integer salesCount;
+    private BigDecimal salesCount;
 
     // 金额
     private BigDecimal salesTotalPrice;
@@ -49,7 +49,7 @@ public class SalesSummaryDO {
     /**
      * 退货总数量
      */
-    private Integer returnCount;
+    private BigDecimal returnCount;
 
     private BigDecimal returnTotalPrice;
 

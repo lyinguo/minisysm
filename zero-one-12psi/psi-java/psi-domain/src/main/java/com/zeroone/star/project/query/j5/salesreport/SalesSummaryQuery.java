@@ -17,7 +17,7 @@ public class SalesSummaryQuery extends PageQuery {
     private String productName;
 
     @ApiModelProperty(value = "仓库id",example = "1")
-    private Integer warehouseId;
+    private String warehouseId;
 
     @ApiModelProperty(value = "客户id",example = "1")
     private String customerId;

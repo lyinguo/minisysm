@@ -2169,7 +2169,7 @@ export type SalesSummaryOpenApiExportUsingGetParams = {
   /** 用户id */
   userId?: string;
   /** 仓库id */
-  warehouseId?: number;
+  warehouseId?: string;
 };
 
 export type SalesSummaryOpenApiExportUsingGetResponses = {
@@ -2211,7 +2211,7 @@ export type SalesSummaryUsingGetParams = {
   /** 用户id */
   userId?: string;
   /** 仓库id */
-  warehouseId?: number;
+  warehouseId?: string;
 };
 
 export type SalesSummaryUsingGetResponses = {

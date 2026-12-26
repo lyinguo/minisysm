@@ -59,7 +59,7 @@ public class SalesSummaryServiceImpl implements SalesSummaryService {
     * 导出报表为excel，不分页
     * */
     public List<SalesSummaryExportDTO> queryForExport(SalesSummaryQuery query) {
-        Page<SalesSummaryDO> page = new Page<>(); // 不设置 page 和 size，MyBatis-Plus 会查所有数据
+        Page<SalesSummaryDO> page = new Page<>(1, -1, false);
         IPage<SalesSummaryDO> result = salesSummaryMapper.selectSalesSummaryPage(page, query);
         List<SalesSummaryExportDTO> list = new ArrayList<>();
         // 检查数据是否为空
@@ -90,14 +90,14 @@ public class SalesSummaryServiceImpl implements SalesSummaryService {
 
             // 销售单
             SalesItemDTO salesItemDTO = new SalesItemDTO();
-            salesItemDTO.setQuantity(salesSummaryDO.getSalesCount() != null ? salesSummaryDO.getSalesCount() : 0);
+            salesItemDTO.setQuantity(salesSummaryDO.getSalesCount() != null ? salesSummaryDO.getSalesCount() : BigDecimal.ZERO);
             salesItemDTO.setPrice(salesSummaryDO.getSalesPrice() != null ? salesSummaryDO.getSalesPrice() : BigDecimal.ZERO);
             salesItemDTO.setAmount(salesSummaryDO.getSalesTotalPrice() != null ? salesSummaryDO.getSalesTotalPrice() : BigDecimal.ZERO);
             salesSummaryDTO.setSales(salesItemDTO);
 
             // 销售退货单
             SalesItemDTO returnsSalesItemDTO = new SalesItemDTO();
-            returnsSalesItemDTO.setQuantity(salesSummaryDO.getReturnCount() != null ? salesSummaryDO.getReturnCount() : 0);
+            returnsSalesItemDTO.setQuantity(salesSummaryDO.getReturnCount() != null ? salesSummaryDO.getReturnCount() : BigDecimal.ZERO);
             returnsSalesItemDTO.setPrice(salesSummaryDO.getReturnPrice() != null ? salesSummaryDO.getReturnPrice() : BigDecimal.ZERO);
             returnsSalesItemDTO.setAmount(salesSummaryDO.getReturnTotalPrice() != null ? salesSummaryDO.getReturnTotalPrice() : BigDecimal.ZERO);
             salesSummaryDTO.setReturnSales(returnsSalesItemDTO);// 将销售退货单封装数据传参
@@ -105,7 +105,7 @@ public class SalesSummaryServiceImpl implements SalesSummaryService {
             // 计算汇总
             SummaryDTO summaryDTO = new SummaryDTO();
             summaryDTO.setTotalQuantity(
-                    salesItemDTO.getQuantity() - returnsSalesItemDTO.getQuantity()
+                    salesItemDTO.getQuantity().subtract(returnsSalesItemDTO.getQuantity())
             );
             summaryDTO.setTotalAmount(
                     salesItemDTO.getAmount().subtract(returnsSalesItemDTO.getAmount())
@@ -139,19 +139,19 @@ public class SalesSummaryServiceImpl implements SalesSummaryService {
             // 销售单金额
             BigDecimal salesTotalPrice = salesSummaryDO.getSalesTotalPrice() != null ? salesSummaryDO.getSalesTotalPrice() : BigDecimal.ZERO;
             // 销售单数量
-            Integer salesCount = salesSummaryDO.getSalesCount() != null ? salesSummaryDO.getSalesCount() : 0;
+            BigDecimal salesCount = salesSummaryDO.getSalesCount() != null ? salesSummaryDO.getSalesCount() : BigDecimal.ZERO;
 
             // 销售退货单金额
             BigDecimal returnTotalPrice = salesSummaryDO.getReturnTotalPrice() != null ? salesSummaryDO.getReturnTotalPrice() : BigDecimal.ZERO;
             // 销售退货单单价
             BigDecimal returnPrice = salesSummaryDO.getReturnPrice() != null ? salesSummaryDO.getReturnPrice() : BigDecimal.ZERO;
             // 销售退货单数量
-            Integer returnCount = salesSummaryDO.getReturnCount() != null ? salesSummaryDO.getReturnCount() : 0;
+            BigDecimal returnCount = salesSummaryDO.getReturnCount() != null ? salesSummaryDO.getReturnCount() : BigDecimal.ZERO;
 
             // 销售单
             salesSummaryExportDTO.setSalesPrice(salesPrice);
             salesSummaryExportDTO.setSalesQuantity(salesCount);
-            salesSummaryExportDTO.setSalesPrice(salesTotalPrice);
+            salesSummaryExportDTO.setSalesAmount(salesTotalPrice);
 
             // 销售退货单
             salesSummaryExportDTO.setReturnPrice(returnPrice);
@@ -159,7 +159,7 @@ public class SalesSummaryServiceImpl implements SalesSummaryService {
             salesSummaryExportDTO.setReturnAmount(returnTotalPrice);
 
             // 计算汇总
-            salesSummaryExportDTO.setTotalQuantity(salesCount - returnCount); // 汇总数量
+            salesSummaryExportDTO.setTotalQuantity(salesCount.subtract(returnCount)); // 汇总数量
            salesSummaryExportDTO.setTotalAmount(salesTotalPrice.subtract(returnTotalPrice)); // 汇总金额
 
             list.add(salesSummaryExportDTO);

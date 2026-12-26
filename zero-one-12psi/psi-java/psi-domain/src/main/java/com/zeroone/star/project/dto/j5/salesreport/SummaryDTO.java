@@ -14,7 +14,7 @@ import java.math.BigDecimal;
 @ApiModel(value = "汇总对象")
 public class SummaryDTO {
     @ApiModelProperty(value = "总数量",example = "80")
-    private Integer totalQuantity;
+    private BigDecimal totalQuantity;
 
     @ApiModelProperty(value = "总金额",example = "479920.00")
     private BigDecimal totalAmount;

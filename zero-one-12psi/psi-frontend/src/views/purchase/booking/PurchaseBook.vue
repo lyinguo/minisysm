@@ -105,6 +105,10 @@
       <div v-else-if="rows.length && !loadingSupply && !supplierOptions.length" class="warning">
         没有能供应全部商品的供货商。请在下方分别选择，或请资料管理员补充供货关系。
       </div>
+      <div v-else-if="rows.length && !loadingSupply" class="flow-help">
+        本次可选 {{ supplierOptions.length }} 家，其中 {{ coveredCount }} 家已关联全部商品。
+        仅显示当前组织可用的供货商。{{ canManage ? '选择标有“需确认”的供货商前，请确认对方能供货。' : '缺少供货商时，请联系管理员检查所属组织和商品供货关系。' }}
+      </div>
       <div v-if="rows.length" class="line-grid headings" aria-hidden="true">
         <span>商品 / 单位</span><span>本行供应商</span><span>入库仓库</span> <span>单价</span
         ><span>数量</span><span>税率 %</span><span>未税金额</span><span>价税合计</span
@@ -419,6 +423,7 @@ const supplierOptions = computed(() => {
     .filter((s) => canManage.value || !s.missing)
     .sort((a, b) => a.missing - b.missing)
 })
+const coveredCount = computed(() => supplierOptions.value.filter(s => !s.missing).length)
 const supplierHint = computed(() => {
   if (catalogError.value) return '供货商加载失败'
   if (!supplierOptions.value.length) return '暂无共同供货商'

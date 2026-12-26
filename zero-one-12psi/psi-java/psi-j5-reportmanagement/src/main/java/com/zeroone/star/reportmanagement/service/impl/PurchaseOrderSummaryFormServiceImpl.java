@@ -47,8 +47,8 @@ public class PurchaseOrderSummaryFormServiceImpl extends ServiceImpl<PurchaseOrd
     }
 
     public ResponseEntity<byte[]> export(PurchaseOrderSummaryFormQuery query) throws IOException {
-        PageDTO<PurchaseOrderSummaryFormDTO> pageDTO = listPurchaseSummary(query);
-        List<PurchaseOrderSummaryFormDTO> tempList = pageDTO.getRows();
+        Page<PurchaseOrderSummaryFormDTO> all = new Page<>(1, -1, false);
+        List<PurchaseOrderSummaryFormDTO> tempList = baseMapper.listPurchaseSummary(all, query).getRecords();
         List<PurchaseOrderSummaryFormExportDTO> rows = new ArrayList<>();
         for (PurchaseOrderSummaryFormDTO dto : tempList) {
             PurchaseOrderSummaryFormExportDTO item = new PurchaseOrderSummaryFormExportDTO(
