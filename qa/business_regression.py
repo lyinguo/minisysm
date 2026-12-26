@@ -12,6 +12,27 @@ from acceptance import QA, ROOT, read_state
 
 
 GROUPS = {
+    # Run the write scenarios serially. Homepage deltas span several ledger reads.
+    'optimized_views': [
+        'workspace_cache',
+        'session_race',
+        'trade_picker_navigation',
+        'inventory_revisit',
+        'batch_revisit',
+        'warehouse_fields',
+        'settlement_fields',
+        'order_tracking_browser',
+    ],
+    'optimized_flow': [
+        'homepage_totals',
+        'booking_submission --direct-browser',
+        'trade_register',
+        'sale_order_import',
+        'trade_summary',
+        'trade_frame',
+        'profit_dashboard_browser',
+        'batch_pagination',
+    ],
     'cash': [
         'transfer_preview --ledger',
         'transfer_preview',
@@ -186,7 +207,9 @@ def execute(label, dest):
         result = subprocess.run([sys.executable, '-X', 'utf8', str(source), *args],
                                 cwd=ROOT, env={**os.environ, 'PSI_QA_BATCH': '1'}, stdout=out, stderr=subprocess.STDOUT)
     cases = []
-    if report.exists() and old != report.stat().st_mtime_ns:
+    # View-only scripts do not write the shared business report. An unrelated
+    # ledger suite may be updating it during browser checks.
+    if label not in GROUPS['optimized_views'] and report.exists() and old != report.stat().st_mtime_ns:
         cases = json.loads(report.read_text(encoding='utf-8'))['cases']
         log.with_suffix('.json').write_text(json.dumps(cases, ensure_ascii=False, indent=2), encoding='utf-8')
     failed = [item['case'] for item in cases if item.get('status') == 'failed']

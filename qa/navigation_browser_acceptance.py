@@ -249,7 +249,7 @@ def check_document_shortcuts(page):
     print('PASS task groups, order lookup, old labels, matching tabs and headings', flush=True)
 
 
-def exercise(page, on_first_visit=None):
+def exercise(page, on_first_visit=None, before_build_reload=None):
     page.set_default_timeout(15000)
     errors, reloads = [], []
     page.on('pageerror', lambda error: errors.append((urlsplit(page.url).path, error.name)))
@@ -273,7 +273,9 @@ def exercise(page, on_first_visit=None):
             elif request.request.resource_type == 'document':
                 request.fulfill(path=SITE / 'index.html')
             else:
-                request.continue_()
+                request.fallback()
+        if before_build_reload:
+            before_build_reload(page)
         page.route('**/*', local_site)
         assert not reloads
         page.reload(wait_until='domcontentloaded')
