@@ -21,13 +21,17 @@ export function source({ kind, id, code }: TaskKey): Target | undefined {
     case 'sre': return { path: '/sales-return', query: { draft: id } }
     case 'imy': return { path: '/receipt-order', query: { receipt: id } }
     case 'omy': return { path: '/payment-order', query: { payment: id } }
+    case 'entry': return { path: '/other-inbound', query: { id } }
+    case 'extry': return { path: '/other-outbound', query: { id } }
+    case 'swap': return { path: '/transfer-order', query: { id } }
+    case 'count': return { path: '/inventory-check', query: { id } }
     case 'supplier':
     case 'customer': return { path: '/' + kind + '-manage', query: { partnerId: id, number: code } }
   }
 }
 
 const nextLabel: Record<string, string> = {
-  待送审: '去送审', 待审核: '去审核',
+  待盘点: '去盘点', 待送审: '去送审', 待审核: '去审核',
   待收货: '去收货', 部分收货: '继续收货',
   待发货: '去发货', 部分发货: '继续发货',
   待付款: '去付款', 待收款: '去收款',

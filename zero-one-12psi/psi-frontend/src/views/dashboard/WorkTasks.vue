@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Refresh, Search } from '@element-plus/icons-vue'
 import { useHttp } from '@/plugins/http'
+import { useTabMemory } from '@/composables/useTabMemory'
 import { usePageRevisit } from '@/composables/usePageRevisit'
 
 import { source, taskLabel, type Person, type Result, type Task } from './taskTarget'
@@ -20,12 +21,16 @@ const route = useRoute()
 const router = useRouter()
 const http = useHttp()
 const base = '/basic_information/tasks'
-const owner = ref('')
-const state = ref('all')
-const kind = ref('')
-const keyword = ref('')
-const appliedKeyword = ref('')
-const page = ref(1)
+// Keep manual filters only while the plain task tab is open. A link always owns its query.
+const manual = route.fullPath === route.path
+function createFilters() {
+  return {
+    owner: ref(''), state: ref('all'), kind: ref(''), keyword: ref(''),
+    appliedKeyword: ref(''), page: ref(1)
+  }
+}
+const { owner, state, kind, keyword, appliedKeyword, page } =
+  manual ? useTabMemory(createFilters) : createFilters()
 const result = ref<Result>()
 const busy = ref(false)
 const failed = ref(false)
@@ -117,7 +122,8 @@ async function save() {
   } finally { saving.value = false }
 }
 
-onMounted(() => reset(true))
+onMounted(() => manual ? load() : reset(true))
+onBeforeUnmount(() => { version++ })
 usePageRevisit(load)
 </script>
 
@@ -151,7 +157,7 @@ usePageRevisit(load)
       </div>
       <el-alert v-if="failed" type="warning" :closable="false">
         任务加载失败，请确认账号权限后重试。
-        <el-button link type="primary" @click="reset()">重新加载</el-button>
+        <el-button link type="primary" @click="load">重新加载</el-button>
       </el-alert>
       <div v-else v-loading="busy" class="task-table">
         <div class="grid columns"><span>业务与编号</span><span>任务对象与跟进记录</span><span>负责人 / 组织</span><span>业务状态</span><span>操作</span></div>

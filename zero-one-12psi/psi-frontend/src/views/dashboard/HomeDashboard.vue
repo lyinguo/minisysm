@@ -1,11 +1,9 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, onDeactivated } from 'vue'
 import { useRouter } from 'vue-router'
-import type { EChartsOption } from 'echarts'
-import * as echarts from 'echarts/core'
-import { BarChart, LineChart, PieChart } from 'echarts/charts'
-import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
-import { CanvasRenderer } from 'echarts/renderers'
+import DashboardGraphic from './DashboardGraphic.vue'
+import { checked, useDashboardPanel, type ChartModel } from './dashboardPanel'
+import { usePageRevisit } from '@/composables/usePageRevisit'
 import {
   getStatistics,
   getFunctions,
@@ -37,34 +35,23 @@ import DocumentShortcuts from '@/components/workspace/DocumentShortcuts.vue'
 import { useUserStore } from '@/stores/user'
 import { navigationEntries } from '@/utils/workspaceNavigation'
 
-type FundItem = { name: string; value: number }
-
-echarts.use([
-  BarChart,
-  LineChart,
-  PieChart,
-  GridComponent,
-  LegendComponent,
-  TooltipComponent,
-  CanvasRenderer
-])
-
 const router = useRouter()
 const userStore = useUserStore()
 const destinations = computed(() =>
   navigationEntries(
     userStore.menus || [],
-    (path) => router.resolve(path).matched.length > 0 && router.resolve(path).name !== 'NotFound'
+    (path) => {
+      const resolved = router.resolve(path)
+      return resolved.matched.length > 0 && resolved.name !== 'NotFound'
+    }
   )
 )
-const availablePath = (path: string) => destinations.value.some((entry) => entry.path === path)
+const allowed = computed(() => new Set(destinations.value.map(entry => entry.path)))
+const availablePath = (path: string) => allowed.value.has(path)
 const go = (path: string) => {
   if (availablePath(path)) void router.push(path)
   else ElMessage.info('当前入口不可用，请通过顶部搜索或左侧菜单选择业务页面')
 }
-const dashboardLoading = ref(true)
-const failedSections = ref(0)
-
 /* ========================= 顶部四项统计 ========================= */
 type KpiItem = {
   key: string
@@ -86,46 +73,12 @@ function formatMetric(item: KpiItem) {
     maximumFractionDigits: 4
   })
 }
-const kpis = ref<KpiItem[]>([])
-
-/* ========================= 常用功能 + 汇总信息 ========================= */
-const shortcuts = ref<{ label: string; to: string }[]>([])
-const summary = ref<{ label: string; value: number; to: string }[]>([])
-
-/* ========================= 数据概览 ========================= */
-const overviewRef = ref<HTMLDivElement | null>(null)
-let overviewChart: echarts.ECharts | null = null
-
-const chartTitles = ['采购单', '采购退货单', '销售单', '销售退货单', '收款单', '付款单', '库存数据']
-const trendLoading = ref(false)
-const trendError = ref('')
-const activeDot = ref(0)
-const activeTitle = computed(() => chartTitles[activeDot.value])
-const overviewData = ref<{ date: string; value: number }[]>([])
-const stockData = ref<{ name: string; value: number }[]>([])
-
-/* ========================= 资产数据 & 资金数据 ========================= */
-const assets = ref<{ label: string; value: string; to: string }[]>([])
-const totalAsset = computed(() =>
-  assets.value.reduce((sum, item) => {
-    const num = parseFloat(item.value.replace(/[^\d.-]/g, ''))
-    return sum + (isNaN(num) ? 0 : num)
-  }, 0)
-)
-
-const fundsRef = ref<HTMLDivElement | null>(null)
-let fundsChart: echarts.ECharts | null = null
-const fundsData = ref<FundItem[]>([])
-const COLOR_NEG = '#d58c47'
-const COLOR_POS = '#139888'
-
-/* ========================= 数据获取 ========================= */
-
-// 顶部四项
-async function fetchStatistics() {
-  const { data } = await getStatistics()
-  if (!data) return
-  kpis.value = [
+const statistics = useDashboardPanel(async () => {
+  const data = checked(await getStatistics())
+  for (const metric of [data.dailySales, data.dailyGross, data.dailyCount, data.dailyIncome]) {
+    if (!numeric(metric?.amount) || !numeric(metric?.rate)) throw new Error('经营指标不完整')
+  }
+  return [
     {
       key: 'sales',
       label: '销售额',
@@ -152,281 +105,123 @@ async function fetchStatistics() {
     },
     {
       key: 'income',
-      label: '资金收入',
+      label: '账户入账',
       value: data.dailyIncome.amount,
       rate: data.dailyIncome.rate,
       unit: '元',
-      to: '/receipt-order-report'
+      to: '/report/fund/current-account'
     }
   ]
+})
+
+function numeric(value: unknown) {
+  return (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')) &&
+    Number.isFinite(Number(value))
 }
 
-// 常用功能
-async function fetchShortcuts() {
-  const { data } = await getFunctions()
-  if (!data) return
-  shortcuts.value = Array.isArray(data) ? data.filter((item) => availablePath(item.to)) : []
-}
-
-// 汇总信息
-async function fetchSummary() {
-  const { data } = await getSummary()
-  if (!data) return
-  summary.value = data
-}
-
-// 数据概览
-const today = dayjs().format('YYYY-MM-DD')
-const thirtyDaysAgo = dayjs().subtract(29, 'day').format('YYYY-MM-DD')
-const defaultRange = { startDate: thirtyDaysAgo, endDate: today } //采购单
-const purchaseReturnParams = {
-  type: '采购退货单', // 采购退货单
-  startDate: thirtyDaysAgo, // 复用已有的日期
-  endDate: today
-}
-const saleParams = {
-  type: '销售单', //销售单
-  startDate: thirtyDaysAgo,
-  endDate: today
-}
-const saleReturnParams = { type: '销售退货单' } //销售退货单
-const receiptParams = { type: '收款单' } // 收款单
-const defaultPaymentParams = { type: '付款单', from: thirtyDaysAgo, to: today }
-
-let overviewVersion = 0
-async function fetchOverviewData(i = activeDot.value) {
-  const version = ++overviewVersion
-  const overviewFetchers = [
-    () => getOverviewPurchase(defaultRange),
-    () => getOverviewPurchaseReturn(purchaseReturnParams),
-    () => getOverviewSale(saleParams),
-    () => getOverviewSaleReturn(saleReturnParams),
-    () => getOverviewReceipt(receiptParams),
-    () => getOverviewPayment(defaultPaymentParams),
-    getOverviewStock
-    // () => getOverviewStock(defaultRange),
-  ]
-
-  const fetcher = overviewFetchers[i]
-  let data
-  try {
-    data = (await fetcher()).data
-  } catch (err) {
-    if (version !== overviewVersion) return
-    trendError.value = '趋势数据加载失败'
-    throw err
+const shortcuts = useDashboardPanel(async () => {
+  const rows = checked(await getFunctions())
+  if (!Array.isArray(rows)) throw new Error('常用功能未加载')
+  return rows.filter(item => item?.label && availablePath(item.to))
+})
+const summary = useDashboardPanel(async () => {
+  const rows = checked(await getSummary())
+  if (!Array.isArray(rows) || rows.some(row => !row?.label || !numeric(row.value))) {
+    throw new Error('汇总信息不完整')
   }
-  if (version !== overviewVersion) return
-  if (!data?.list?.length) {
-    overviewChart?.clear()
-    if (i < 6) overviewData.value = []
-    else stockData.value = []
+  return rows
+})
+
+const chartTitles = ['采购单', '采购退货单', '销售单', '销售退货单', '收款单', '付款单', '库存数据']
+const activeDot = ref(0)
+const activeTitle = computed(() => chartTitles[activeDot.value])
+const overview = useDashboardPanel<ChartModel>(async () => {
+  const now = dayjs()
+  const range = { startDate: now.subtract(29, 'day').format('YYYY-MM-DD'), endDate: now.format('YYYY-MM-DD') }
+  const type = activeTitle.value
+  if (activeDot.value === 6) {
+    const { list } = checked(await getOverviewStock())
+    return { kind: 'stock', rows: namedAmounts(list) }
+  }
+  const fetchers = [
+    () => getOverviewPurchase(range),
+    () => getOverviewPurchaseReturn({ type, ...range }),
+    () => getOverviewSale({ type, ...range }),
+    () => getOverviewSaleReturn({ type }),
+    () => getOverviewReceipt({ type }),
+    () => getOverviewPayment({ type, from: range.startDate, to: range.endDate })
+  ]
+  const { list } = checked(await fetchers[activeDot.value]())
+  if (!Array.isArray(list) || list.some(row => !row?.date || !numeric(row.value))) {
+    throw new Error('趋势数据不完整')
+  }
+  return { kind: 'trend', rows: list, title: type }
+})
+const dates = computed(() => overview.state.data?.kind === 'trend' ? overview.state.data.rows : [])
+
+function changeTrend(index: number) {
+  if (index === activeDot.value || !chartTitles[index]) return
+  activeDot.value = index
+  void overview.refresh()
+}
+
+function namedAmounts(rows: { name: string; value: number }[]) {
+  if (!Array.isArray(rows) || rows.some(row => !row?.name || !numeric(row.value))) {
+    throw new Error('图表数据不完整')
+  }
+  return rows
+}
+
+const assets = useDashboardPanel(async () => {
+  const { list } = checked(await getAssets())
+  if (!Array.isArray(list) || list.some(row => !row?.label || row.value == null)) {
+    throw new Error('余额信息不完整')
+  }
+  return list
+})
+const funds = useDashboardPanel<ChartModel>(async () => {
+  const { list } = checked(await getFunds())
+  return { kind: 'funds', rows: namedAmounts(list).slice(0, 5) }
+})
+
+// Lower panels are independent of the first screen. Do not request them for a quick task visit.
+const balances = ref<HTMLElement>()
+let observer: IntersectionObserver | undefined
+function stopObserving() {
+  observer?.disconnect()
+  observer = undefined
+}
+function refresh() {
+  void statistics.refresh()
+  void summary.refresh()
+  void shortcuts.refresh()
+  void overview.refresh()
+  function fetchBalances() {
+    void assets.refresh()
+    void funds.refresh()
+  }
+  stopObserving()
+  if (!balances.value || typeof IntersectionObserver === 'undefined') {
+    fetchBalances()
     return
   }
-  if (i < 6) {
-    // 折线图：date-value 对应
-    overviewData.value = data.list as { date: string; value: number }[]
-  } else {
-    // 饼图：name-value 对应
-    stockData.value = data.list as { name: string; value: number }[]
-  }
-
-  drawOverview()
+  const current = new IntersectionObserver(entries => {
+    if (current !== observer || !entries.some(entry => entry.isIntersecting)) return
+    stopObserving()
+    fetchBalances()
+  }, { rootMargin: '100px' })
+  observer = current
+  current.observe(balances.value)
 }
-
-// 资产数据
-async function fetchAssets() {
-  const { data } = await getAssets()
-  if (!data) return
-  assets.value = data.list
-}
-
-// 资金数据
-async function fetchFundsData() {
-  const { data } = await getFunds()
-  if (!data) return
-  fundsData.value = (data.list || []).slice(0, 5)
-  drawFunds()
-}
-
-/* ========================= 图表渲染 ========================= */
-function drawOverview() {
-  if (!overviewRef.value) return
-  if (!overviewChart) overviewChart = echarts.init(overviewRef.value)
-
-  if (activeDot.value < 6) {
-    const option: EChartsOption = {
-      tooltip: { trigger: 'axis', confine: true },
-      grid: { top: 26, left: 8, right: 22, bottom: 10, containLabel: true },
-      xAxis: {
-        type: 'category',
-        boundaryGap: false,
-        data: overviewData.value.map((d) => d.date),
-        axisTick: { show: false },
-        axisLine: { lineStyle: { color: '#e0eaed' } },
-        axisLabel: {
-          margin: 15,
-          color: '#708792',
-          hideOverlap: true,
-          formatter: (value) => value.replace(/^\d{4}-/, '')
-        }
-      },
-      yAxis: {
-        type: 'value',
-        axisLabel: { color: '#708792' },
-        splitLine: { lineStyle: { type: 'dashed', color: '#e3ebed' } }
-      },
-      series: [
-        {
-          name: activeTitle.value,
-          type: 'line',
-          smooth: 0.2,
-          symbol: 'circle',
-          symbolSize: 7,
-          showSymbol: overviewData.value.length <= 8,
-          color: COLOR_POS,
-          lineStyle: { width: 3 },
-          data: overviewData.value.map((d) => d.value),
-          areaStyle: {
-            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-              { offset: 0, color: '#28b89960' },
-              { offset: 1, color: '#28b89904' }
-            ])
-          }
-        }
-      ]
-    }
-    overviewChart.setOption(option, { notMerge: true })
-  } else {
-    const option: EChartsOption = {
-      tooltip: { trigger: 'item' },
-      legend: { top: '2%', type: 'scroll', left: 'center' },
-      color: ['#139888', '#548ccf', '#eda852', '#9577ca', '#7bc5bb', '#70a6b2'],
-      series: [
-        {
-          name: '库存分布',
-          type: 'pie',
-          radius: ['40%', '70%'],
-          avoidLabelOverlap: true,
-          center: ['50%', '55%'],
-          label: { show: true, formatter: '{b}: {c}' },
-          data: stockData.value
-        }
-      ]
-    }
-    overviewChart.setOption(option, { notMerge: true })
-  }
-}
-
-async function changeTrend(i: number) {
-  activeDot.value = i
-  trendLoading.value = true
-  trendError.value = ''
-  overviewChart?.clear()
-  overviewData.value = []
-  stockData.value = []
-  const version = overviewVersion + 1
-  try {
-    await fetchOverviewData(i)
-  } catch {
-    // 当前请求失败时显示重试入口，过期请求不会替换新数据。
-  } finally {
-    if (overviewVersion === version) trendLoading.value = false
-  }
-}
-
-function drawFunds() {
-  if (!fundsRef.value) return
-  if (!fundsChart) fundsChart = echarts.init(fundsRef.value)
-
-  const categories = fundsData.value.map((d) => d.name)
-  const seriesData = fundsData.value.map((d) => ({
-    value: d.value,
-    itemStyle: { color: d.value >= 0 ? COLOR_POS : COLOR_NEG }
-  }))
-
-  // 一个简单的换行函数：每 6 个字符换一行，你可以根据实际长度调整
-  const wrapLabel = (value: string) => {
-    const maxLen = 7 // 每行最多几个字符
-    if (!value || value.length <= maxLen) return value
-    const lines: string[] = []
-    for (let i = 0; i < value.length; i += maxLen) {
-      lines.push(value.slice(i, i + maxLen))
-    }
-    return lines.join('\n') // 用换行符分行
-  }
-
-  const option: EChartsOption = {
-    tooltip: { trigger: 'item', formatter: '{b}：{c}' },
-    grid: { top: 20, left: 10, right: 16, bottom: 8, containLabel: true },
-    xAxis: {
-      type: 'category',
-      data: categories,
-      axisLabel: { color: '#708792', fontSize: 13, formatter: (value: string) => wrapLabel(value) },
-
-      axisLine: { lineStyle: { color: '#ccc' } },
-      axisTick: { show: false }
-    },
-    yAxis: {
-      type: 'value',
-      axisLine: { show: false },
-      axisLabel: { color: '#708792' },
-      splitLine: { lineStyle: { type: 'dashed', color: '#e3ebed' } }
-    },
-    series: [
-      {
-        type: 'bar',
-        data: seriesData,
-        barMaxWidth: 42,
-        label: { show: true, position: 'top', color: '#333', fontWeight: 600, formatter: '{c}' },
-        itemStyle: { borderRadius: [4, 4, 0, 0] }
-      }
-    ]
-  }
-
-  fundsChart.setOption(option)
-}
-
-/* ========================= 生命周期 ========================= */
-const resizeCharts = () => {
-  overviewChart?.resize()
-  fundsChart?.resize()
-}
-let chartObserver: ResizeObserver | undefined
-onMounted(async () => {
-  chartObserver = new ResizeObserver(resizeCharts)
-  if (overviewRef.value) chartObserver.observe(overviewRef.value)
-  if (fundsRef.value) chartObserver.observe(fundsRef.value)
-  const results = await Promise.allSettled([
-    fetchStatistics(),
-    fetchShortcuts(),
-    fetchSummary(),
-    fetchAssets(),
-    fetchFundsData(),
-    fetchOverviewData(0)
-  ])
-  failedSections.value = results.filter((result) => result.status === 'rejected').length
-  dashboardLoading.value = false
-})
-
-onBeforeUnmount(() => {
-  overviewVersion++
-  chartObserver?.disconnect()
-  overviewChart?.dispose()
-  fundsChart?.dispose()
-})
+onMounted(refresh)
+usePageRevisit(refresh)
+onBeforeUnmount(stopObserving)
+onDeactivated(stopObserving)
 </script>
 
 <template>
   <div class="home">
     <PageGuide />
-    <el-alert
-      v-if="failedSections"
-      title="部分统计加载失败，可继续使用业务入口，稍后刷新重试。"
-      type="warning"
-      :closable="false"
-      show-icon
-    />
     <DocumentShortcuts :entries="destinations" />
     <PendingWork :entries="destinations" />
     <section aria-label="今日经营概览">
@@ -435,16 +230,19 @@ onBeforeUnmount(() => {
         <el-tooltip
           trigger="click"
           placement="top"
-          content="对比值按今日数值除以昨日数值计算。今日为零时显示 0%，昨日为零且今日有数值时显示 100%。"
+          content="销售额按已审核销售单含税实际金额统计，不含退货。毛利扣除出库成本，缺少历史凭据时按参考进价估算。账户入账包含转入。昨日对比为今日值除以昨日值。今日为零显示 0%，昨日为零且今日有金额显示 100%。"
         >
           <button class="comparison" type="button">
-            <el-icon><InfoFilled /></el-icon>昨日对比说明
+            <el-icon><InfoFilled /></el-icon>统计口径与昨日对比
           </button>
         </el-tooltip>
       </div>
-      <div v-if="kpis.length || dashboardLoading" v-loading="dashboardLoading" class="top-row">
+      <p v-if="statistics.state.failed" role="alert">
+        经营指标加载失败 <el-button link type="primary" @click="statistics.refresh">重新加载</el-button>
+      </p>
+      <div v-else v-loading="statistics.state.busy" :aria-busy="statistics.state.busy" class="top-row">
         <button
-          v-for="item in kpis"
+          v-for="item in statistics.state.data"
           :key="item.key"
           type="button"
           class="kpi-card"
@@ -474,8 +272,8 @@ onBeforeUnmount(() => {
         <div class="panel-title">
           <div>
             <h2>业务趋势</h2>
-            <small v-if="activeDot < 6 && overviewData.length" class="trend-period">
-              {{ overviewData[0].date }} 至 {{ overviewData[overviewData.length - 1].date }}
+            <small v-if="dates.length" class="trend-period">
+              {{ dates[0].date }} 至 {{ dates[dates.length - 1].date }}
             </small>
           </div>
           <el-select
@@ -487,31 +285,24 @@ onBeforeUnmount(() => {
             <el-option v-for="(title, i) in chartTitles" :key="title" :value="i" :label="title" />
           </el-select>
         </div>
-        <div v-loading="trendLoading" class="chart-panel">
-          <div
-            ref="overviewRef"
-            class="chart"
-            role="img"
-            :aria-label="activeTitle + '统计图'"
-          ></div>
-          <el-empty
-            v-if="
-              !dashboardLoading &&
-              !trendLoading &&
-              !(activeDot < 6 ? overviewData.length : stockData.length)
-            "
-            :description="trendError || '暂无可用统计数据'"
-            :image-size="64"
-          >
-            <el-button v-if="trendError" @click="changeTrend(activeDot)">重新加载</el-button>
+        <div v-loading="overview.state.busy" class="chart-panel">
+          <div class="chart" role="img" :aria-label="activeTitle + '统计图'">
+            <DashboardGraphic v-if="overview.state.data?.rows.length" :model="overview.state.data" />
+          </div>
+          <el-empty v-if="!overview.state.busy && !overview.state.data?.rows.length"
+            :description="overview.state.failed ? '趋势数据加载失败' : '暂无可用统计数据'" :image-size="64">
+            <el-button v-if="overview.state.failed" @click="overview.refresh">重新加载</el-button>
           </el-empty>
         </div>
       </div>
       <div class="panel">
         <h2>汇总信息</h2>
-        <div class="summary">
+        <p v-if="summary.state.failed" role="alert">
+          汇总加载失败 <el-button link type="primary" @click="summary.refresh">重新加载</el-button>
+        </p>
+        <div v-else v-loading="summary.state.busy" class="summary">
           <button
-            v-for="s in summary"
+            v-for="s in summary.state.data"
             :key="s.label"
             type="button"
             class="summary-item"
@@ -524,11 +315,14 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </div>
-    <div v-if="shortcuts.length" class="panel">
+    <div v-if="shortcuts.state.data?.length || shortcuts.state.failed" class="panel">
       <h2>常用功能</h2>
-      <div class="shortcuts">
+      <p v-if="shortcuts.state.failed" role="alert">
+        入口加载失败 <el-button link type="primary" @click="shortcuts.refresh">重新加载</el-button>
+      </p>
+      <div v-else class="shortcuts">
         <button
-          v-for="s in shortcuts"
+          v-for="s in shortcuts.state.data"
           :key="s.to"
           type="button"
           class="shortcut"
@@ -538,22 +332,15 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </div>
-    <div class="section bottom">
-      <div class="panel">
-        <h2>资产数据</h2>
-        <div v-if="assets.length" class="total">
-          总资产
-          {{
-            totalAsset.toLocaleString('zh-CN', {
-              minimumFractionDigits: 2,
-              maximumFractionDigits: 2
-            })
-          }}
-          元
-        </div>
-        <el-empty v-else-if="!dashboardLoading" description="暂无可用资产数据" :image-size="64" />
+    <div ref="balances" class="section bottom">
+      <div v-loading="assets.state.busy" class="panel">
+        <h2>资金、往来与库存</h2>
+        <p v-if="assets.state.failed" role="alert">
+          余额加载失败 <el-button link type="primary" @click="assets.refresh">重新加载</el-button>
+        </p>
+        <el-empty v-else-if="assets.state.data?.length === 0" description="暂无可用余额数据" :image-size="64" />
         <button
-          v-for="a in assets"
+          v-for="a in assets.state.data"
           :key="a.label"
           type="button"
           class="asset-item"
@@ -565,14 +352,15 @@ onBeforeUnmount(() => {
         </button>
       </div>
       <div class="panel">
-        <h2>资金数据</h2>
-        <div class="chart-panel">
-          <div ref="fundsRef" class="funds-chart" role="img" aria-label="资金统计图"></div>
-          <el-empty
-            v-if="!dashboardLoading && !fundsData.length"
-            description="暂无可用资金数据"
-            :image-size="64"
-          />
+        <h2>账户余额（最多显示 5 个账户）</h2>
+        <div v-loading="funds.state.busy" class="chart-panel">
+          <div class="funds-chart" role="img" aria-label="资金统计图">
+            <DashboardGraphic v-if="funds.state.data?.rows.length" :model="funds.state.data" />
+          </div>
+          <el-empty v-if="funds.state.failed || funds.state.data?.rows.length === 0"
+            :description="funds.state.failed ? '账户余额加载失败' : '暂无可用资金数据'" :image-size="64">
+            <el-button v-if="funds.state.failed" @click="funds.refresh">重新加载</el-button>
+          </el-empty>
         </div>
       </div>
     </div>
@@ -777,16 +565,9 @@ button:enabled {
   font-weight: 630;
   color: var(--psi-ink);
 }
-.dashboard-empty {
-  grid-column: 1/-1;
-  font-size: 13px;
+p[role="alert"] {
   color: var(--psi-muted);
-}
-.total {
-  padding: 18px 0;
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--psi-accent);
+  font-size: 13px;
 }
 .asset-item {
   width: 100%;

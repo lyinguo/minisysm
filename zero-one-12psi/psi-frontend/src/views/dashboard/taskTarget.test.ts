@@ -18,6 +18,18 @@ describe('工作台待跟进', () => {
     expect(action).toMatchObject({ label, target: { path, query: { [key]: '71' } } })
   })
 
+  it.each([
+    ['entry','/other-inbound'], ['extry','/other-outbound'],
+    ['swap','/transfer-order'], ['count','/inventory-check']
+  ])('%s 按任务 ID 打开仓库单据并检查菜单', (kind,path) => {
+    const row = {...task, kind, stage: kind === 'count' ? '待盘点' : '待审核'}
+    expect(taskAction(row,true,new Set([path]))).toEqual({
+      label: kind === 'count' ? '去盘点' : '去审核', target: {path, query:{id:'71'}}
+    })
+    expect(taskAction(row, true, paths).target.path).toBe('/work-tasks')
+    expect(taskAction(row, false, new Set([path])).target.path).toBe('/work-tasks')
+  })
+
   it('同号单据按各自的 ID 定位', () => {
     const bill = { ...task, kind: 'sell' }
     expect(source(bill)?.query).toEqual({ number: 'CODE', sale: '71' })
