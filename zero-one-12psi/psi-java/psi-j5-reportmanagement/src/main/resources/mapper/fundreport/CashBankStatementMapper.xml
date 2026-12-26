@@ -1,157 +1,80 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.zeroone.star.reportmanagement.mapper.fundreport.CashBankStatementMapper">
+    <sql id="reportRows">
+        <!-- 账户期初加已过账流水。先计算账户内逐笔余额，再按日期或往来单位筛选，保留筛选范围外的结转。 -->
+        SELECT l.name, l.type, l.frame, COALESCE(l.customer_name, l.supplier_name, '') AS customer,
+               l.time, l.number, l.income, l.expend, l.balance, l.user_name AS user, l.data
+        FROM (
+            SELECT i.id, i.pid, i.time, d.type, d.number, d.data, d.user AS user_id,
+                   d.customer_id, d.supplier_id, c.name AS customer_name, s.name AS supplier_name,
+                   a.name, f.name AS frame, u.name AS user_name,
+                   CASE WHEN i.direction = 1 THEN i.money ELSE 0 END AS income,
+                   CASE WHEN i.direction = 0 THEN i.money ELSE 0 END AS expend,
+                   COALESCE(a.initial, 0) + SUM(CASE WHEN i.direction = 1 THEN i.money ELSE -i.money END)
+                       OVER (PARTITION BY i.pid ORDER BY i.time, i.id ROWS UNBOUNDED PRECEDING) AS balance
+            FROM account_info i
+            JOIN account a ON a.id = i.pid
+            JOIN (
+                SELECT 'sell' AS kind, '销售单' AS type, h.id, h.number, h.frame, h.user, h.data,
+                       h.customer AS customer_id, NULL AS supplier_id FROM sell h WHERE h.examine = 1
+                UNION ALL
+                SELECT 'sre', '销售退货单', h.id, h.number, h.frame, h.user, h.data,
+                       h.customer, NULL FROM sre h WHERE h.examine = 1
+                UNION ALL
+                SELECT 'buy', '采购单', h.id, h.number, h.frame, h.user, h.data,
+                       NULL, h.supplier FROM buy h WHERE h.examine = 1
+                UNION ALL
+                SELECT 'bre', '采购退货单', h.id, h.number, h.frame, h.user, h.data,
+                       NULL, h.supplier FROM bre h WHERE h.examine = 1
+                UNION ALL
+                SELECT 'imy', '收款单', h.id, h.number, h.frame, h.user, h.data,
+                       h.customer, NULL FROM imy h WHERE h.examine = 1
+                UNION ALL
+                SELECT 'omy', '付款单', h.id, h.number, h.frame, h.user, h.data,
+                       NULL, h.supplier FROM omy h WHERE h.examine = 1
+                UNION ALL
+                SELECT 'ice', '其他收入单', h.id, h.number, h.frame, h.user, h.data,
+                       h.customer, NULL FROM ice h WHERE h.examine = 1
+                UNION ALL
+                SELECT 'oce', '其他支出单', h.id, h.number, h.frame, h.user, h.data,
+                       NULL, h.supplier FROM oce h WHERE h.examine = 1
+                UNION ALL
+                SELECT 'allot', '转账单', h.id, h.number, h.frame, h.user, h.data,
+                       NULL, NULL FROM allot h WHERE h.examine = 1
+            ) d ON d.kind = i.type AND d.id = i.`class`
+            LEFT JOIN frame f ON f.id = d.frame
+            LEFT JOIN customer c ON c.id = d.customer_id
+            LEFT JOIN supplier s ON s.id = d.supplier_id
+            LEFT JOIN `user` u ON u.id = d.user
+        ) l
+        <where>
+            <if test="query.account != null and query.account != ''">
+                AND (l.pid = #{query.account} OR l.name = #{query.account})
+            </if>
+            <if test="query.customer != null and query.customer != ''">
+                AND (l.customer_id = #{query.customer} OR l.customer_name = #{query.customer})
+            </if>
+            <if test="query.supplier != null and query.supplier != ''">
+                AND (l.supplier_id = #{query.supplier} OR l.supplier_name = #{query.supplier})
+            </if>
+            <if test="query.user != null and query.user != ''">
+                AND (l.user_id = #{query.user} OR l.user_name = #{query.user})
+            </if>
+            <if test="query.startTime != null and query.startTime != ''">
+                AND l.time &gt;= #{query.startTime}
+            </if>
+            <if test="query.endTime != null and query.endTime != ''">
+                AND l.time &lt; DATE_ADD(DATE(#{query.endTime}), INTERVAL 1 DAY)
+            </if>
+        </where>
+        ORDER BY l.time DESC, l.id DESC
+    </sql>
 
     <select id="selectByQuery" resultType="com.zeroone.star.project.dto.j5.fundreport.CashBankStatementDTO">
-        SELECT
-            t.name,
-            t.type,
-            t.frame,
-            t.customer,
-            t.time,
-            t.number,
-            t.income,
-            t.expend,
-            t.balance,
-            t.user,
-            t.data
-        FROM (
-                 SELECT
-                     a.name AS name,
-                     '收款单' AS type,
-                     f.name AS frame,
-                     c.name AS customer,
-                     i.time AS time,
-                     i.number AS number,
-                     ii.money AS income,
-                     0 AS expend,
-                     a.balance AS balance,
-                     i.user AS user,
-                     ii.data AS data
-                 FROM imy i
-                          JOIN imy_info ii ON i.id = ii.pid
-                          JOIN account a ON ii.account = a.id
-                          JOIN customer c ON i.customer = c.id
-                          JOIN frame f ON i.frame = f.id
-                 WHERE 1 = 1
-                 <if test="query.customer != null and query.customer != ''">
-                    AND i.customer = #{query.customer}
-                 </if>
-
-                 UNION ALL
-
-                 SELECT
-                     a.name AS name,
-                     '付款单' AS type,
-                     f.name AS frame,
-                     s.name AS customer,
-                     o.time AS time,
-                     o.number AS number,
-                     0 AS income,
-                     oi.money AS expend,
-                     a.balance AS balance,
-                     o.user AS user,
-                     oi.data AS data
-                 FROM omy o
-                          JOIN omy_info oi ON o.id = oi.pid
-                          JOIN account a ON oi.account = a.id
-                          JOIN supplier s ON o.supplier = s.id
-                          JOIN frame f ON o.frame = f.id
-                 WHERE 1 = 1
-                <if test="query.supplier != null and query.supplier != ''">
-                    AND o.supplier = #{query.supplier}
-                </if>
-             ) AS t
-        WHERE 1=1
-        <if test="query.account != null and query.account != ''">
-            AND t.name = #{query.account}
-        </if>
-        <if test="query.startTime != null">
-            AND t.time >= #{query.startTime}
-        </if>
-        <if test="query.endTime != null">
-            AND t.time &lt;= #{query.endTime}
-        </if>
-        <if test="query.user != null and query.user != ''">
-            AND t.user = #{query.user}
-        </if>
-        ORDER BY t.time DESC
+        <include refid="reportRows"/>
     </select>
-
     <select id="selectAllByQuery" resultType="com.zeroone.star.project.dto.j5.fundreport.CashBankStatementDTO">
-        SELECT
-        t.name,
-        t.type,
-        t.frame,
-        t.customer,
-        t.time,
-        t.number,
-        t.income,
-        t.expend,
-        t.balance,
-        t.user,
-        t.data
-        FROM (
-        SELECT
-        a.name AS name,
-        '收款单' AS type,
-        f.name AS frame,
-        c.name AS customer,
-        i.time AS time,
-        i.number AS number,
-        ii.money AS income,
-        0 AS expend,
-        a.balance AS balance,
-        i.user AS user,
-        ii.data AS data
-        FROM imy i
-        JOIN imy_info ii ON i.id = ii.pid
-        JOIN account a ON ii.account = a.id
-        JOIN customer c ON i.customer = c.id
-        JOIN frame f ON i.frame = f.id
-        WHERE 1 = 1
-        <if test="query.customer != null and query.customer != ''">
-            AND i.customer = #{query.customer}
-        </if>
-
-        UNION ALL
-
-        SELECT
-        a.name AS name,
-        '付款单' AS type,
-        f.name AS frame,
-        s.name AS customer,
-        o.time AS time,
-        o.number AS number,
-        0 AS income,
-        oi.money AS expend,
-        a.balance AS balance,
-        o.user AS user,
-        oi.data AS data
-        FROM omy o
-        JOIN omy_info oi ON o.id = oi.pid
-        JOIN account a ON oi.account = a.id
-        JOIN supplier s ON o.supplier = s.id
-        JOIN frame f ON o.frame = f.id
-        WHERE 1 = 1
-        <if test="query.supplier != null and query.supplier != ''">
-            AND o.supplier = #{query.supplier}
-        </if>
-        ) AS t
-        WHERE 1=1
-        <if test="query.account != null and query.account != ''">
-            AND t.name = #{query.account}
-        </if>
-        <if test="query.startTime != null">
-            AND t.time >= #{query.startTime}
-        </if>
-        <if test="query.endTime != null">
-            AND t.time &lt;= #{query.endTime}
-        </if>
-        <if test="query.user != null and query.user != ''">
-            AND t.user = #{query.user}
-        </if>
-        ORDER BY t.time DESC
+        <include refid="reportRows"/>
     </select>
-
 </mapper>

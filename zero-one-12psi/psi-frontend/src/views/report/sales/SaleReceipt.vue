@@ -3,10 +3,11 @@
     <!-- 操作按钮 -->
     <div class="operation-bar">
       <div class="operation-left">
-        <!-- 直接使用 GoodSearch 组件的搜索弹�?-->
         <GoodSearch
           v-model="goodSearchForm"
           :config="goodSearchConfig"
+          :default-days="0"
+          track-picker-ids
           @search="handleSearch"
           class="good-search-custom"
         />
@@ -24,12 +25,12 @@
       </div>
     </div>
 
-    <el-divider class="custom-divider" />
+    <p class="report-note">只看已审核单据。已收含后续核销，退货和退款以负数冲减。</p>
 
     <!-- 表格区域 - 占据主要空间 -->
     <div class="table-container">
       <el-table :data="tableData" style="width: 100%" v-loading="loading" border class="grid-table">
-        <!-- 单据类型�?-->
+
         <el-table-column prop="orderType" label="单据类型" width="120" align="center">
           <template #default="scope">
             {{ scope.row.orderType }}
@@ -43,7 +44,6 @@
           </template>
         </el-table-column>
 
-        <!-- 客户�?-->
         <el-table-column prop="customerName" label="客户" width="150">
           <template #default="scope">
             {{ scope.row.customerName }}
@@ -58,7 +58,7 @@
         </el-table-column>
 
         <!-- 单据编号 -->
-        <el-table-column prop="orderNo" label="单据编号" width="150">
+        <el-table-column prop="orderNo" label="单据编号" min-width="205">
           <template #default="scope">
             {{ scope.row.orderNo }}
           </template>
@@ -83,13 +83,12 @@
         </el-table-column>
 
         <!-- 单据收款 -->
-        <el-table-column prop="receivedAmount" label="单据收款" width="120" align="right">
+        <el-table-column prop="receivedAmount" label="已收 / 退款" width="120" align="right">
           <template #default="scope">
             {{ formatCurrency(scope.row.receivedAmount) }}
           </template>
         </el-table-column>
 
-        <!-- 应收款余�?-->
         <el-table-column prop="receivableBalance" label="应收款余额" width="130" align="right">
           <template #default="scope">
             <span class="receivable-balance">
@@ -98,14 +97,12 @@
           </template>
         </el-table-column>
 
-        <!-- 收款�?-->
         <el-table-column prop="receiptRate" label="收款率" width="100" align="center">
           <template #default="scope">
-            <el-progress :percentage="scope.row.receiptRate" :show-text="true" />
+            {{ scope.row.receiptRate }}%
           </template>
         </el-table-column>
 
-        <!-- 核销状�?-->
         <el-table-column prop="writeOffStatus" label="核销状态" width="120" align="center">
           <template #default="scope">
             {{ scope.row.writeOffStatus }}
@@ -135,7 +132,7 @@
         </div>
         <div class="amount-summary">
           <div class="amount-item">
-            <span class="amount-label">应收款总余额：</span>
+            <span class="amount-label">本页应收余额</span>
             <span class="amount-value receivable-amount">{{
               formatCurrency(receivableTotalBalance)
             }}</span>
@@ -160,27 +157,11 @@ import {
 import type {
   SalesReceiptUsingGetParams,
   SalesReceiptOpenApiExportUsingGetParams,
-  PageDTO13
+  Pinyin_14
 } from '@/apis/report/sales/types'
 
-// ===================== 1. 行数据类型（使用页面自己的命名） =====================
-interface SalesReceiptRow {
-  id?: number | string
-  orderType: string // 单据类型  �?后端：type
-  orgName: string // 所属组�? �?后端：frame
-  customerName: string // 客户      �?后端：customer
-  orderDate: string // 单据时间  �?后端：time
-  orderNo: string | number // 单据编号  �?后端：number
-  orderAmount: number // 单据金额  �?后端：total
-  actualAmount: number // 实际金额  �?后端：actual
-  receivedAmount: number // 单据收款  �?后端：invoiceCollection
-  receivableBalance: number // 应收款余额← 后端：accountsReceivableBalance
-  receiptRate: number // 收款�?   �?后端：collectionRate
-  writeOffStatus: string // 核销状态文本：未核销/部分核销/已核销 �?后端：nucleus(0/1/2)
-  remark: string // 备注信息  �?后端：data
-}
+import { downloadExportBlob, unwrapPage } from '@/utils/reportMappers'
 
-// ===================== 2. GoodSearch 配置 =====================
 const goodSearchConfig = ref<GoodSearchConfig>({
   inline: true, // 内联模式
   showGoods: false,
@@ -227,47 +208,38 @@ const goodSearchForm = ref<SearchFormData>({
   writeOffStatus: ''
 })
 
-// ===================== 3. 表格 & 分页状态
-// =====================
 const tableData = ref<SalesReceiptRow[]>([])
 const currentPage = ref(1)
 const pageSize = ref(10)
 const total = ref(0)
 const loading = ref(false)
 
-// ===================== 4. 工具函数 =====================
 const formatCurrency = (value: number | string | null | undefined) => {
   const num = Number(value) || 0
   return (
     '¥' +
     num.toLocaleString('zh-CN', {
       minimumFractionDigits: 2,
-      maximumFractionDigits: 2
+      maximumFractionDigits: 4
     })
   )
 }
 
-//  销售退货单金额为红色，销售单为绿�
 const getAmountClass = (row: SalesReceiptRow) => {
   return row.orderType === '销售退货单' ? 'negative-amount' : 'positive-amount'
 }
 
-//  当前页应收款总余�
 const receivableTotalBalance = computed(() => {
   return tableData.value.reduce((sum, item) => sum + (Number(item.receivableBalance) || 0), 0)
 })
 
-//  为了不改 template，这里让 pagedTableData 直接等于接口返回的数�
-const pagedTableData = computed(() => tableData.value)
-
-// 前端搜索字段 �?后端查询参数适配
 const buildSearchParams = (): Partial<SalesReceiptUsingGetParams> => {
   const params: Partial<SalesReceiptUsingGetParams> = {}
   const form = goodSearchForm.value
 
   // 客户
   if (form.customer) {
-    params.customer = form.customer as string
+    params.customer = String(form.customerId || form.customer)
   }
 
   // 单据编号
@@ -275,7 +247,6 @@ const buildSearchParams = (): Partial<SalesReceiptUsingGetParams> => {
     params.number = form.number as string
   }
 
-  // 单据开�?结束时间
   if (form.startTime) {
     params.begintime = form.startTime as string
   }
@@ -288,7 +259,6 @@ const buildSearchParams = (): Partial<SalesReceiptUsingGetParams> => {
     params.type = form.orderType as string
   }
 
-  // 核销状态：文案 �?数字 0/1/2
   if (form.writeOffStatus) {
     let nucleus: 0 | 1 | 2 | undefined
     if (form.writeOffStatus === '未核销') nucleus = 0
@@ -303,7 +273,9 @@ const buildSearchParams = (): Partial<SalesReceiptUsingGetParams> => {
   return params
 }
 
-const mapBackendRowToItem = (item: any, index: number): SalesReceiptRow => {
+type SalesReceiptRow = ReturnType<typeof mapBackendRowToItem>
+
+function mapBackendRowToItem(item: Pinyin_14) {
   const nucleus = item.nucleus as 0 | 1 | 2 | undefined
   let writeOffStatus = ''
   if (nucleus === 0) writeOffStatus = '未核销'
@@ -311,11 +283,10 @@ const mapBackendRowToItem = (item: any, index: number): SalesReceiptRow => {
   else if (nucleus === 2) writeOffStatus = '已核销'
 
   return {
-    id: item.id ?? index,
     orderType: item.type ?? '',
     orgName: item.frame ?? '',
     customerName: item.customer ?? '',
-    orderDate: item.time ?? '',
+    orderDate: item.time?.slice(0, 10) ?? '',
     orderNo: item.number ?? '',
     orderAmount: item.total ?? 0,
     actualAmount: item.actual ?? 0,
@@ -327,68 +298,38 @@ const mapBackendRowToItem = (item: any, index: number): SalesReceiptRow => {
   }
 }
 
-// ===================== 5. 调用查询接口，做字段映射 =====================
+// 连续筛选或翻页时，较早的请求可能更晚返回。
+let requestId = 0
 const fetchTableData = async () => {
+  const id = ++requestId
   loading.value = true
   try {
     const params: SalesReceiptUsingGetParams = {
       pageIndex: currentPage.value,
       pageSize: pageSize.value,
-      ...(buildSearchParams() as any)
+      ...buildSearchParams()
     }
 
     const res = await salesReceiptUsingGet({ params })
-    const anyRes: any = res
-
-    let pageWrapper: PageDTO13 | undefined
-
-    if (anyRes?.data?.data?.rows || anyRes?.data?.data?.total != null) {
-      pageWrapper = anyRes.data.data as PageDTO13
-    } else if (anyRes?.data?.rows || anyRes?.data?.total != null) {
-      pageWrapper = anyRes.data as PageDTO13
-    } else if (anyRes?.rows || anyRes?.total != null) {
-      pageWrapper = anyRes as PageDTO13
-    } else {
-      console.warn('【销售收款表】未识别的分页结构', anyRes)
-    }
-
-    const rows = pageWrapper?.rows ?? []
-    const totalCount = pageWrapper?.total ?? 0
-
-    tableData.value = rows.map((item: any, index: number) => mapBackendRowToItem(item, index))
-    total.value = totalCount
+    if (id !== requestId) return
+    const { rows, total: count } = unwrapPage(res as { code?: number; data?: { rows?: Pinyin_14[]; total?: number }; message?: string })
+    tableData.value = rows.map(item => mapBackendRowToItem(item as Pinyin_14))
+    total.value = count
   } catch (error: any) {
+    if (id !== requestId) return
     console.error('获取销售收款表失败', error)
     ElMessage.error(error?.message || '获取销售收款表失败')
     tableData.value = []
     total.value = 0
   } finally {
-    loading.value = false
+    if (id === requestId) loading.value = false
   }
 }
 
-// ===================== 6. 搜索 / 刷新 / 分页 =====================
-
-// GoodSearch 搜索回调
 const handleSearch = (formData: SearchFormData) => {
-  Object.assign(goodSearchForm.value, formData)
+  goodSearchForm.value = formData
   currentPage.value = 1
-  fetchTableData()
-  ElMessage.success('数据已刷新')
-}
-
-// 重置搜索条件
-const handleResetSearch = () => {
-  Object.assign(goodSearchForm.value, {
-    customer: null,
-    number: '',
-    startTime: '',
-    endTime: '',
-    orderType: '',
-    writeOffStatus: ''
-  })
-  ElMessage.info('已重置搜索条件')
-  ElMessage.success('数据已刷新')
+  return fetchTableData()
 }
 
 const handleRefresh = async () => {
@@ -413,41 +354,20 @@ const handleExport = async () => {
 
     const commonParams = buildSearchParams()
     const params: SalesReceiptOpenApiExportUsingGetParams = {
-      // 一般导出用“当前条件下的所有数据”，所以给个大 pageSize
-      pageIndex: 1,
-      pageSize: 99999,
-      ...(commonParams as any)
+        pageIndex: 1,
+      pageSize: pageSize.value,
+      ...commonParams
     }
 
     const res = await salesReceiptOpenApiExportUsingGet({ params })
-    const anyRes: any = res
-
-    const blob: Blob =
-      anyRes instanceof Blob
-        ? anyRes
-        : anyRes?.data instanceof Blob
-          ? anyRes.data
-          : new Blob([anyRes], {
-              type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-            })
-
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `销售收款表_${new Date().toISOString().split('T')[0]}.xlsx`
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    URL.revokeObjectURL(url)
-
-    ElMessage.success('数据已刷新')
+    downloadExportBlob(res, `销售收款表_${new Date().toISOString().split('T')[0]}.xlsx`)
+    ElMessage.success('销售收款表已导出')
   } catch (error: any) {
     console.error('导出销售收款表失败', error)
     ElMessage.error(error?.message || '导出销售收款表失败')
   }
 }
 
-// ===================== 8. 初始化
 onMounted(() => {
   fetchTableData()
 })
@@ -463,7 +383,6 @@ onMounted(() => {
   background: #f5f7fa;
 }
 
-/* 操作栏样�?*/
 .operation-bar {
   display: flex;
   justify-content: space-between;
@@ -483,16 +402,25 @@ onMounted(() => {
   padding: 0 16px;
 }
 
+.operation-left {
+  flex: 1;
+  min-width: 0;
+}
+
+.operation-right {
+  flex: none;
+}
+
 .action-btn {
   display: flex;
   align-items: center;
   gap: 4px;
 }
 
-/* 分割线样�?*/
-.custom-divider {
-  margin: 8px 0;
-  border-color: #e4e7ed;
+.report-note {
+  margin: 10px 0;
+  color: var(--el-text-color-regular);
+  font-size: 13px;
 }
 
 /* 表格容器 - 占据剩余空间 */
@@ -512,9 +440,6 @@ onMounted(() => {
   flex: 1;
 }
 
-:deep(.el-table .el-table__row) {
-  cursor: pointer;
-}
 
 /* 网状表格样式 */
 :deep(.grid-table) {
@@ -534,8 +459,8 @@ onMounted(() => {
 }
 
 /* 金额样式 */
-/* .positive-amount {
-  color: #67c23a;
+.positive-amount {
+  color: var(--el-text-color-primary);
   font-weight: 600;
 }
 
@@ -545,9 +470,9 @@ onMounted(() => {
 }
 
 .receivable-balance {
-  color: #e6a23c;
+  color: var(--el-text-color-primary);
   font-weight: 600;
-} */
+}
 
 /* 分页容器样式 */
 .pagination-container {
@@ -613,7 +538,6 @@ onMounted(() => {
   gap: 4px;
 }
 
-/* 响应式设�?*/
 @media (max-width: 768px) {
   .sys.area {
     padding: 8px;
@@ -647,7 +571,6 @@ onMounted(() => {
   }
 }
 
-/* 美化滚动�?*/
 :deep(.el-table__body-wrapper)::-webkit-scrollbar {
   width: 6px;
   height: 6px;

@@ -1,211 +1,61 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.zeroone.star.reportmanagement.mapper.fundreport.OtherIncomeExpenditureDetailMapper">
-
-    <select id="selectOtherIncomeExpenditureDetail"
-            resultType="com.zeroone.star.project.dto.j5.fundreport.OtherIncomeExpenditureDetailDTO">
-        -- 其他收入单
-        SELECT
-        '其它收入单' AS documentType,
-        f.name AS frame,
-        COALESCE(c.name, '') AS counterparty,
-        DATE_FORMAT(ice.time, '%Y-%m-%d') AS dateTime,
-        ice.number AS documentNumber,
-        COALESCE(iet.name, '') AS category,
-        ice.total AS income,
-        0 AS expenditure,
-        a.name AS settlementAccount,
-        COALESCE(ice.data, '') AS remark
-        FROM ice
-        LEFT JOIN frame f ON ice.frame = f.id
-        LEFT JOIN customer c ON ice.customer = c.id
-        LEFT JOIN account a ON ice.account = a.id
-        LEFT JOIN ice_info ii ON ice.id = ii.pid
-        LEFT JOIN iet ON ii.iet = iet.id
+    <sql id="reportRows">
+        <!-- 一行对应一个收支明细，按行金额统计，避免多类别时重复累计整单。 -->
+        SELECT d.document_type AS documentType, f.name AS frame, d.counterparty,
+               DATE_FORMAT(d.time, '%Y-%m-%d') AS dateTime, d.number AS documentNumber,
+               COALESCE(t.name, '') AS category, d.income, d.expenditure, a.name AS settlementAccount,
+               CONCAT_WS(' / ', NULLIF(d.remark, ''), NULLIF(d.line_remark, '')) AS remark
+        FROM (
+            SELECT 'ice' AS kind, '其他收入单' AS document_type, h.frame, COALESCE(c.name, '') AS counterparty,
+                   h.time, h.number, h.account, h.data AS remark, i.id, i.iet, i.data AS line_remark,
+                   i.money AS income, 0 AS expenditure
+            FROM ice h
+            JOIN ice_info i ON i.pid = h.id
+            LEFT JOIN customer c ON c.id = h.customer
+            WHERE h.examine = 1
+            UNION ALL
+            SELECT 'oce', '其他支出单', h.frame, COALESCE(s.name, ''), h.time, h.number, h.account,
+                   h.data, i.id, i.iet, i.data, 0, i.money
+            FROM oce h
+            JOIN oce_info i ON i.pid = h.id
+            LEFT JOIN supplier s ON s.id = h.supplier
+            WHERE h.examine = 1
+        ) d
+        LEFT JOIN frame f ON f.id = d.frame
+        LEFT JOIN account a ON a.id = d.account
+        LEFT JOIN iet t ON t.id = d.iet
         <where>
             <if test="query.startTime != null and query.startTime != ''">
-                AND DATE(ice.time) >= #{query.startTime}
+                AND d.time &gt;= #{query.startTime}
             </if>
-
             <if test="query.endTime != null and query.endTime != ''">
-                AND DATE(ice.time) &lt;= #{query.endTime}
+                AND d.time &lt; DATE_ADD(DATE(#{query.endTime}), INTERVAL 1 DAY)
             </if>
-
             <if test="query.documentType != null and query.documentType != ''">
-                AND '其它收入单' LIKE CONCAT('%', #{query.documentType}, '%')
+                AND (d.kind = #{query.documentType} OR d.document_type LIKE CONCAT('%', REPLACE(#{query.documentType}, '其它', '其他'), '%'))
             </if>
-
             <if test="query.documentNumber != null and query.documentNumber != ''">
-                AND ice.number LIKE CONCAT('%', #{query.documentNumber}, '%')
+                AND d.number LIKE CONCAT('%', #{query.documentNumber}, '%')
             </if>
-
             <if test="query.category != null and query.category != ''">
-                AND iet.name LIKE CONCAT('%', #{query.category}, '%')
+                AND (d.iet = #{query.category} OR t.name LIKE CONCAT('%', #{query.category}, '%'))
             </if>
-
             <if test="query.settlementAccount != null and query.settlementAccount != ''">
-                AND a.name LIKE CONCAT('%', #{query.settlementAccount}, '%')
+                AND (d.account = #{query.settlementAccount} OR a.name = #{query.settlementAccount})
             </if>
-
             <if test="query.remark != null and query.remark != ''">
-                AND ice.data LIKE CONCAT('%', #{query.remark}, '%')
+                AND (d.remark LIKE CONCAT('%', #{query.remark}, '%') OR d.line_remark LIKE CONCAT('%', #{query.remark}, '%'))
             </if>
         </where>
+        ORDER BY d.time DESC, d.number, d.kind, d.id
+    </sql>
 
-        UNION ALL
-
-        -- 其他支出单
-        SELECT
-        '其它支出单' AS documentType,
-        f.name AS frame,
-        COALESCE(s.name, '') AS counterparty,
-        DATE_FORMAT(oce.time, '%Y-%m-%d') AS dateTime,
-        oce.number AS documentNumber,
-        COALESCE(iet.name, '') AS category,
-        0 AS income,
-        oce.total AS expenditure,
-        a.name AS settlementAccount,
-        COALESCE(oce.data, '') AS remark
-        FROM oce
-        LEFT JOIN frame f ON oce.frame = f.id
-        LEFT JOIN supplier s ON oce.supplier = s.id
-        LEFT JOIN account a ON oce.account = a.id
-        LEFT JOIN oce_info oi ON oce.id = oi.pid
-        LEFT JOIN iet ON oi.iet = iet.id
-        <where>
-            <if test="query.startTime != null and query.startTime != ''">
-                AND DATE(oce.time) >= #{query.startTime}
-            </if>
-
-            <if test="query.endTime != null and query.endTime != ''">
-                AND DATE(oce.time) &lt;= #{query.endTime}
-            </if>
-
-            <if test="query.documentType != null and query.documentType != ''">
-                AND '其它支出单' LIKE CONCAT('%', #{query.documentType}, '%')
-            </if>
-
-            <if test="query.documentNumber != null and query.documentNumber != ''">
-                AND oce.number LIKE CONCAT('%', #{query.documentNumber}, '%')
-            </if>
-
-            <if test="query.category != null and query.category != ''">
-                AND iet.name LIKE CONCAT('%', #{query.category}, '%')
-            </if>
-
-            <if test="query.settlementAccount != null and query.settlementAccount != ''">
-                AND a.name LIKE CONCAT('%', #{query.settlementAccount}, '%')
-            </if>
-
-            <if test="query.remark != null and query.remark != ''">
-                AND oce.data LIKE CONCAT('%', #{query.remark}, '%')
-            </if>
-        </where>
-
-        ORDER BY dateTime DESC
+    <select id="selectOtherIncomeExpenditureDetail" resultType="com.zeroone.star.project.dto.j5.fundreport.OtherIncomeExpenditureDetailDTO">
+        <include refid="reportRows"/>
     </select>
-
-    <select id="selectAllForExport"
-            resultType="com.zeroone.star.project.dto.j5.fundreport.OtherIncomeExpenditureDetailDTO">
-        -- 其他收入单
-        SELECT
-        '其它收入单' AS documentType,
-        f.name AS frame,
-        COALESCE(c.name, '') AS counterparty,
-        DATE_FORMAT(ice.time, '%Y-%m-%d') AS dateTime,
-        ice.number AS documentNumber,
-        COALESCE(iet.name, '') AS category,
-        ice.total AS income,
-        0 AS expenditure,
-        a.name AS settlementAccount,
-        COALESCE(ice.data, '') AS remark
-        FROM ice
-        LEFT JOIN frame f ON ice.frame = f.id
-        LEFT JOIN customer c ON ice.customer = c.id
-        LEFT JOIN account a ON ice.account = a.id
-        LEFT JOIN ice_info ii ON ice.id = ii.pid
-        LEFT JOIN iet ON ii.iet = iet.id
-        <where>
-            <if test="query.startTime != null and query.startTime != ''">
-                AND DATE(ice.time) >= #{query.startTime}
-            </if>
-
-            <if test="query.endTime != null and query.endTime != ''">
-                AND DATE(ice.time) &lt;= #{query.endTime}
-            </if>
-
-            <if test="query.documentType != null and query.documentType != ''">
-                AND '其它收入单' LIKE CONCAT('%', #{query.documentType}, '%')
-            </if>
-
-            <if test="query.documentNumber != null and query.documentNumber != ''">
-                AND ice.number LIKE CONCAT('%', #{query.documentNumber}, '%')
-            </if>
-
-            <if test="query.category != null and query.category != ''">
-                AND iet.name LIKE CONCAT('%', #{query.category}, '%')
-            </if>
-
-            <if test="query.settlementAccount != null and query.settlementAccount != ''">
-                AND a.name LIKE CONCAT('%', #{query.settlementAccount}, '%')
-            </if>
-
-            <if test="query.remark != null and query.remark != ''">
-                AND ice.data LIKE CONCAT('%', #{query.remark}, '%')
-            </if>
-        </where>
-
-        UNION ALL
-
-        -- 其他支出单
-        SELECT
-        '其它支出单' AS documentType,
-        f.name AS frame,
-        COALESCE(s.name, '') AS counterparty,
-        DATE_FORMAT(oce.time, '%Y-%m-%d') AS dateTime,
-        oce.number AS documentNumber,
-        COALESCE(iet.name, '') AS category,
-        0 AS income,
-        oce.total AS expenditure,
-        a.name AS settlementAccount,
-        COALESCE(oce.data, '') AS remark
-        FROM oce
-        LEFT JOIN frame f ON oce.frame = f.id
-        LEFT JOIN supplier s ON oce.supplier = s.id
-        LEFT JOIN account a ON oce.account = a.id
-        LEFT JOIN oce_info oi ON oce.id = oi.pid
-        LEFT JOIN iet ON oi.iet = iet.id
-        <where>
-            <if test="query.startTime != null and query.startTime != ''">
-                AND DATE(oce.time) >= #{query.startTime}
-            </if>
-
-            <if test="query.endTime != null and query.endTime != ''">
-                AND DATE(oce.time) &lt;= #{query.endTime}
-            </if>
-
-            <if test="query.documentType != null and query.documentType != ''">
-                AND '其它支出单' LIKE CONCAT('%', #{query.documentType}, '%')
-            </if>
-
-            <if test="query.documentNumber != null and query.documentNumber != ''">
-                AND oce.number LIKE CONCAT('%', #{query.documentNumber}, '%')
-            </if>
-
-            <if test="query.category != null and query.category != ''">
-                AND iet.name LIKE CONCAT('%', #{query.category}, '%')
-            </if>
-
-            <if test="query.settlementAccount != null and query.settlementAccount != ''">
-                AND a.name LIKE CONCAT('%', #{query.settlementAccount}, '%')
-            </if>
-
-            <if test="query.remark != null and query.remark != ''">
-                AND oce.data LIKE CONCAT('%', #{query.remark}, '%')
-            </if>
-        </where>
-
-        ORDER BY dateTime DESC
+    <select id="selectAllForExport" resultType="com.zeroone.star.project.dto.j5.fundreport.OtherIncomeExpenditureDetailDTO">
+        <include refid="reportRows"/>
     </select>
-
 </mapper>

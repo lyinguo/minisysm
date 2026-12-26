@@ -1,165 +1,48 @@
-<?xml version="1.0" encoding="UTF-8" ?>
-<!DOCTYPE mapper
-        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
-        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
-
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.zeroone.star.reportmanagement.mapper.salesreport.SalesReceiptMapper">
+    <sql id="reportRows">
+        <!-- 核销表包括开单收款及后续收款，不能再加上单头的预收金额。退货按相反方向冲减。 -->
+        SELECT d.type, f.name AS frame, c.name AS customer, d.time, d.number, d.total, d.actual,
+               d.paid AS invoice_collection, d.actual - d.paid AS accounts_receivable_balance,
+               CASE WHEN d.actual = 0 THEN 0 ELSE ROUND(100 * d.paid / d.actual, 2) END AS collection_rate,
+               d.nucleus, d.data
+        FROM (
+            SELECT '销售单' AS type, h.id, h.frame, h.customer, h.time, h.number, h.total, h.actual,
+                   COALESCE((SELECT SUM(b.money) FROM sell_bill b WHERE b.pid = h.id), h.money, 0) AS paid,
+                   h.nucleus, h.data
+            FROM sell h WHERE h.examine = 1
+            UNION ALL
+            SELECT '销售退货单', h.id, h.frame, h.customer, h.time, h.number, -h.total, -h.actual,
+                   -COALESCE((SELECT SUM(b.money) FROM sre_bill b WHERE b.pid = h.id), h.money, 0),
+                   h.nucleus, h.data
+            FROM sre h WHERE h.examine = 1
+        ) d
+        LEFT JOIN frame f ON f.id = d.frame
+        LEFT JOIN customer c ON c.id = d.customer
+        <where>
+            <if test="query.customer != null and query.customer != ''">
+                AND (d.customer = #{query.customer} OR c.name LIKE CONCAT('%', #{query.customer}, '%'))
+            </if>
+            <if test="query.number != null and query.number != ''">
+                AND d.number LIKE CONCAT('%', #{query.number}, '%')
+            </if>
+            <if test="query.begintime != null and query.begintime != ''">
+                AND d.time &gt;= #{query.begintime}
+            </if>
+            <if test="query.endtime != null and query.endtime != ''">
+                AND d.time &lt; DATE_ADD(DATE(#{query.endtime}), INTERVAL 1 DAY)
+            </if>
+            <if test="query.nucleus != null">AND d.nucleus = #{query.nucleus}</if>
+            <if test="query.type != null and query.type != ''">AND d.type = #{query.type}</if>
+        </where>
+        ORDER BY d.time DESC, d.number, d.type, d.id
+    </sql>
 
     <select id="selectSalesReceipt" resultType="com.zeroone.star.project.dto.j5.salesreport.SalesReceiptDTO">
-        select
-        type,
-        id,
-        frame,
-        customer,
-        time,
-        number,
-        total,
-        actual,
-        money as invoice_collection,
-        money - actual as accounts_receivable_balance,
-        (money / actual) * 100 as collection_rate,
-        nucleus,
-        data
-        from (
-        select
-        '销售单' as type,
-        sell.id,
-        frame.name as 'frame',
-        customer.name as 'customer',
-        sell.time,
-        sell.number,
-        sell.total,
-        sell.actual,
-        sell.money,
-        sell.nucleus,
-        sell.data
-
-        from sell
-        left join frame on sell.frame = frame.id
-        left join customer on sell.customer = customer.id
-        where examine = 1
-
-        union all
-
-        select
-        '销售退货单' as type,
-        sre.id,
-        frame.name as 'frame',
-        customer.name as 'customer',
-        sre.time,
-        sre.number,
-        sre.total,
-        sre.actual,
-        sre.money,
-        sre.nucleus,
-        sre.data
-
-        from sre
-        left join frame on sre.frame = frame.id
-        left join customer on sre.customer = customer.id
-        where examine = 1
-        ) as sales_receipt
-
-        <where>
-            <if test="query.customer != null and query.customer != ''">
-                and customer like concat('%', #{query.customer}, '%')
-            </if>
-            <if test="query.number != null and query.number != ''">
-                and number = #{query.number}
-            </if>
-            <if test="query.begintime != null and query.begintime != ''">
-                and time &gt;= #{query.begintime}
-            </if>
-            <if test="query.endtime != null and query.endtime != ''">
-                and time &lt;= #{query.endtime}
-            </if>
-            <if test="query.nucleus != null">
-                and nucleus = #{query.nucleus}
-            </if>
-            <if test="query.type != null and query.type != ''">
-                and type = #{query.type}
-            </if>
-        </where>
-        order by time desc
+        <include refid="reportRows"/>
     </select>
-
-
-    <select id="selectAllWithCondition"
-            resultType="com.zeroone.star.project.dto.j5.salesreport.SalesReceiptDTO">
-        select
-        type,
-        id,
-        frame,
-        customer,
-        time,
-        number,
-        total,
-        actual,
-        money as invoice_collection,
-        money - actual as accounts_receivable_balance,
-        (money / actual) * 100 as collection_rate,
-        nucleus,
-        data
-        from (
-        select
-        '销售单' as type,
-        sell.id,
-        frame.name as 'frame',
-        customer.name as 'customer',
-        sell.time,
-        sell.number,
-        sell.total,
-        sell.actual,
-        sell.money,
-        sell.nucleus,
-        sell.data
-
-        from sell
-        left join frame on sell.frame = frame.id
-        left join customer on sell.customer = customer.id
-        where examine = 1
-
-        union all
-
-        select
-        '销售退货单' as type,
-        sre.id,
-        frame.name as 'frame',
-        customer.name as 'customer',
-        sre.time,
-        sre.number,
-        sre.total,
-        sre.actual,
-        sre.money,
-        sre.nucleus,
-        sre.data
-
-        from sre
-        left join frame on sre.frame = frame.id
-        left join customer on sre.customer = customer.id
-        where examine = 1
-        ) as sales_receipt
-
-        <where>
-            <if test="query.customer != null and query.customer != ''">
-                and customer like concat('%', #{query.customer}, '%')
-            </if>
-            <if test="query.number != null and query.number != ''">
-                and number = #{query.number}
-            </if>
-            <if test="query.begintime != null and query.begintime != ''">
-                and time &gt;= #{query.begintime}
-            </if>
-            <if test="query.endtime != null and query.endtime != ''">
-                and time &lt;= #{query.endtime}
-            </if>
-            <if test="query.nucleus != null">
-                and nucleus = #{query.nucleus}
-            </if>
-            <if test="query.type != null and query.type != ''">
-                and type = #{query.type}
-            </if>
-        </where>
-        order by time desc
+    <select id="selectAllWithCondition" resultType="com.zeroone.star.project.dto.j5.salesreport.SalesReceiptDTO">
+        <include refid="reportRows"/>
     </select>
 </mapper>

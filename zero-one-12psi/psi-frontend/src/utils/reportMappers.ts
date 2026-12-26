@@ -1,12 +1,13 @@
 /** 现金银行报表行映射 */
 export function mapCashBankRow(item: Record<string, unknown>, index: number) {
   return {
-    key: String(item.number ?? index),
+    // 转账两端和分账户收款会共用单据编号。
+    key: [item.number, item.name, index].join(':'),
     name: String(item.name ?? ''),
     extension: { type: String(item.type ?? '') },
     sourceData: {
       frameData: { name: String(item.frame ?? '') },
-      time: item.time ? String(item.time).slice(0, 10) : '',
+      time: item.time ? String(item.time).replace('T', ' ').slice(0, 19) : '',
       number: String(item.number ?? ''),
       userData: { name: String(item.user ?? '') },
       data: String(item.data ?? '')

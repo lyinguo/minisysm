@@ -21,9 +21,10 @@ public interface SalesReceiptMapper {
      * 带分页的条件查询
      * @param page 分页信息
      * @param query 查询条件
-     * @return 返回分页后的销售订单跟踪 DTO 列表，封装在 Page 对象中
+     * @return 销售收款分页明细
      */
-    Page<SalesReceiptDTO> selectSalesReceipt(Page<SalesReceiptDTO> page, SalesReceiptQuery query);
+    Page<SalesReceiptDTO> selectSalesReceipt(@Param("page") Page<SalesReceiptDTO> page,
+                                             @Param("query") SalesReceiptQuery query);
 
     /**
      * 不带分页的条件查询
