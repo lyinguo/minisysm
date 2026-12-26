@@ -1,5 +1,5 @@
 <template>
-  <section class="purchase-entry" aria-label="统一采购">
+  <section ref="entry" class="purchase-entry" aria-label="统一采购">
     <section v-if="saved.length" ref="savedPanel" class="panel" aria-label="已生成采购订单">
       <PurchaseBatchResult :batch-number="savedNumber" :orders="saved" @new-order="startNext" />
     </section>
@@ -11,24 +11,32 @@
         >
       </div>
       <el-form class="entry-header" label-position="top" :disabled="saving">
-        <el-form-item :label="groups.length > 1 ? '本次采购主编号' : '采购订单编号'">
+        <el-form-item :label="groups.length > 1 ? '本次采购主编号' : '采购订单编号'"
+          v-bind="fieldState(headerErrors.documentNumber, 'documentNumber')">
           <el-input readonly :title="header.documentNumber" :model-value="header.documentNumber" maxlength="28" placeholder="自动生成" />
+          <span v-if="headerErrors.documentNumber" id="booking-documentNumber" class="field-message">{{ headerErrors.documentNumber }}</span>
         </el-form-item>
-        <el-form-item label="单据日期">
+        <el-form-item label="单据日期" required
+          v-bind="fieldState(headerErrors.documentDate, 'documentDate')">
           <el-date-picker
             v-model="header.documentDate"
+            :automatic-dropdown="!headerErrors.documentDate"
             value-format="YYYY-MM-DD"
             type="date"
             placeholder="单据日期"
           />
+          <span v-if="headerErrors.documentDate" id="booking-documentDate" class="field-message">{{ headerErrors.documentDate }}</span>
         </el-form-item>
-        <el-form-item label="预计到货日期">
+        <el-form-item label="预计到货日期" required
+          v-bind="fieldState(headerErrors.arrivalDate, 'arrivalDate')">
           <el-date-picker
             v-model="header.arrivalDate"
+            :automatic-dropdown="!headerErrors.arrivalDate"
             value-format="YYYY-MM-DD"
             type="date"
             placeholder="请选择预计到货日期"
           />
+          <span v-if="headerErrors.arrivalDate" id="booking-arrivalDate" class="field-message">{{ headerErrors.arrivalDate }}</span>
         </el-form-item>
         <el-form-item class="bulk-warehouse" label="统一入库仓库">
           <el-select-v2
@@ -44,7 +52,7 @@
           </el-select-v2>
         </el-form-item>
       </el-form>
-      <div v-if="warehouseError" class="error" role="alert">
+      <div v-if="warehouseError" class="error" :class="{ 'field-error': attempted }" role="alert">
         {{ warehouseError }} <el-button link @click="loadWarehouses">重新加载仓库</el-button>
       </div>
       <div v-else-if="rows.length" class="warehouse-hint">
@@ -97,7 +105,7 @@
           {{ canManage && supplierOptions.length > coveredCount ? '标有“需确认”的请先核实供货。' : '可在下方按行改选。' }}
         </small>
       </div>
-      <div v-if="catalogError" class="error" role="alert">
+      <div v-if="catalogError" class="error" :class="{ 'field-error': attempted }" role="alert">
         {{ catalogError }}
         <el-button link type="primary" @click="loadSupply()">重新加载供货商</el-button>
       </div>
@@ -105,18 +113,20 @@
         没有能供应全部商品的供货商。请在下方分别选择，或请资料管理员补充供货关系。
       </div>
       <div v-if="rows.length" class="line-grid headings" aria-hidden="true">
-        <span>商品 / 单位</span><span>本行供应商</span><span>入库仓库</span> <span>单价</span
-        ><span>数量</span><span>税率 %</span><span>未税金额</span><span>价税合计</span
+        <span>商品 / 单位</span><span class="required">本行供应商</span><span class="required">入库仓库</span>
+        <span v-for="field in numericFields" :key="field.key" :class="{ required: field.required }">{{ field.label }}</span><span>未税金额</span><span>价税合计</span
         ><span>操作</span>
       </div>
       <OrderItemsEmpty v-if="!rows.length" purchase :disabled="saving" @add="productsOpen = true" />
       <div v-for="(row, index) in rows" :key="index" class="line-grid line">
-        <div class="product">
+        <div class="product" v-bind="fieldState(lineErrors[index]?.product, 'product-' + index)">
           <strong>{{ index + 1 }}. {{ row.productName }}</strong>
           <small>{{ row.productCode }} · {{ row.unit }}</small>
+          <span v-if="lineErrors[index]?.product" :id="'booking-product-' + index"
+            class="field-message">{{ lineErrors[index].product }}</span>
         </div>
-        <div class="supplier">
-          <span class="field-label">本行供应商</span>
+        <div class="supplier" v-bind="fieldState(lineErrors[index]?.supplier, 'supplier-' + index)">
+          <span class="field-label required">本行供应商</span>
           <div class="supplier-tools">
             <span v-if="catalogError">请重新加载</span>
             <span v-else-if="!catalog[goodsId(row)]">加载中…</span>
@@ -147,14 +157,17 @@
                 >更多供货商</el-button
               >
             </template>
-            <span v-else-if="!canManage" class="error">请联系管理员关联供货商</span>
-            <el-button v-else type="primary" plain :disabled="saving" @click="openSupply(row)"
+            <span v-else-if="!canManage && !lineErrors[index]?.supplier" class="error">请联系管理员关联供货商</span>
+            <el-button v-else-if="canManage" type="primary" plain :disabled="saving" @click="openSupply(row)"
               >＋ 选择或关联供货商</el-button
             >
           </div>
+          <span v-if="lineErrors[index]?.supplier" :id="'booking-supplier-' + index"
+            class="field-message">{{ lineErrors[index].supplier }}</span>
         </div>
-        <div class="warehouse" :class="{ separate: isSeparate(row) }">
-          <span class="field-label">入库仓库</span>
+        <div class="warehouse" :class="{ separate: isSeparate(row) }"
+          v-bind="fieldState(lineErrors[index]?.warehouse, 'warehouse-' + index)">
+          <span class="field-label required">入库仓库</span>
           <el-select-v2
             :model-value="row.warehouseId"
             @change="(id: string) => applyWarehouse(id, row)"
@@ -166,40 +179,21 @@
           >
             <template #label="{ value }">{{ warehouseNames.get(value) || '请重新选仓' }}</template>
           </el-select-v2>
+          <span v-if="lineErrors[index]?.warehouse" :id="'booking-warehouse-' + index"
+            class="field-message">{{ lineErrors[index].warehouse }}</span>
         </div>
-        <div>
-          <span class="field-label">单价</span>
+        <div v-for="field in numericFields" :key="field.key" :class="field.key"
+          v-bind="fieldState(lineErrors[index]?.[field.key], field.key + '-' + index)">
+          <span class="field-label" :class="{ required: field.required }">{{ field.label }}</span>
           <el-input-number
-            v-model="row.price"
-            :min="0"
-            :precision="4"
+            v-model="row[field.key]"
+            :precision="field.precision"
             :controls="false"
-            aria-label="单价"
+            :aria-label="field.name"
             :disabled="saving"
           />
-        </div>
-        <div>
-          <span class="field-label">数量</span>
-          <el-input-number
-            v-model="row.quantity"
-            :min="0.0001"
-            :precision="4"
-            :controls="false"
-            aria-label="数量"
-            :disabled="saving"
-          />
-        </div>
-        <div>
-          <span class="field-label">税率 %</span>
-          <el-input-number
-            v-model="row.taxRate"
-            :min="0"
-            :max="100"
-            :precision="2"
-            :controls="false"
-            aria-label="税率"
-            :disabled="saving"
-          />
+          <span v-if="lineErrors[index]?.[field.key]" :id="'booking-' + field.key + '-' + index"
+            class="field-message">{{ lineErrors[index][field.key] }}</span>
         </div>
         <div class="amount">
           <span class="field-label">未税金额</span>{{ amounts(row).net.toFixed(4) }}
@@ -244,17 +238,20 @@
       <div class="checkout-info" aria-live="polite">
         <strong>{{ distinctGoods.length }} 种商品 · 含税合计 {{ batchTotal.toFixed(4) }} 元</strong>
         <div v-if="error" class="error" role="alert">{{ error }}</div>
+        <button v-else-if="attempted && issueCount" class="locate-error" type="button" @click="locateError">
+          共 {{ issueCount }} 处待修改 · 点击定位
+        </button>
         <div v-else class="next-action">{{ nextAction }}</div>
       </div>
       <div class="bar">
         <el-button
-          :disabled="!ready || saving"
+          :disabled="saving || loadingSupply || loadingWarehouses"
           :loading="saving && !submitting && !linking"
           @click="save(false)"
           >保存草稿</el-button
         >
         <el-button
-          :disabled="!ready || saving"
+          :disabled="saving || loadingSupply || loadingWarehouses"
           :loading="saving && submitting"
           type="primary"
           @click="save(true)"
@@ -321,7 +318,10 @@ const rows = ref<Row[]>(
 const { defaultWarehouse, separateCount, isSeparate, restoreWarehouse, selectDefault, selectLine } =
   useOrderWarehouse(() => rows.value)
 restoreWarehouse(cached?.headerForm.defaultWarehouseId)
+const entry = ref<HTMLElement>()
 const savedPanel = ref<HTMLElement>()
+const attempted = ref(false)
+const loadingWarehouses = ref(false)
 const productsOpen = ref(false),
   writing = ref(false),
   linking = ref(false),
@@ -347,6 +347,7 @@ function orderNumber(index: number) {
   return header.documentNumber + (groups.value.length > 1 ? '-' + String(index + 1).padStart(3, '0') : '')
 }
 function startNext() {
+  attempted.value = false
   saved.value = []
   savedNumber.value = ''
   Object.assign(header, { documentNumber: newNumber(), documentDate: today(), arrivalDate: today(), remarks: '' })
@@ -354,14 +355,28 @@ function startNext() {
 }
 const goodsId = (row: Row) => String(row.goodsId || row.key || '')
 const round = (value: number) => Number(value.toFixed(4))
+const numericFields = [
+  { key: 'price', name: '单价', label: '单价', precision: 4, required: true },
+  { key: 'quantity', name: '数量', label: '数量', precision: 4, required: true },
+  { key: 'taxRate', name: '税率', label: '税率 %', precision: 2, required: false }
+] as const
+const amountLimit = 99_999_999.9999
+function numericError(value: unknown, field: typeof numericFields[number]) {
+  if (value == null || String(value).trim() === '') return field.required ? '请填写' + field.name : ''
+  const number = Number(value)
+  if (!Number.isFinite(number)) return '请填写有效数字'
+  if (field.key === 'taxRate' && (number < 0 || number > 100)) return '税率应在 0 到 100 之间'
+  if (field.key === 'quantity' && number <= 0) return '数量必须大于 0'
+  if (number < 0) return '单价不能为负'
+  if (number > amountLimit) return '整数部分最多 8 位'
+  if (Number(number.toFixed(field.precision)) !== number) return '最多 ' + field.precision + ' 位小数'
+  return ''
+}
 function amounts(row: Row) {
-  const price = Number(row.price || 0),
-    qty = Number(row.quantity || 0)
+  // A temporarily invalid input must not crash the live preview.
+  if (numericFields.some(field => numericError(row[field.key], field))) return { net: 0, total: 0, tax: 0 }
   const { net, actual } = receivingAmounts(
-    price,
-    qty,
-    Number(row.discount || 0),
-    Number(row.taxRate || 0)
+    Number(row.price), Number(row.quantity), Number(row.discount || 0), Number(row.taxRate || 0)
   )
   return { net, total: actual, tax: round(actual - net) }
 }
@@ -428,16 +443,61 @@ const supplierHint = computed(() => {
 const batchTotal = computed(() =>
   rows.value.reduce((sum, row) => round(sum + amounts(row).total), 0)
 )
-const ready = computed(
-  () =>
-    rows.value.length > 0 &&
-    !loadingSupply.value &&
-    !catalogError.value &&
-    !warehouseError.value &&
-    !missingSuppliers.value &&
-    !missingWarehouses.value
-)
+type LineErrors = Partial<Record<'product' | 'supplier' | 'warehouse' | typeof numericFields[number]['key'], string>>
+const headerErrors = computed(() => {
+  const invalid: Partial<Record<'documentNumber' | 'documentDate' | 'arrivalDate', string>> = {}
+  if (!attempted.value) return invalid
+  if (!header.documentNumber.trim() || header.documentNumber.trim().length > 28)
+    invalid.documentNumber = '采购编号异常，请重新开单'
+  if (!header.documentDate) invalid.documentDate = '请选择单据日期'
+  if (!header.arrivalDate) invalid.arrivalDate = '请选择预计到货日期'
+  else if (header.documentDate && header.arrivalDate < header.documentDate)
+    invalid.arrivalDate = '预计到货日期不能早于单据日期'
+  return invalid
+})
+const lineErrors = computed(() => {
+  if (!attempted.value) return []
+  return rows.value.map(row => {
+    const invalid: LineErrors = {}
+    if (!goodsId(row) || !String(row.unit || '').trim()) invalid.product = '商品或单位缺失，请移除后重新添加'
+    if (!catalogError.value && !loadingSupply.value && !validSupplier(row)) {
+      if (activeSupply(row).length) invalid.supplier = '请选择供货商'
+      else if (canManage.value) invalid.supplier = '请先关联供货商'
+      else invalid.supplier = '请联系管理员关联供货商'
+    }
+    if (!warehouseError.value && !loadingWarehouses.value && !warehouseNames.value.has(row.warehouseId))
+      invalid.warehouse = '请选择入库仓库'
+    for (const field of numericFields) {
+      const message = numericError(row[field.key], field)
+      if (message) invalid[field.key] = message
+    }
+    if (amounts(row).total > amountLimit) invalid.quantity = '本行金额过大，请核对单价和数量'
+    return invalid
+  })
+})
+const issueCount = computed(() => Object.keys(headerErrors.value).length +
+  lineErrors.value.reduce((sum, row) => sum + Object.keys(row).length, 0) +
+  Number(!!catalogError.value) + Number(!!warehouseError.value))
+function fieldState(message: string | undefined, key: string) {
+  return message ? {
+    class: 'field-error', role: 'group', tabindex: -1, 'aria-invalid': true,
+    'aria-describedby': 'booking-' + key
+  } : {}
+}
+async function locateError() {
+  await nextTick()
+  const item = entry.value?.querySelector<HTMLElement>('.field-error')
+  if (!item) return
+  const control = item.querySelector<HTMLElement>('input:not([disabled]):not([type=hidden]), button:not([disabled])')
+  item.scrollIntoView?.({ block: 'center', inline: 'nearest' })
+  const target = control ?? item
+  target.focus({ preventScroll: true })
+}
+watch(() => rows.value.length, count => {
+  if (!count) attempted.value = false
+})
 const nextAction = computed(() => {
+  if (loadingWarehouses.value) return '正在加载仓库…'
   if (loadingSupply.value) return '正在核对供货关系…'
   if (catalogError.value || warehouseError.value) return '请先重新加载供货商或仓库。'
   if (missingSuppliers.value)
@@ -462,6 +522,7 @@ watch(
   { deep: true }
 )
 async function loadWarehouses() {
+  loadingWarehouses.value = true
   try {
     warehouseError.value = ''
     warehouses.value = (await CommonAPI.getWarehouseNameList('booking')).filter(w => w.id && w.name)
@@ -479,6 +540,8 @@ async function loadWarehouses() {
     }
   } catch (e) {
     warehouseError.value = e instanceof Error ? e.message : '仓库加载失败'
+  } finally {
+    loadingWarehouses.value = false
   }
 }
 let requestSequence = 0
@@ -625,28 +688,14 @@ async function choose(id: string) {
   error.value = ''
 }
 async function save(submit: boolean) {
-  if (saving.value) return
+  if (saving.value || loadingSupply.value || loadingWarehouses.value || !rows.value.length) return
   error.value = ''
+  attempted.value = true
+  if (issueCount.value) {
+    await locateError()
+    return
+  }
   try {
-    if (!rows.value.length) throw new Error('请先添加商品')
-    if (!header.documentNumber.trim() || header.documentNumber.trim().length > 28)
-      throw new Error('采购编号异常，请重新开单')
-    if (!header.documentDate) throw new Error('请选择单据日期')
-    if (!header.arrivalDate) throw new Error('请选择预计到货日期')
-    if (header.arrivalDate < header.documentDate) throw new Error('预计到货日期不能早于单据日期')
-    rows.value.forEach((row, index) => {
-      if (!validSupplier(row)) throw new Error(`第${index + 1}行请选择该商品的有效供货商`)
-      if (!row.warehouseId) throw new Error(`第${index + 1}行请选择仓库`)
-      if (
-        row.price == null ||
-        row.quantity == null ||
-        !Number.isFinite(Number(row.price)) ||
-        !Number.isFinite(Number(row.quantity)) ||
-        Number(row.price) < 0 ||
-        Number(row.quantity) <= 0
-      )
-        throw new Error(`第${index + 1}行单价和数量无效`)
-    })
     writing.value = true
     submitting.value = submit
     if (submit) {
@@ -891,6 +940,58 @@ h3 small {
 .field-label {
   display: none;
 }
+.required::before {
+  content: '*';
+  margin-right: 3px;
+  color: var(--el-color-danger);
+}
+.field-error {
+  scroll-margin-block: 12px 138px;
+}
+.field-error :deep(.el-input__wrapper),
+.field-error :deep(.el-select__wrapper),
+.field-error :deep(.el-select-v2__wrapper) {
+  box-shadow: inset 0 0 0 1.5px var(--el-color-danger);
+  background: #fff6f5;
+}
+.field-error :deep(.el-form-item__label),
+.field-error .field-label,
+.field-error :deep(.el-select__placeholder),
+.field-message,
+.locate-error {
+  color: #b42b24;
+}
+.field-error:focus-within :deep(.el-input__wrapper),
+.field-error:focus-within :deep(.el-select__wrapper),
+.field-error:focus-within :deep(.el-select-v2__wrapper) {
+  box-shadow: inset 0 0 0 2px #d23f37, 0 0 0 3px #fce1df;
+}
+.field-error .el-button.is-plain {
+  color: #b42b24;
+  border-color: var(--el-color-danger);
+  background: #fff6f5;
+}
+.field-message {
+  display: block;
+  flex-basis: 100%;
+  margin-top: 5px;
+  line-height: 1.45;
+  font-size: 12px;
+  text-align: left;
+}
+.line:has(.field-error) {
+  align-items: start;
+}
+.locate-error {
+  display: block;
+  padding: 4px 0 0;
+  font-size: 13px;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .notes {
   margin-top: 10px;
 }
@@ -1055,6 +1156,15 @@ h3 small {
   gap: 12px;
   padding: 12px 20px;
   box-shadow: 0 -3px 14px rgba(26, 48, 82, 0.06);
+}
+.checkout::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  height: 24px;
+  background: var(--psi-bg, var(--el-bg-color-page));
 }
 .checkout-info strong {
   font-size: 16px;

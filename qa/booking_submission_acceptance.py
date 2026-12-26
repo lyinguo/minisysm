@@ -338,6 +338,47 @@ def browser_flow(page, suite):
     first = entry.locator('.line').filter(has_text=goods+'A')
     other = entry.locator('.line').filter(has_text=goods+'B')
     expect(first.locator('.supplier')).to_contain_text(supplier+'A')
+    # Capture actual attempts. An invalid order must never reach the split API.
+    writes = []
+    def record_split(request):
+        if urlsplit(request.url).path.endswith('/purchase-order/split'):
+            writes.append(request.method)
+    page.on('request', record_split)
+    def expect_location():
+        bad = entry.locator('.field-error').first
+        expect(bad).to_be_visible()
+        page.wait_for_function('''() => {
+            const field = document.querySelector('.purchase-entry .field-error')
+            if (!field || !field.contains(document.activeElement)) return false
+            const rect = field.getBoundingClientRect()
+            const content = field.closest('.routerPage').getBoundingClientRect()
+            const footer = document.querySelector('.purchase-entry .checkout').getBoundingClientRect()
+            return rect.top >= content.top - 1 && rect.bottom <= Math.min(innerHeight, footer.top) + 1
+        }''')
+        assert not writes
+        expect(page.locator('.el-message-box:visible')).to_have_count(0)
+    page.set_viewport_size(dict(width=390,height=844))
+    entry.get_by_role('button',name='保存并提交审批',exact=True).click()
+    expect(entry.locator('.warehouse.field-error')).to_have_count(2)
+    expect(other.locator('.supplier.field-error')).to_contain_text('请先关联供货商')
+    expect_location()
+    assert entry.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+    page.keyboard.press('Escape')
+    arrival = entry.get_by_placeholder('请选择预计到货日期')
+    arrival.fill('')
+    arrival.press('Enter')
+    page.keyboard.press('Escape')
+    entry.get_by_role('button',name='保存草稿',exact=True).click()
+    expect_location()
+    expect(arrival).to_be_focused()
+    expect(entry.locator('#booking-arrivalDate')).to_be_visible()
+    expect(page.locator('.el-picker-panel:visible')).to_have_count(0)
+    arrival.click()
+    page.locator('.el-picker-panel:visible .today').first.click()
+    expect(entry.locator('#booking-arrivalDate')).to_have_count(0)
+    entry.locator('.locate-error').click()
+    expect_location()
+    page.keyboard.press('Escape')
     other.get_by_text('＋ 选择或关联供货商').click()
     page.get_by_placeholder('按供应商名称或编号搜索').fill(supplier+'B')
     with page.expect_response('**/purchase-order/supply/catalog') as refreshed:
@@ -353,6 +394,20 @@ def browser_flow(page, suite):
     choose_warehouse(first.locator('.warehouse'), warehouse)
     expect(default).to_contain_text(warehouse)
     expect(other.locator('.warehouse')).to_contain_text(warehouse)
+    expect(entry.locator('.field-error')).to_have_count(0)
+    qty = other.get_by_role('spinbutton',name='数量')
+    original_quantity = qty.input_value()
+    qty.fill('0')
+    entry.get_by_role('button',name='保存草稿',exact=True).click()
+    expect(other.locator('.quantity.field-error')).to_contain_text('数量必须大于 0')
+    expect_location()
+    expect(qty).to_be_focused()
+    qty.fill(original_quantity)
+    qty.press('Tab')
+    expect(entry.locator('.field-error')).to_have_count(0)
+    assert not writes
+    page.remove_listener('request', record_split)
+    print('PASS missing supplier, missing warehouses and zero quantity marked and focused without writes')
     for width in (1280, 1920):
         page.set_viewport_size(dict(width=width, height=960))
         page.wait_for_timeout(300)
