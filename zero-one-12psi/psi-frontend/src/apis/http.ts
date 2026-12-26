@@ -21,7 +21,12 @@ export interface CustomAxiosRequestConfig extends AxiosRequestConfig {
 /** 默认基础配置 */
 const defaultConfig: AxiosRequestConfig = {
   /** 接口基础地址 */
-  baseURL: import.meta.env.VITE_API_URL,
+  // A locally served build uses the same reverse proxy as the workspace.
+  // Never forward this browser's login token to a remote deployment from localhost.
+  baseURL: import.meta.env.PROD && typeof window !== 'undefined' &&
+    ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
+    ? '/api'
+    : import.meta.env.VITE_API_URL || '/api',
   /** 请求超时时间 */
   timeout: import.meta.env.VITE_API_TIMEOUT,
   /** params参数使用qs序列化 */

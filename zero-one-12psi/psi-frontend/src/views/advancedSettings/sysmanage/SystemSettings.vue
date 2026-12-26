@@ -1,5 +1,9 @@
 <template>
   <div class="settings-page" v-loading="loading">
+    <div v-if="!ready && !failure" role="status" aria-live="polite">
+      <h2>系统设置</h2><p>正在读取当前设置…</p>
+      <el-skeleton :rows="4" animated />
+    </div>
     <el-alert v-if="failure" type="error" :closable="false" :title="failure" show-icon>
       <el-button @click="load">重新读取</el-button>
     </el-alert>

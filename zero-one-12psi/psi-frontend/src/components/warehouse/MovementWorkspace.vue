@@ -581,4 +581,13 @@ input:disabled {
     grid-template-columns: 1fr;
   }
 }
+
+.layout > *, .head-form > *, .table-scroll { min-width: 0; max-width: 100%; }
+@media (max-width: 1050px) {
+  .movement-workspace { padding: 12px; }
+  .layout, .head-form { grid-template-columns: minmax(0, 1fr); }
+  header { flex-wrap: wrap; gap: 8px; }
+  .document { overflow-wrap: anywhere; }
+}
+
 </style>

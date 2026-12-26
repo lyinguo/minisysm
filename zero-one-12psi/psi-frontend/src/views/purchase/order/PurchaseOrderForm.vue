@@ -1033,4 +1033,13 @@
 
 <style scoped>
 .toolbar-right,.btn-join{max-width:100%;flex-wrap:wrap;gap:4px}.btn-join>*+*{margin-left:0}.status-left{max-width:100%;overflow-x:auto}
+
+@media (max-width: 760px) {
+  .purchase-order-form { width: 100%; box-sizing: border-box; }
+  .table-section { overflow-x: auto; }
+  .status-bar { flex-direction: column; align-items: stretch; gap: 6px; height: auto; }
+  .status-left, .status-right, .toolbar > * { min-width: 0; max-width: 100%; }
+  .status-left :deep(.el-pagination) { flex-wrap: wrap; gap: 4px; }
+}
+
 </style>

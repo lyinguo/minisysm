@@ -1114,4 +1114,13 @@ async function onAddSubmit(data: CategoryData) {
 .el-message-box__content {
   padding: 20px;
 }
+
+</style>
+<style scoped>
+@media (max-width: 650px) {
+  .root-container .toolbar { flex-wrap: wrap; height: auto; gap: 10px; }
+  .left-toolbar, .right-toolbar { width: 100%; min-width: 0; }
+  .left-toolbar .el-input { flex: 1; min-width: 0; }
+}
+
 </style>
