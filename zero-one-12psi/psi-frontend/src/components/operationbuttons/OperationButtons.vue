@@ -1,90 +1,45 @@
-<!-- 主按钮组件 -->
 <template>
-  <div class="flex gap-2 justify-end">
+  <div class="operations">
     <el-button v-if="showAdd" type="primary" @click="openAddDialog">新增</el-button>
+    <el-button v-if="showBatch && (canImport || canExport)" plain @click="openBatchDialog">{{ operationLabel }}</el-button>
+    <el-button v-if="showRefresh" plain @click="emit('refresh')">刷新</el-button>
+    <AddDialog v-if="showAdd" v-model:visible="addDialogVisible" />
 
-    <el-button v-if="showBatch" type="warning" @click="openBatchDialog">批量</el-button>
-
-    <el-button v-if="showRefresh" type="info" @click="onRefresh">刷新</el-button>
-
-    <!-- 新增弹窗 -->
-    <AddDialog v-model:visible="addDialogVisible" />
-    
-    <!-- 批量操作弹窗 -->
-    <el-dialog title="批量" v-model="batchDialogVisible" width="600px" :show-close="!uploading" :close-on-click-modal="!uploading" :close-on-press-escape="!uploading">
+    <el-dialog v-model="batchDialogVisible" :title="operationLabel" width="min(560px, 94vw)" destroy-on-close
+      :show-close="!busy" :close-on-click-modal="!busy" :close-on-press-escape="!busy" @closed="resetImport">
       <div class="batch-content">
-        <el-tabs v-model="activeTab" class="batch-tabs">
-          <el-tab-pane label="导入数据" name="import">
-            <div class="tab-content">
-              <el-alert v-if="importInstructions" :title="importInstructions" type="info" :closable="false" show-icon style="margin-bottom: 12px" />
-              <el-alert v-if="importError" :title="importError" type="error" :closable="false" show-icon style="margin-bottom: 12px" />
-              <div class="tips-list">
-                <div class="tip-item">
-                  <span class="tip-number">1.</span>
-                  <span class="tip-text">该功能适用于批量导入数据。</span>
-                </div>
-                <div class="tip-item">
-                  <span class="tip-number">2.</span>
-                  <span class="tip-text">您需要下载数据模板后使用Excel录入数据。</span>
-                </div>
-                <div class="tip-item">
-                  <span class="tip-number">3.</span>
-                  <span class="tip-text">{{ importTemplateApi ? '请保留模板顶部说明及表头，按“填写说明”指定的行开始录入。' : '录入数据时，请勿修改首行数据标题以及排序。' }}</span>
-                </div>
-                <div class="tip-item">
-                  <span class="tip-number">4.</span>
-                  <span class="tip-text">请查阅使用文档获取字段格式内容以及相关导入须知。</span>
-                </div>
-                <div class="tip-item">
-                  <span class="tip-number">5.</span>
-                  <span class="tip-text">点击下方上传数据文件，选择您填写好的Excel文件。</span>
-                </div>
-              </div>
+        <el-tabs v-model="activeTab" class="batch-tabs" :class="{ 'single-tab': !canImport || !canExport }">
+          <el-tab-pane v-if="canImport" label="导入数据" name="import" :disabled="busy">
+            <p v-if="importInstructions" class="instructions">{{ importInstructions }}</p>
+            <p v-else-if="hasTemplate" class="instructions">下载模板后按表头填写，再选择 Excel 文件上传。请保留原表头。</p>
+            <el-alert v-if="importError" :title="importError" type="error" :closable="false" show-icon />
+            <div class="button-group">
+              <el-button v-if="hasTemplate" class="download-btn" :disabled="busy" :loading="downloading" @click="downloadTemplate">下载模板</el-button>
+              <el-upload ref="uploadRef" :auto-upload="false" :show-file-list="false" accept=".xlsx,.xls"
+                :on-change="handleFileChange" :disabled="busy">
+                <el-button type="primary" class="upload-btn" :disabled="busy" :loading="uploading">上传数据文件</el-button>
+              </el-upload>
+            </div>
+            <div v-if="uploadedData.length" class="upload-preview">
+              <p>共 {{ uploadedData.length }} 条，以下预览前 {{ Math.min(uploadedData.length, 5) }} 条</p>
+              <el-table :data="uploadedData.slice(0, 5)" border>
+                <el-table-column v-for="col in matchedColumns" :key="col.prop" :prop="col.prop" :label="col.label" :width="col.width" />
+              </el-table>
               <div class="button-group">
-                <el-button class="download-btn" @click="downloadTemplate">下载模板</el-button>
-                <el-upload
-                  ref="uploadRef"
-                  :auto-upload="false"
-                  :show-file-list="false"
-                  accept=".xlsx,.xls"
-                  :on-change="handleFileChange"
-                  :disabled="uploading"
-                  style="display: inline-block;"
-                >
-                  <el-button type="primary" class="upload-btn" :loading="uploading">
-                    {{ uploading ? '上传中...' : '上传数据文件' }}
-                  </el-button>
-                </el-upload>
-              </div>
-              
-              <!-- 上传数据预览 -->
-              <div v-if="uploadedData.length > 0" class="upload-preview">
-                <h4>上传数据预览 ({{ uploadedData.length }} 条记录)</h4>
-                <el-table :data="uploadedData.slice(0, 5)" border style="width: 100%; margin-top: 10px;">
-                  <el-table-column 
-                    v-for="col in matchedColumns" 
-                    :key="col.prop"
-                    :prop="col.prop" 
-                    :label="col.label" 
-                    :width="col.width"
-                  />
-                </el-table>
-                <div v-if="uploadedData.length > 5" class="preview-note">
-                  仅显示前5条记录，共{{ uploadedData.length }}条
-                </div>
-                <div class="preview-actions">
-                  <el-button type="primary" @click="confirmImport">确认导入</el-button>
-                  <el-button @click="clearUploadedData">取消</el-button>
-                </div>
+                <el-button type="primary" @click="confirmImport">确认导入</el-button>
+                <el-button @click="resetImport">取消</el-button>
               </div>
             </div>
           </el-tab-pane>
-          <el-tab-pane label="导出数据" name="export">
-            <div class="tab-content">
-              <div class="export-content">
-                <el-button type="primary" class="export-btn" @click="exportSimpleReport">导出简单报表</el-button>
-                <el-button type="success" class="export-btn" @click="exportDetailReport">导出详细报表</el-button>
-              </div>
+          <el-tab-pane v-if="canExport" label="导出数据" name="export" :disabled="busy">
+            <p v-if="exportSimpleReportApi || exportDetailReportApi" class="instructions">
+              {{ selectionError || '已选择 ' + selectedOrderIds.length + ' 张单据。' }}
+            </p>
+            <div class="button-group">
+              <el-button v-if="canExportSimple" type="primary" :loading="exporting === 'simple'"
+                :disabled="busy || !!(exportSimpleReportApi && selectionError)" @click="exportReport('simple')">导出简单报表</el-button>
+              <el-button v-if="canExportDetail" plain :loading="exporting === 'detail'"
+                :disabled="busy || !!(exportDetailReportApi && selectionError)" @click="exportReport('detail')">导出详细报表</el-button>
             </div>
           </el-tab-pane>
         </el-tabs>
@@ -94,13 +49,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, type Ref, withDefaults } from 'vue'
-import { utils, writeFileXLSX, read } from 'xlsx'
-import { ElMessage } from 'element-plus'
-import type { UploadFile, UploadFiles, UploadInstance } from 'element-plus'
+import { computed, ref } from 'vue'
+import { ElMessage, type UploadFile, type UploadInstance } from 'element-plus'
+import { downloadExportBlob } from '@/utils/reportMappers'
 import AddDialog from './AddDialog.vue'
 
-// 定义列配置类型
+type Id = string | number
+type DataRow = Record<string, unknown>
 interface TableColumn {
   prop: string
   label: string
@@ -108,35 +63,22 @@ interface TableColumn {
   width?: number | string
 }
 
-// 接收父组件传入的按钮显示控制
-// 使用对象语法，这样 Vue 会自动将 kebab-case 转换为 camelCase
 const props = withDefaults(defineProps<{
   showAdd?: boolean
   showBatch?: boolean
   showRefresh?: boolean
-  // 导出数据相关
-  exportData?: any[]
+  exportData?: DataRow[]
   exportFileName?: string
-  // 导出详细报表相关
-  exportDetailData?: any[]
+  exportDetailData?: DataRow[]
   exportDetailFileName?: string
-  // 表格列配置 - 用于生成模板
   tableColumns?: TableColumn[]
-  // 模板文件名
   templateFileName?: string
-  // 导入API函数 - 如果提供，将直接上传文件到接口；否则解析Excel后emit数据
-  importApi?: ((file: File) => Promise<any>) | null
-  importTemplateApi?: (() => Promise<any>) | null
+  importApi?: ((file: File) => Promise<unknown>) | null
+  importTemplateApi?: (() => Promise<unknown>) | null
   importInstructions?: string
-  // 导出简单报表API函数 - 如果提供，将调用接口导出；否则使用本地数据导出
-  // Vue 会自动将 kebab-case (export-simple-report-api) 转换为 camelCase (exportSimpleReportApi)
-  exportSimpleReportApi?: ((orderId: string | number) => Promise<any>) | null
-  // 选中的订单ID（用于导出简单报表）
-  // Vue 会自动将 kebab-case (selected-order-ids) 转换为 camelCase (selectedOrderIds)
-  selectedOrderIds?: (string | number)[]
-  // 导出详细报表API函数 - 如果提供，将调用接口导出；否则使用本地数据导出
-  // Vue 会自动将 kebab-case (export-detail-report-api) 转换为 camelCase (exportDetailReportApi)
-  exportDetailReportApi?: ((ids: (string | number)[]) => Promise<any>) | null
+  exportSimpleReportApi?: ((ids: Id) => Promise<unknown>) | null
+  selectedOrderIds?: Id[]
+  exportDetailReportApi?: ((ids: Id[]) => Promise<unknown>) | null
 }>(), {
   showAdd: true,
   showBatch: true,
@@ -147,691 +89,191 @@ const props = withDefaults(defineProps<{
   exportDetailFileName: '详细报表导出',
   tableColumns: () => [],
   templateFileName: '数据导入模板',
-  importApi: null,
-  importTemplateApi: null,
-  importInstructions: '',
-  exportSimpleReportApi: null,
-  selectedOrderIds: () => [],
-  exportDetailReportApi: null
+  selectedOrderIds: () => []
 })
 
-// 定义事件
 const emit = defineEmits(['add', 'batch', 'refresh', 'export', 'export-detail', 'import-data'])
-
-// 控制弹窗
 const addDialogVisible = ref(false)
 const batchDialogVisible = ref(false)
 const activeTab = ref<'import' | 'export'>('import')
-
-// 上传相关数据
-const uploadRef = ref<UploadInstance | null>(null)
-const uploadedData = ref<any[]>([])
+const uploadRef = ref<UploadInstance>()
+const uploadedData = ref<DataRow[]>([])
 const matchedColumns = ref<TableColumn[]>([])
 const uploading = ref(false)
+const downloading = ref(false)
+const exporting = ref<'simple' | 'detail'>()
+const busy = computed(() => uploading.value || downloading.value || !!exporting.value)
 const importError = ref('')
-const currentFile = ref<File | null>(null)
+const columns = computed(() => props.tableColumns.filter(col => col.prop && col.label))
+const hasTemplate = computed(() => !!props.importTemplateApi || columns.value.length > 0)
+const canImport = computed(() => !!props.importApi || columns.value.length > 0)
+const canExportSimple = computed(() => !!props.exportSimpleReportApi || props.exportData.length > 0)
+const canExportDetail = computed(() => !!props.exportDetailReportApi || props.exportDetailData.length > 0)
+const canExport = computed(() => canExportSimple.value || canExportDetail.value)
+const operationLabel = computed(() => canImport.value
+  ? (canExport.value ? '导入 / 导出' : props.importApi ? '导入订单' : '导入数据')
+  : '导出数据')
 
-const openAddDialog = () => {
+function openAddDialog() {
   addDialogVisible.value = true
   emit('add')
 }
 
-// 打开批量操作弹窗
-const openBatchDialog = () => {
-  importError.value = ''
+function openBatchDialog() {
+  resetImport()
+  activeTab.value = canImport.value ? 'import' : 'export'
   batchDialogVisible.value = true
-  activeTab.value = 'import' // 默认显示导入标签页
   emit('batch')
 }
 
-// 关闭批量操作弹窗
-const closeBatchDialog = () => {
-  batchDialogVisible.value = false
-}
-
-// 下载模板功能 - 根据表格组件列配置生成模板
-const downloadTemplate = async () => {
-  try {
-    if (props.importTemplateApi) {
-      const result = await props.importTemplateApi()
-      const blob = result instanceof Blob ? result : result?.data
-      if (!(blob instanceof Blob)) throw new Error('模板下载失败，请重试')
-      downFile(blob, `${props.templateFileName}.xlsx`)
-      return
-    }
-    // 获取表格列配置 - 从父组件或props传入
-    const tableColumns = props.tableColumns
-    
-    if (tableColumns.length === 0) {
-      console.warn('未找到表格列配置，使用默认模板')
-      // 如果没有表格列配置，使用默认模板
-      downloadDefaultTemplate()
-      return
-    }
-    
-    // 根据表格列配置生成模板数据
-    const templateData = generateTemplateFromColumns(tableColumns)
-    
-    // 创建工作表
-    const ws = utils.json_to_sheet(templateData)
-    
-    // 根据列配置设置列宽
-    const colWidths = tableColumns.map((col: TableColumn) => {
-      let widthValue: number | undefined
-      if (col.width) {
-        if (typeof col.width === 'string') {
-          // 如果是字符串，提取数字部分（如 "100px" -> 100）
-          const numMatch = col.width.match(/\d+/)
-          widthValue = numMatch ? parseInt(numMatch[0], 10) : undefined
-        } else {
-          widthValue = col.width
-        }
-      }
-      return {
-        wch: widthValue ? Math.max(widthValue / 8, 10) : 15 // 将px转换为字符宽度，最小10
-      }
-    })
-    ws['!cols'] = colWidths
-    
-    // 创建工作簿
-    const wb = utils.book_new()
-    utils.book_append_sheet(wb, ws, '数据导入模板')
-    
-    // 导出模板文件
-    const fileName = `${props.templateFileName}.xlsx`
-    writeFileXLSX(wb, fileName)
-    
-    console.log('模板下载成功:', fileName)
-  } catch (error) {
-    console.error('模板下载失败:', error)
-    ElMessage.error(error instanceof Error ? error.message : '模板下载失败，请重试')
-  }
-}
-
-// 根据表格列配置生成模板数据
-const generateTemplateFromColumns = (columns: TableColumn[]): any[] => {
-  // 生成表头行
-  const headerRow: Record<string, string> = {}
-  columns.forEach((col: TableColumn) => {
-    if (col.prop && col.label) {
-      headerRow[col.prop] = col.label
-    }
-  })
-  
-  // 生成示例数据行（最多3行）
-  const exampleRows: Record<string, string>[] = []
-  for (let i = 1; i <= 3; i++) {
-    const row: Record<string, string> = {}
-    columns.forEach((col: TableColumn) => {
-      if (col.prop) {
-        // 根据列类型生成示例数据
-        row[col.prop] = generateExampleValue(col, i)
-      }
-    })
-    exampleRows.push(row)
-  }
-  
-  return [headerRow, ...exampleRows]
-}
-
-// 根据列配置生成示例值
-const generateExampleValue = (column: TableColumn, index: number): string => {
-  const { prop, type, label } = column
-  
-  // 根据列类型和名称生成合适的示例数据
-  if (type === 'date' || prop.includes('date') || prop.includes('Date')) {
-    return `2024-0${index}-0${index}`
-  } else if (type === 'number' || prop.includes('id') || prop.includes('Id')) {
-    return index.toString()
-  } else if (prop.includes('phone') || prop.includes('Phone') || prop.includes('tel')) {
-    return `1380013800${index}`
-  } else if (prop.includes('email') || prop.includes('Email')) {
-    return `user${index}@example.com`
-  } else if (prop.includes('name') || prop.includes('Name') || prop.includes('姓名')) {
-    return ['张三', '李四', '王五'][index - 1] || `示例${index}`
-  } else if (prop.includes('status') || prop.includes('Status') || prop.includes('状态')) {
-    return ['启用', '禁用', '待审核'][index - 1] || '示例状态'
-  } else {
-    return `示例数据${index}`
-  }
-}
-
-// 默认模板（当没有表格列配置时使用）
-const downloadDefaultTemplate = () => {
-  const defaultData = [
-    {
-      '序号': '1',
-      '名称': '示例数据1',
-      '状态': '启用',
-      '创建时间': '2024-01-01',
-      '备注': '示例数据'
-    },
-    {
-      '序号': '2',
-      '名称': '示例数据2',
-      '状态': '启用',
-      '创建时间': '2024-01-02',
-      '备注': '示例数据'
-    },
-    {
-      '序号': '3',
-      '名称': '示例数据3',
-      '状态': '启用',
-      '创建时间': '2024-01-03',
-      '备注': '示例数据'
-    }
-  ]
-  
-  const ws = utils.json_to_sheet(defaultData)
-  const wb = utils.book_new()
-  utils.book_append_sheet(wb, ws, '数据导入模板')
-  
-  const fileName = '数据导入模板.xlsx'
-  writeFileXLSX(wb, fileName)
-  console.log('默认模板下载成功:', fileName)
-}
-
-// 处理文件上传
-const handleFileChange = async (file: UploadFile) => {
-  if (uploading.value) return
+function resetImport() {
   importError.value = ''
-  if (!file.raw) {
-    console.error('文件对象为空')
-    return
-  }
-  
-  // 如果提供了 importApi 函数，直接上传文件到接口
-  if (props.importApi && typeof props.importApi === 'function') {
-    uploading.value = true
-    currentFile.value = file.raw
-    
-    try {
-      // 调用导入API函数
-      const result = await props.importApi(file.raw)
-      
-      // 上传成功
-      console.log('文件上传成功:', result)
-      
-      // 触发导入成功事件
-      emit('import-data', { success: true, result, file: file.raw })
-      
-      // 清空文件并关闭弹窗
-      clearUploadedData()
-      batchDialogVisible.value = false
-      
-      return
-    } catch (error) {
-      console.error('文件上传失败:', error)
-      importError.value = error instanceof Error ? error.message : '导入失败，请修正文件后重新上传'
-      // 触发导入失败事件
-      emit('import-data', { success: false, error, file: file.raw })
-      // 不清空文件，让用户可以重试
-      uploading.value = false
-      return
-    } finally {
-      uploading.value = false
-    }
-  }
-  
-  // 如果没有提供 importApi，使用原有的解析Excel逻辑
-  const reader = new FileReader()
-  reader.onload = (e: ProgressEvent<FileReader>) => {
-    try {
-      if (!e.target?.result) {
-        console.error('文件读取结果为空')
-        return
-      }
-      const data = new Uint8Array(e.target.result as ArrayBuffer)
-      const workbook = read(data, { type: 'array' })
-      const sheetName = workbook.SheetNames[0]
-      const worksheet = workbook.Sheets[sheetName]
-      
-      // 将Excel数据转换为JSON
-      const jsonData = utils.sheet_to_json(worksheet, { header: 1 }) as any[][]
-      
-      if (jsonData.length === 0) {
-        console.warn('Excel文件为空')
-        return
-      }
-      
-      // 处理数据
-      processUploadedData(jsonData)
-      
-    } catch (error) {
-      console.error('Excel文件解析失败:', error)
-    }
-  }
-  reader.readAsArrayBuffer(file.raw)
-}
-
-// 处理上传的数据
-const processUploadedData = (jsonData: any[][]) => {
-  if (jsonData.length < 2) {
-    console.warn('Excel数据不足，至少需要表头和数据行')
-    return
-  }
-  
-  // 第一行作为表头
-  const headers = jsonData[0]
-  const dataRows = jsonData.slice(1)
-  
-  // 获取表格列配置
-  const tableColumns = props.tableColumns
-  
-  if (tableColumns.length === 0) {
-    console.warn('未找到表格列配置，无法匹配数据')
-    return
-  }
-  
-  // 创建列映射关系 - 根据label匹配
-  const columnMapping: Record<string, number> = {}
-  const matchedCols: TableColumn[] = []
-  
-  tableColumns.forEach((col: TableColumn) => {
-    if (col.prop && col.label) {
-      // 在Excel表头中查找匹配的列
-      const matchedIndex = headers.findIndex((header: any) => 
-        header && header.toString().trim() === col.label.trim()
-      )
-      
-      if (matchedIndex !== -1) {
-        columnMapping[col.prop] = matchedIndex
-        matchedCols.push({
-          prop: col.prop,
-          label: col.label,
-          width: col.width || 120
-        })
-      }
-    }
-  })
-  
-  if (matchedCols.length === 0) {
-    console.warn('未找到匹配的列，请检查Excel表头是否与模板一致')
-    return
-  }
-  
-  // 提取匹配的数据
-  const processedData: Record<string, any>[] = []
-  dataRows.forEach((row: any[], index: number) => {
-    if (row && row.some((cell: any) => cell !== undefined && cell !== null && cell !== '')) {
-      const rowData: Record<string, any> = {}
-      matchedCols.forEach((col: TableColumn) => {
-        const colIndex = columnMapping[col.prop]
-        if (colIndex !== undefined && row[colIndex] !== undefined) {
-          rowData[col.prop] = row[colIndex]
-        }
-      })
-      
-      // 只添加有数据的行
-      if (Object.keys(rowData).length > 0) {
-        processedData.push(rowData)
-      }
-    }
-  })
-  
-  // 更新数据
-  uploadedData.value = processedData
-  matchedColumns.value = matchedCols
-  
-  console.log(`成功解析Excel数据: ${processedData.length} 条记录，匹配 ${matchedCols.length} 个列`)
-}
-
-// 确认导入数据
-const confirmImport = () => {
-  if (uploadedData.value.length === 0) {
-    console.warn('没有可导入的数据')
-    return
-  }
-  
-  // 触发父组件的导入事件
-  emit('import-data', uploadedData.value)
-  
-  // 清空上传数据
-  clearUploadedData()
-  
-  // 关闭弹窗
-  batchDialogVisible.value = false
-  
-  console.log('数据导入成功:', uploadedData.value.length, '条记录')
-}
-
-// 清空上传数据
-const clearUploadedData = () => {
   uploadedData.value = []
   matchedColumns.value = []
-  if (uploadRef.value) {
-    uploadRef.value.clearFiles()
+  uploadRef.value?.clearFiles()
+}
+
+function workbookName(name: string) {
+  return /\.xlsx?$/i.test(name) ? name : name + '.xlsx'
+}
+
+async function downloadTemplate() {
+  if (busy.value) return
+  downloading.value = true
+  try {
+    const name = workbookName(props.templateFileName)
+    if (props.importTemplateApi) {
+      downloadExportBlob(await props.importTemplateApi(), name)
+    } else {
+      const { utils, writeFileXLSX } = await import('xlsx')
+      const book = utils.book_new()
+      const sheet = utils.aoa_to_sheet([columns.value.map(col => col.label)])
+      sheet['!cols'] = columns.value.map(col => ({ wch: Math.max(parseInt(String(col.width), 10) / 8 || 15, 10) }))
+      utils.book_append_sheet(book, sheet, '数据导入模板')
+      writeFileXLSX(book, name)
+    }
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '模板下载失败，请重试')
+  } finally {
+    downloading.value = false
   }
 }
 
-// 下载文件的辅助函数
-const downFile = (blob: any, filename: string) => {
-  const link = document.createElement('a')
-  link.href = window.URL.createObjectURL(blob)
-  link.download = filename
-  link.style.display = 'none'
-  document.body.appendChild(link)
-  link.click()
-  window.URL.revokeObjectURL(link.href)
-  document.body.removeChild(link)
-}
-
-// 导出简单报表
-const exportSimpleReport = async () => {
-  emit('export')
-  
-  console.log('🔍 [导出简单报表] 函数被调用')
-  console.log('🔍 [导出简单报表] props.exportSimpleReportApi:', props.exportSimpleReportApi)
-  console.log('🔍 [导出简单报表] props.selectedOrderIds:', props.selectedOrderIds)
-  console.log('🔍 [导出简单报表] typeof exportSimpleReportApi:', typeof props.exportSimpleReportApi)
-  
-  // 检查是否提供了 API 函数
-  const exportApi = props.exportSimpleReportApi
-  
-  // 如果提供了 API 函数，使用 API 导出
-  if (exportApi && typeof exportApi === 'function') {
-    console.log('🔍 [导出简单报表] 使用 API 导出模式')
-    // 获取选中的订单ID
-    const orderIds = props.selectedOrderIds || []
-    
-    // 检查是否有选中的订单
-    if (!orderIds || orderIds.length === 0) {
-      ElMessage.warning('请先选择要导出的订单')
-      return
-    }
-    
-    // 只导出第一个选中的订单
-    const orderId = orderIds[0]
-    
-    console.log('🔍 [导出简单报表] 开始导出，orderId:', orderId)
-    console.log('🔍 [导出简单报表] exportApi:', exportApi)
-    
-    try {
-      // 调用API函数
-      const result = await exportApi(orderId)
-      
-      // 处理文件下载
-      if (result && result.data) {
-        const headers = result.headers || {}
-        const contentType = headers['content-type'] || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-        const blob = new Blob([result.data], { type: contentType })
-        
-        // 从响应头获取文件名，如果没有则使用默认文件名
-        const contentDisposition = headers['content-disposition']
-        let filename = props.exportFileName || '简单报表导出.xlsx'
-        if (contentDisposition) {
-          try {
-            const filenameMatch = contentDisposition.match(/filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/)
-            if (filenameMatch && filenameMatch[1]) {
-              filename = decodeURIComponent(filenameMatch[1].replace(/['"]/g, ''))
-            }
-          } catch (e) {
-            console.warn('解析文件名失败，使用默认文件名', e)
-          }
-        }
-        
-        downFile(blob, filename)
-        ElMessage.success('导出成功')
-      } else {
-        console.error('❌ [导出简单报表] 响应数据为空或格式不正确')
-        ElMessage.error('导出失败：响应数据为空或格式不正确')
-      }
-    } catch (error: any) {
-      console.error('❌ [导出简单报表] 导出失败:', error)
-      ElMessage.error(error.message || '导出失败，请稍后重试')
-    }
+async function handleFileChange(file: UploadFile) {
+  if (busy.value) return
+  resetImport()
+  const raw = file.raw
+  if (!raw?.size || !/\.xlsx?$/i.test(raw.name)) {
+    importError.value = '请选择非空的 .xlsx 或 .xls 文件'
     return
   }
-  
-  // 如果没有提供 API 函数，使用本地数据导出（参考 Excel.vue 的实现方式）
-  console.log('🔍 [导出简单报表] 使用本地数据导出模式')
-  console.log('🔍 [导出简单报表] props.exportData:', props.exportData)
+  uploading.value = true
   try {
-    // 使用传入的导出数据，如果没有则提示
-    const dataToExport = props.exportData && props.exportData.length > 0 ? props.exportData : []
-    
-    if (dataToExport.length === 0) {
-      console.warn('⚠️ [导出简单报表] 没有可导出的数据，exportApi:', exportApi)
-      ElMessage.warning('没有可导出的数据')
-      return
+    if (props.importApi) {
+      const result = await props.importApi(raw)
+      emit('import-data', { success: true, result, file: raw })
+      batchDialogVisible.value = false
+    } else {
+      const { read, utils } = await import('xlsx')
+      const book = read(await raw.arrayBuffer(), { type: 'array' })
+      const firstSheet = book.Sheets[book.SheetNames[0]]
+      if (!firstSheet) throw new Error('请在工作表中填写数据')
+      const [header, ...rows] = utils.sheet_to_json<unknown[]>(firstSheet, { header: 1 })
+      if (!header || !rows.length) throw new Error('请保留表头并填写至少一行数据')
+      const indexes = header.map(value => String(value ?? '').trim())
+      const matched = columns.value.map(col => ({ col, index: indexes.indexOf(col.label.trim()) }))
+        .filter(item => item.index >= 0)
+      if (!matched.length) throw new Error('请核对表头是否与模板一致')
+      matchedColumns.value = matched.map(item => item.col)
+      uploadedData.value = rows.filter(row => matched.some(({ index }) => String(row[index] ?? '').trim()))
+        .map(row => Object.fromEntries(matched.map(({ col, index }) => [col.prop, row[index]])))
+      if (!uploadedData.value.length) throw new Error('请在模板对应列中填写数据')
     }
-    
-    // 参考 Excel.vue 的导出方式
-    const ws = utils.json_to_sheet(dataToExport)
-    const wb = utils.book_new()
-    utils.book_append_sheet(wb, ws, 'Data')
-    
-    const fileName = `${props.exportFileName || '简单报表导出'}.xlsx`
-    writeFileXLSX(wb, fileName)
-    
-    ElMessage.success('导出成功')
-    console.log('简单报表导出成功:', fileName)
-  } catch (error: any) {
-    console.error('导出失败:', error)
-    ElMessage.error(error.message || '导出失败，请稍后重试')
+  } catch (error) {
+    importError.value = error instanceof Error ? error.message : '导入失败，请重新选择文件'
+    if (props.importApi) emit('import-data', { success: false, error, file: raw })
+  } finally {
+    uploading.value = false
   }
 }
 
-// 导出详细报表
-const exportDetailReport = async () => {
-  emit('export-detail')
-  
-  // 如果提供了导出详细报表API函数，优先使用API导出
-  const exportApi = props.exportDetailReportApi
-  if (exportApi && typeof exportApi === 'function') {
-    console.log('🔍 [导出详细报表] 使用API导出模式')
-    console.log('🔍 [导出详细报表] selectedOrderIds:', props.selectedOrderIds)
-    
-    // 检查是否有选中的订单ID
-    if (!props.selectedOrderIds || props.selectedOrderIds.length === 0) {
-      ElMessage.warning('请先选择要导出的订单')
-      return
-    }
-    
+function confirmImport() {
+  if (!uploadedData.value.length) return
+  emit('import-data', uploadedData.value)
+  batchDialogVisible.value = false
+}
+
+const selectionError = computed(() => {
+  const ids = props.selectedOrderIds.map(id => String(id ?? '').trim())
+  if (!ids.length) return '请关闭窗口，先在列表勾选要导出的单据。'
+  if (ids.length > 200) return '每次最多导出 200 张单据，请减少勾选数量。'
+  if (ids.some(id => !id || id === '0' || id.includes(',')) || new Set(ids).size !== ids.length)
+    return '所选单据缺少有效标识或存在重复，请刷新列表后重新勾选。'
+  return ''
+})
+
+function reportName(response: unknown, fallback: string) {
+  const headers = (response as { headers?: Record<string, string> } | null)?.headers
+  const disposition = headers?.['content-disposition'] || headers?.['Content-Disposition'] || ''
+  const encoded = disposition.match(/filename\*\s*=\s*UTF-8'[^']*'([^;]+)/i)
+  const plain = disposition.match(/filename\s*=\s*"?([^";]+)/i)
+  const name = (encoded || plain)?.[1]?.trim()
+  if (name) {
     try {
-      // 调用API导出详细报表，传递选中的订单ID数组
-      const result = await exportApi(props.selectedOrderIds)
-      
-      console.log('🔍 [导出详细报表] API调用成功，result:', result)
-      
-      // 处理文件下载
-      if (result && result.data) {
-        const headers = result.headers || {}
-        const contentType = headers['content-type'] || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-        const blob = new Blob([result.data], { type: contentType })
-        
-        // 从响应头获取文件名，如果没有则使用默认文件名
-        const contentDisposition = headers['content-disposition']
-        let filename = props.exportDetailFileName || '详细报表导出.xlsx'
-        if (contentDisposition) {
-          try {
-            const filenameMatch = contentDisposition.match(/filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/)
-            if (filenameMatch && filenameMatch[1]) {
-              filename = decodeURIComponent(filenameMatch[1].replace(/['"]/g, ''))
-            }
-          } catch (e) {
-            console.warn('解析文件名失败，使用默认文件名', e)
-          }
-        }
-        
-        downFile(blob, filename)
-        ElMessage.success('导出成功')
-      } else {
-        console.error('❌ [导出详细报表] 响应数据为空或格式不正确')
-        ElMessage.error('导出失败：响应数据为空或格式不正确')
-      }
-    } catch (error: any) {
-      console.error('❌ [导出详细报表] 导出失败:', error)
-      ElMessage.error(error.message || '导出失败，请稍后重试')
-    }
-    return
+      const decoded = decodeURIComponent(name)
+      if (/^[^/\\\r\n]+\.xlsx?$/i.test(decoded)) return decoded
+    } catch { /* Malformed HTTP header, keep the configured workbook name. */ }
   }
-  
-  // 如果没有提供 API 函数，使用本地数据导出（参考 Excel.vue 的实现方式）
-  console.log('🔍 [导出详细报表] 使用本地数据导出模式')
-  console.log('🔍 [导出详细报表] props.exportDetailData:', props.exportDetailData)
-  try {
-    // 使用传入的详细报表数据，如果没有则提示
-    const dataToExport = props.exportDetailData && props.exportDetailData.length > 0 
-      ? props.exportDetailData 
-      : []
-    
-    if (dataToExport.length === 0) {
-      console.warn('⚠️ [导出详细报表] 没有可导出的数据，exportApi:', exportApi)
-      ElMessage.warning('没有可导出的数据')
-      return
-    }
-    
-    // 参考 Excel.vue 的导出方式
-    const ws = utils.json_to_sheet(dataToExport)
-    const wb = utils.book_new()
-    utils.book_append_sheet(wb, ws, 'Data')
-    
-    const fileName = `${props.exportDetailFileName || '详细报表导出'}.xlsx`
-    writeFileXLSX(wb, fileName)
-    
-    ElMessage.success('导出成功')
-    console.log('详细报表导出成功:', fileName)
-  } catch (error: any) {
-    console.error('导出失败:', error)
-    ElMessage.error(error.message || '导出失败，请稍后重试')
-  }
+  return workbookName(fallback)
 }
 
-// 刷新当前页面
-const onRefresh = () => {
-  emit('refresh')
+async function exportReport(kind: 'simple' | 'detail') {
+  if (busy.value) return
+  const detail = kind === 'detail'
+  const api = detail ? props.exportDetailReportApi : props.exportSimpleReportApi
+  const rows = detail ? props.exportDetailData : props.exportData
+  const filename = detail ? props.exportDetailFileName : props.exportFileName
+  if (api ? selectionError.value : !rows.length) return
+  exporting.value = kind
+  try {
+    if (api) {
+      // Simple reports take a single comma-separated query parameter. Detail exports take an ID array.
+      const ids = props.selectedOrderIds.map(id => typeof id === 'string' ? id.trim() : id)
+      const response = detail
+        ? await props.exportDetailReportApi!(ids)
+        : await props.exportSimpleReportApi!(ids.join(','))
+      downloadExportBlob(response, reportName(response, filename))
+    } else {
+      const { utils, writeFileXLSX } = await import('xlsx')
+      const book = utils.book_new()
+      utils.book_append_sheet(book, utils.json_to_sheet(rows), 'Data')
+      writeFileXLSX(book, workbookName(filename))
+    }
+    emit(detail ? 'export-detail' : 'export')
+    ElMessage.success('导出成功')
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '导出失败，请重试')
+  } finally {
+    exporting.value = undefined
+  }
 }
 </script>
 
 <style scoped>
-.flex {
+.operations, .button-group {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  gap: 10px;
 }
-.gap-2 {
-  gap: 8px;
-}
-
-.batch-content {
-  padding: 0;
-}
-
-.batch-tabs {
-  margin-top: 0;
-}
-
-.tab-content {
-  padding: 20px 0;
-}
-
-.tips-list {
-  margin-bottom: 30px;
-}
-
-.tip-item {
-  display: flex;
-  align-items: flex-start;
-  margin-bottom: 12px;
-  line-height: 1.5;
-}
-
-.tip-number {
-  color: #409eff;
-  font-weight: 600;
-  margin-right: 8px;
-  min-width: 20px;
-}
-
-.tip-text {
-  color: #333;
+.operations > .el-button, .button-group .el-button { margin: 0; }
+.button-group { margin-top: 16px; }
+.single-tab :deep(.el-tabs__header) { display: none; }
+.instructions, .upload-preview {
   font-size: 14px;
-  flex: 1;
+  line-height: 1.7;
+  color: var(--el-text-color-regular);
+  margin: 0 0 12px;
 }
-
-.button-group {
-  display: flex;
-  justify-content: center;
-  gap: 16px;
-  margin-top: 20px;
-}
-
-.download-btn {
-  background-color: #f5f5f5;
-  border-color: #d9d9d9;
-  color: #333;
-  min-width: 100px;
-}
-
-.upload-btn {
-  min-width: 100px;
-}
-
-.export-content {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 16px;
-  min-height: 200px;
-}
-
-.export-btn {
-  min-width: 120px;
-  height: 40px;
-  font-size: 16px;
-}
-
-/* 上传预览样式 */
-.upload-preview {
-  margin-top: 20px;
-  padding: 15px;
-  background-color: #f8f9fa;
-  border-radius: 6px;
-  border: 1px solid #e9ecef;
-}
-
-.upload-preview h4 {
-  margin: 0 0 10px 0;
-  color: #333;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.preview-note {
-  margin-top: 10px;
-  font-size: 12px;
-  color: #666;
-  text-align: center;
-}
-
-.preview-actions {
-  margin-top: 15px;
-  text-align: center;
-}
-
-.preview-actions .el-button {
-  margin: 0 5px;
-}
-
-/* 标签页样式调整 */
-:deep(.el-tabs__header) {
-  margin: 0 0 20px 0;
-}
-
-:deep(.el-tabs__nav-wrap::after) {
-  background-color: #e4e7ed;
-}
-
-:deep(.el-tabs__active-bar) {
-  background-color: #409eff;
-}
-
-:deep(.el-tabs__item.is-active) {
-  color: #409eff;
-}
-
-:deep(.el-tabs__item) {
-  font-size: 14px;
-  font-weight: 500;
-}
+.upload-preview { margin-top: 18px; }
 </style>

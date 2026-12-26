@@ -51,8 +51,9 @@ def run():
         sign_in(page)
         page.locator('.dashboard-section-heading').first.wait_for()
         page.goto(ROOT + '/sales-booking-report', wait_until='domcontentloaded')
-        batch = page.get_by_role('button', name='批量', exact=True)
+        batch = page.get_by_role('button', name='导入订单', exact=True)
         batch.click()
+        assert page.locator('.batch-content').get_by_role('tab', name='导出数据').count() == 0
         with page.expect_download() as dl:
             page.locator('.download-btn:visible').first.click()
         template = dl.value.path().read_bytes()
