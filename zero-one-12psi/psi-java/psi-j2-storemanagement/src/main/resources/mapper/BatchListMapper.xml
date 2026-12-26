@@ -87,7 +87,7 @@
             </if>
         </where>
         GROUP BY g.id, c.id, c.name
-        ORDER BY g.name
+        ORDER BY g.name, g.id
     </select>
 
     <!-- 查询商品属性库存信息 -->
