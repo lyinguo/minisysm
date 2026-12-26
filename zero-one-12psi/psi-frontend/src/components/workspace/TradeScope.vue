@@ -1,6 +1,6 @@
 <template>
   <section v-if="rows.length || selected" class="trade-scope" aria-label="新单制单组织">
-    <strong>新单制单组织</strong>
+    <strong>默认制单组织</strong>
     <el-select v-model="choice" filterable aria-label="切换制单组织" @change="switchFrame">
       <el-option v-for="r in ranked" :key="r.id" :value="r.id" :label="r.name">
         {{ r.name }} · {{ sales ? r.customers + ' 家客户' : r.suppliers + ' 家供应商' }} ·
@@ -105,22 +105,21 @@ async function switchFrame(next: string) {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px 12px;
-  padding: 8px 20px;
-  background: #f1faf8;
-  color: #325b5b;
+  color: #52667a;
+  min-width: 0;
   font-size: 13px;
-  border-bottom: 1px solid #dceae7;
+  gap: 5px 8px;
 }
 .trade-scope .el-select {
-  width: 180px;
+  width: 148px;
 }
 .warn {
   color: #995307;
 }
 @media (max-width: 600px) {
   .trade-scope {
-    padding: 6px 10px;
+    flex-basis: 100%;
+    order: 3;
   }
   .trade-scope .el-select {
     width: 145px;

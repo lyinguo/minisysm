@@ -96,7 +96,7 @@
         <span style="color: #909399; font-size: 12px">暂无菜单权限</span>
       </el-menu-item>
 
-      <el-sub-menu v-for="item in sidebarMenus" :key="item.id" :index="item.id + 'submenu'">
+      <el-sub-menu v-for="item in sidebarMenus" :key="item.id" :class="{ 'settings-group': item.settings }" :index="item.id + 'submenu'">
         <template #title>
           <el-icon>
             <component :is="groupIcons[item.text] || useRenderIcon(item.icon)" />
@@ -253,9 +253,10 @@
         </el-tab-pane>
       </el-tabs>
 
-      <PageGuide v-if="route.path !== indexPath && route.name !== 'WorkTasks'" />
-      <TradeScope v-if="!ustore.followupOnly && user && ['/purchase-booking','/sales-booking','/purchase-order','/sales-order'].includes(route.path)"
-        :actor="String(user.id)" :sales="route.path.startsWith('/sales-')" />
+      <PageGuide v-if="route.path !== indexPath && route.name !== 'WorkTasks'">
+        <TradeScope v-if="!ustore.followupOnly && user && ['/purchase-booking','/sales-booking','/purchase-order','/sales-order'].includes(route.path)"
+          :actor="String(user.id)" :sales="route.path.startsWith('/sales-')" />
+      </PageGuide>
       <WorkspacePages />
     </div>
   </div>
@@ -310,11 +311,13 @@ const groupIcons: Record<string, typeof Setting> = {
   资金管理: Wallet,
   报表管理: DataAnalysis
 }
+const settingsGroups = new Set(['系统配置', '系统参数'])
 const sidebarMenus = computed(() =>
   menus.value.map((group) => ({
     ...group,
+    settings: settingsGroups.has(group.text),
     children: sidebarGroups(group.children || [])
-  }))
+  })).sort((a, b) => Number(a.settings) - Number(b.settings))
 )
 // 菜单是是否折叠
 const isCollapse = ref(typeof window !== 'undefined' && window.innerWidth < 1000)
@@ -906,5 +909,10 @@ async function handleLogout() {
   .main > .el-tabs :deep(> .el-tabs__header) {
     padding-inline: 5px;
   }
+}
+.sidebar-menu > .el-sub-menu:not(.settings-group) + .settings-group {
+  border-top: 1px solid #ffffff24;
+  margin-top: 12px;
+  padding-top: 12px;
 }
 </style>

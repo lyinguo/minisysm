@@ -22,7 +22,7 @@ import {
 } from '@/apis/dashboard/dashboard'
 import dayjs from 'dayjs'
 import { ElMessage } from 'element-plus'
-import { workspaceSettings } from '@/composables/useBusinessSettings'
+import PendingWork from './PendingWork.vue'
 import PageGuide from '@/components/workspace/PageGuide.vue'
 import {
   ArrowRight,
@@ -34,7 +34,6 @@ import {
   InfoFilled
 } from '@element-plus/icons-vue'
 import DocumentShortcuts from '@/components/workspace/DocumentShortcuts.vue'
-import GettingStarted from '@/components/workspace/GettingStarted.vue'
 import { useUserStore } from '@/stores/user'
 import { navigationEntries } from '@/utils/workspaceNavigation'
 
@@ -421,10 +420,6 @@ onBeforeUnmount(() => {
 <template>
   <div class="home">
     <PageGuide />
-    <aside v-if="workspaceSettings.company || workspaceSettings.notice" class="company-notice">
-      <strong v-if="workspaceSettings.company">{{ workspaceSettings.company }}</strong>
-      <span v-if="workspaceSettings.notice">公告　{{ workspaceSettings.notice }}</span>
-    </aside>
     <el-alert
       v-if="failedSections"
       title="部分统计加载失败，可继续使用业务入口，稍后刷新重试。"
@@ -433,10 +428,12 @@ onBeforeUnmount(() => {
       show-icon
     />
     <DocumentShortcuts :entries="destinations" />
+    <PendingWork :entries="destinations" />
     <section aria-label="今日经营概览">
       <div class="dashboard-section-heading">
         <h2>今日经营概览</h2>
         <el-tooltip
+          trigger="click"
           placement="top"
           content="对比值按今日数值除以昨日数值计算。今日为零时显示 0%，昨日为零且今日有数值时显示 100%。"
         >
@@ -510,25 +507,6 @@ onBeforeUnmount(() => {
           </el-empty>
         </div>
       </div>
-      <GettingStarted class="panel" />
-    </div>
-
-    <div class="section">
-      <div class="panel">
-        <h2>常用功能</h2>
-        <div class="shortcuts">
-          <button
-            v-for="s in shortcuts"
-            :key="s.to"
-            type="button"
-            class="shortcut"
-            @click="go(s.to)"
-          >
-            {{ s.label }}<el-icon><ArrowRight /></el-icon>
-          </button>
-          <p v-if="!shortcuts.length" class="dashboard-empty">可从业务入口或顶部功能搜索开始。</p>
-        </div>
-      </div>
       <div class="panel">
         <h2>汇总信息</h2>
         <div class="summary">
@@ -544,6 +522,20 @@ onBeforeUnmount(() => {
             ><strong>{{ s.value }}</strong>
           </button>
         </div>
+      </div>
+    </div>
+    <div v-if="shortcuts.length" class="panel">
+      <h2>常用功能</h2>
+      <div class="shortcuts">
+        <button
+          v-for="s in shortcuts"
+          :key="s.to"
+          type="button"
+          class="shortcut"
+          @click="go(s.to)"
+        >
+          {{ s.label }}<el-icon><ArrowRight /></el-icon>
+        </button>
       </div>
     </div>
     <div class="section bottom">
@@ -588,8 +580,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.company-notice { display: flex; gap: 6px 20px; flex-wrap: wrap; overflow-wrap: anywhere; color: var(--psi-ink, #213341); padding: 12px 16px; border-radius: 10px; background: #edf7f5; margin: 0; }
-.company-notice span { white-space: pre-wrap; }
 .home {
   display: flex;
   flex-direction: column;

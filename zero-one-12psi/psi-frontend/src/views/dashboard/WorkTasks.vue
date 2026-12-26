@@ -1,18 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Refresh, Search } from '@element-plus/icons-vue'
 import { useHttp } from '@/plugins/http'
 import { usePageRevisit } from '@/composables/usePageRevisit'
 
-type Person = { id: string; name: string; login: string; department: string }
-type Task = {
-  kind: string; category: string; id: string; code: string; title: string; stage: string
-  ownerId: string; ownerName: string; login: string; department: string
-  note: string; revision: number; followed: number; updatedAt?: string
-}
-type Result = { admin: boolean; me: Person; owners?: Person[]; total: number; rows: Task[] }
+import { source, taskLabel, type Person, type Result, type Task } from './taskTarget'
 
 const groups = [
   { name: '基础资料', types: { supplier: '供应商', customer: '客户', warehouse: '仓库', account: '资金账户' } },
@@ -89,11 +83,13 @@ function search() {
   appliedKeyword.value = keyword.value.trim()
   void load()
 }
-function reset(useRouteOwner = false) {
-  owner.value = useRouteOwner && typeof route.query.owner === 'string' ? route.query.owner : ''
-  state.value = 'all'
-  kind.value = ''
-  keyword.value = ''
+function reset(fromLink = false) {
+  const query = fromLink ? route.query : {}
+  owner.value = typeof query.owner === 'string' ? query.owner : ''
+  state.value = states.find(s => s.id === query.state)?.id || 'all'
+  const type = query.kind
+  kind.value = typeof type === 'string' && groups.some(g => Object.keys(g.types).includes(type)) ? type : ''
+  keyword.value = typeof query.keyword === 'string' ? query.keyword.slice(0, 80) : ''
   search()
 }
 function start(row: Task, transfer: boolean) {
@@ -121,24 +117,8 @@ async function save() {
   } finally { saving.value = false }
 }
 
-function source(row: Task) {
-  if (row.kind === 'bor') return { path: '/purchase-booking-report', query: { order: row.id } }
-  if (row.kind === 'buy' || row.kind === 'sell') return {
-    path: row.kind === 'buy' ? '/purchase-order-report' : '/sales-order-report', query: { number: row.code }
-  }
-  if (row.kind === 'supplier' || row.kind === 'customer') return {
-    path: '/' + row.kind + '-manage', query: { partnerId: row.id, number: row.code }
-  }
-}
 onMounted(() => reset(true))
-usePageRevisit(() => {
-  const requested = typeof route.query.owner === 'string' ? route.query.owner : ''
-  if (requested && requested !== owner.value) reset(true)
-  else void load()
-})
-watch(() => route.query.owner, () => {
-  if (route.name === 'WorkTasks') reset(true)
-})
+usePageRevisit(load)
 </script>
 
 <template>
@@ -186,10 +166,10 @@ watch(() => route.query.owner, () => {
           <div class="operations">
             <el-button v-if="row.ownerId === result?.me.id" link type="primary" @click="start(row, false)">跟进</el-button>
             <el-button v-if="result?.admin" link type="primary" @click="start(row, true)">转交</el-button>
-            <el-button v-if="result?.admin && source(row)" link @click="router.push(source(row)!)">查看来源</el-button>
+            <el-button v-if="result?.admin && source(row)" link type="primary" @click="router.push(source(row)!)">{{ taskLabel(row.stage) }}</el-button>
           </div>
         </article>
-        <el-empty v-if="!busy && !result?.rows.length" description="当前条件下没有任务" :image-size="72" />
+        <el-empty v-if="!busy && !result?.rows?.length" description="当前条件下没有任务" :image-size="72" />
       </div>
       <el-pagination v-if="result && result.total > 20" background layout="prev, pager, next"
         :pager-count="5" :total="result.total" :page-size="20" :current-page="page"

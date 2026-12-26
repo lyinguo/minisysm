@@ -98,10 +98,12 @@ def verify_workspace_layout(page):
               view.scrollWidth <= view.clientWidth + 1 && canvas &&
               Math.abs(canvas.offsetWidth - chart.clientWidth) < 2
         }""")
+    check_pending_work(page)
+    check_first_order(page)
     check_document_shortcuts(page)
     for group, label, target in [('销售', '客户先订货', '/sales-booking'), ('采购', '向供应商订货', '/purchase-booking')]:
         panel = page.locator('.document-shortcuts')
-        panel.get_by_role('button', name=group, exact=True).click()
+        choose_area(panel, group)
         panel.locator('.start-actions button').filter(has_text=label).click()
         page.wait_for_url(ROOT + target)
         page.locator('.page-guide h1').wait_for()
@@ -135,11 +137,80 @@ def verify_workspace_layout(page):
     print('PASS dashboard links, trends, chart resizing at 1280/768/390, mobile navigation', flush=True)
 
 
+def check_pending_work(page):
+    daily = page.locator('.daily')
+    assert daily.locator('button').all_inner_texts() == [
+        '我要进货', '我要卖货', '查询库存', '登记收款', '登记付款', '更多业务']
+    assert not page.locator('#business-catalog').count()
+    pending = page.locator('.pending-work')
+    pending.locator('h2 span').wait_for()
+    total = int(pending.locator('h2 span').inner_text())
+    assert pending.locator('li').count() == min(total, 4)
+    assert pending.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+    if total:
+        row = pending.locator('li').first
+        number = row.locator('.number').inner_text()
+        if row.locator('strong').inner_text() == '采购订单':
+            row.get_by_role('button').click()
+            page.wait_for_url('**/purchase-booking-report?order=*')
+            page.wait_for_function("""number => Array.from(document.querySelectorAll(
+                '[role="dialog"] input, .el-drawer input')).some(el => el.value === number) ||
+                Array.from(document.querySelectorAll('[role="dialog"], .el-drawer')).some(el =>
+                  el.innerText.includes(number))""", arg=number)
+            page.go_back()
+            page.locator('.welcome').wait_for()
+    pending.get_by_role('button', name='查看全部').click()
+    page.wait_for_url('**/work-tasks?state=open')
+    page.locator('.switch button[aria-pressed=true]').filter(has_text='待跟进').wait_for()
+    page.locator('.switch span').filter(has_text='共 %s 项' % total).wait_for()
+    page.get_by_role('button', name='返回工作台', exact=True).click()
+    page.locator('.welcome').wait_for()
+    print('PASS primary actions, latest pending records, filtered task list', flush=True)
+
+
+def check_first_order(page):
+    panel = page.locator('.document-shortcuts')
+    options = panel.locator('.scenarios')
+    for label, partner, cases in [
+        ('我要进货', '添加供应商', [
+            ('货还没到，先下单', '/purchase-booking'),
+            ('有订单，按单收货', '/purchase-booking-report'),
+            ('没有订单，直接收货', '/purchase-order')]),
+        ('我要卖货', '添加客户', [
+            ('客户先订货，稍后发货', '/sales-booking'),
+            ('有订单，按单发货', '/sales-booking-report'),
+            ('没有订单，直接卖货', '/sales-order')])
+    ]:
+        for text, path in cases:
+            panel.get_by_role('button', name=label, exact=True).click()
+            assert options.locator('.start-actions button').count() == 3
+            assert options.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+            options.locator('summary').click()
+            options.get_by_role('button', name=partner, exact=True).wait_for()
+            other = '添加客户' if partner == '添加供应商' else '添加供应商'
+            assert not options.get_by_role('button', name=other, exact=True).count()
+            options.locator('.start-actions button').filter(has_text=text).click()
+            page.wait_for_url(ROOT + path)
+            page.locator('.page-guide h1').wait_for()
+            if path.endswith('-booking') or path.endswith('-order'):
+                page.locator('.order-items-empty').get_by_role('button', name='添加商品').wait_for()
+            page.get_by_role('button', name='返回工作台', exact=True).click()
+            panel.wait_for()
+    print('PASS purchase/sale setup, ordering, fulfillment and direct bills', flush=True)
+
+
+def choose_area(panel, group):
+    area = panel.get_by_role('button', name=group, exact=True)
+    if not area.is_visible():
+        panel.get_by_role('button', name='更多业务', exact=True).click()
+    area.click()
+
+
 def check_document_shortcuts(page):
     panel = page.locator('.document-shortcuts')
     panel.wait_for()
     for group, label, target in [('采购', '直接进货', '/purchase-order'), ('销售', '直接卖货', '/sales-order')]:
-        panel.get_by_role('button', name=group, exact=True).click()
+        choose_area(panel, group)
         panel.locator('.start-actions button').filter(has_text=label).click()
         page.wait_for_url(ROOT + target)
         page.locator('.page-guide .from-order').click()
@@ -147,7 +218,7 @@ def check_document_shortcuts(page):
         page.get_by_role('button', name='返回工作台', exact=True).click()
         panel.wait_for()
     for group, label in [('仓库', '调拨单'), ('资金', '收款单'), ('采购', '采购订单'), ('销售', '销售订单')]:
-        panel.get_by_role('button', name=group, exact=True).click()
+        choose_area(panel, group)
         panel.locator('.shortcuts button').filter(has_text=label).first.wait_for()
         assert panel.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     panel.locator('.shortcuts button').filter(has_text='销售订单').first.click()
@@ -166,9 +237,11 @@ def check_document_shortcuts(page):
     guide = page.locator('.page-guide')
     guide.get_by_role('button', name='如何使用').click()
     assert '客户后续补款' in guide.locator('#page-operation-guide').inner_text()
+    guide.get_by_role('button', name='更多业务', exact=True).click()
     guide.get_by_role('button', name='无订单卖货', exact=True).click()
     page.wait_for_url(ROOT + '/sales-order')
     assert not guide.locator('#page-operation-guide').count()
+    guide.get_by_role('button', name='更多业务', exact=True).click()
     guide.get_by_role('button', name='查出库与收款', exact=True).click()
     page.wait_for_url(ROOT + '/sales-order-report')
     page.get_by_role('button', name='返回工作台', exact=True).click()

@@ -97,6 +97,7 @@ def exercise(page, suite, goods):
     settings.locator('textarea').fill('公告' + key)
     assert save('名称与公告', 'notice') == '公告' + key
     settings.locator('.heading button').click()
+    page.locator('.welcome').get_by_role('button', name='公告', exact=True).click()
     expect(page.locator('.company-notice')).to_contain_text('公告' + key)
     assert not problems, problems
     print('PASS dashboard notice')

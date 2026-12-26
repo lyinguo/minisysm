@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { Box, ShoppingCart, Sell, Wallet } from '@element-plus/icons-vue'
 import { navigationEntries } from '@/utils/workspaceNavigation'
+const props = defineProps<{ trade: 'sales' | 'purchase' }>()
 const router = useRouter()
 const store = useUserStore()
 const allowed = computed(
@@ -22,8 +23,8 @@ const workflows = [
     { label: '商品分类', path: '/product-category' }
   ] },
   { title: '和谁做生意？', icon: ShoppingCart, links: [
-    { label: '添加供应商', path: '/supplier-manage' },
-    { label: '添加客户', path: '/customer-manage' }
+    { trade: 'purchase', label: '添加供应商', path: '/supplier-manage' },
+    { trade: 'sales', label: '添加客户', path: '/customer-manage' }
   ] },
   { title: '货放在哪？', icon: Sell, links: [
     { label: '设置仓库', path: '/warehouse-manage' },
@@ -35,13 +36,13 @@ const workflows = [
 ]
 const cards = computed(() =>
   workflows
-    .map((card) => ({ ...card, links: card.links.filter((link) => allowed.value.has(link.path)) }))
+    .map((card) => ({ ...card, links: card.links.filter((link) => allowed.value.has(link.path) && (!('trade' in link) || link.trade === props.trade)) }))
     .filter((card) => card.links.length)
 )
 </script>
 <template>
   <section class="getting-started" aria-label="开单前的准备">
-    <h2>开单前的准备</h2>
+    <p v-if="cards.length">已有的资料可以直接用。缺哪项就点哪项，补好后回工作台开单。</p>
     <article v-for="card in cards" :key="card.title" class="workflow-card">
       <span class="workflow-icon"
         ><el-icon><component :is="card.icon" /></el-icon
@@ -65,26 +66,17 @@ const cards = computed(() =>
 </template>
 <style scoped>
 .getting-started {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 8px 18px;
 }
-h2 {
-  font-size: 17px;
-  font-weight: 650;
-  margin-bottom: 8px;
-}
+p { grid-column: 1 / -1; font-size: 13px; margin-top: 8px; color: var(--psi-muted); }
 .workflow-card {
   display: flex;
   gap: 15px;
   align-items: center;
   padding: 13px 0;
   flex: 1;
-}
-.workflow-card + .workflow-card {
-  border-top: 1px solid #ebf0f2;
-}
-.workflow-card:last-of-type {
-  padding-bottom: 1px;
 }
 .workflow-icon {
   display: grid;
@@ -133,21 +125,5 @@ h3 {
   color: var(--psi-accent);
   text-decoration: underline;
   text-underline-offset: 3px;
-}
-@media (max-width: 1050px) and (min-width: 700px) {
-  .getting-started {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0 10px;
-  }
-  h2 {
-    grid-column: 1/-1;
-  }
-  .workflow-card:nth-of-type(2) {
-    border-top: 0;
-  }
-  .workflow-card:last-of-type {
-    padding-bottom: 13px;
-  }
 }
 </style>
