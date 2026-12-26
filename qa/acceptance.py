@@ -215,7 +215,11 @@ class Suite:
             assertions = action()
             result = {'case': name, 'status': 'verified', 'evidence': assertions}
         except Exception as error:
-            result = {'case': name, 'status': 'failed', 'reason': str(error)}
+            import traceback
+            at = traceback.extract_tb(error.__traceback__)[-1]
+            reason = str(error) or type(error).__name__
+            result = {'case': name, 'status': 'failed',
+                      'reason': f'{reason} ({Path(at.filename).name}:{at.lineno})'}
         self.results.append(result)
         print(result['status'].upper() + ' ' + name)
 

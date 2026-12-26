@@ -102,4 +102,6 @@ public class StockDetailReportVO {
 
     @ApiModelProperty(value = "往来单位名称", example = "供应商A/客户A")
     private String partnerName;
+
+    private String frameName;
 }

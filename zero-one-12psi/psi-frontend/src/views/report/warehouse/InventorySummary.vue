@@ -2,7 +2,7 @@
   <div class="inventory-summary area">
     <div class="layout">
       <!-- 使用 GoodSearchForm 组件 -->
-      <GoodSearchForm 
+      <GoodSearchForm track-picker-ids
         v-model="searchForm"
         :config="searchConfig"
         @search="handleSearch"
@@ -289,7 +289,7 @@ function mapBalanceRow(item: Record<string, unknown>): TableRow {
   }
   const cells = Array.isArray(item.cells) ? item.cells : []
   cells.forEach((cell: Record<string, unknown>) => {
-    const id = String(cell.warehouseId ?? cell.warehouseName ?? '')
+    const id = String(cell.warehouseId || cell.warehouseName || '未记录仓库')
     if (!id) return
     row[`wb_${id}`] = {
       uct: Number(cell.cost) || 0,
@@ -306,12 +306,14 @@ function buildBalanceParams(): Record<string, unknown> {
     pageSize: pagination.pageSize
   }
   if (searchForm.value.goods) params.productName = searchForm.value.goods
-  if (searchForm.value.warehouse) params.warehouseId = searchForm.value.warehouse
+  if (searchForm.value.warehouse) params.warehouseId = searchForm.value.warehouseId || searchForm.value.warehouse
   if (searchForm.value.time) params.queryDate = searchForm.value.time
   return params
 }
 
+let requestVersion = 0
 async function loadData(page?: number) {
+  const version = ++requestVersion
   if (page !== undefined) {
     pagination.pageIndex = page
   }
@@ -320,6 +322,7 @@ async function loadData(page?: number) {
 
   try {
     const res = await WarehouseReportAPI.balanceList(buildBalanceParams())
+    if (version !== requestVersion) return
     const { rows, total } = unwrapPage(
       res as { code?: number; data?: { rows?: unknown[]; total?: number }; message?: string }
     )
@@ -328,7 +331,7 @@ async function loadData(page?: number) {
       const item = raw as Record<string, unknown>
       const cells = Array.isArray(item.cells) ? item.cells : []
       cells.forEach((cell: Record<string, unknown>) => {
-        const id = String(cell.warehouseId ?? '')
+        const id = String(cell.warehouseId || cell.warehouseName || '未记录仓库')
         if (id && !colMap.has(id)) {
           colMap.set(id, { id, name: String(cell.warehouseName ?? id) })
         }
@@ -338,13 +341,14 @@ async function loadData(page?: number) {
     tableData.value = rows.map((item) => mapBalanceRow(item as Record<string, unknown>))
     pagination.total = total
   } catch (error: unknown) {
+    if (version !== requestVersion) return
     console.error('加载数据失败:', error)
     tableData.value = []
     tableColumn.value = []
     pagination.total = 0
     ElMessage.error(error instanceof Error ? error.message : '加载库存余额失败')
   } finally {
-    loading.value = false
+    if (version === requestVersion) loading.value = false
   }
 }
 
@@ -378,7 +382,7 @@ async function handleExport() {
     ElMessage.info('正在导出商品库存余额表')
     const blob = await WarehouseReportAPI.balanceExport(buildBalanceParams())
     downloadExportBlob(blob, `${exportFileName.value}_${getCurrentDate()}.xlsx`)
-    ElMessage.success('数据已刷新')
+    ElMessage.success('工作表已下载')
   } catch (error: unknown) {
     console.error('导出失败:', error)
     ElMessage.error(error instanceof Error ? error.message : '导出失败，请稍后重试')

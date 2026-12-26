@@ -4,7 +4,7 @@
     <div class="operation-bar">
       <div class="operation-left">
         <!-- 直接使用 GoodSearch 组件的搜索弹�?-->
-        <GoodSearch
+        <GoodSearch track-picker-ids
           v-model="goodSearchForm"
           :config="goodSearchConfig"
           @search="handleSearch"
@@ -83,7 +83,7 @@
         </el-table-column>
 
         <!-- 单据付款 -->
-        <el-table-column prop="paidAmount" label="单据付款" width="120" align="right">
+        <el-table-column prop="paidAmount" label="已核销金额" width="120" align="right">
           <template #default="scope">
             {{ formatCurrency(scope.row.paidAmount) }}
           </template>
@@ -99,7 +99,7 @@
         </el-table-column>
 
         <!-- 付款�?-->
-        <el-table-column prop="paymentRate" label="付款率" width="100" align="center">
+        <el-table-column prop="paymentRate" label="核销比例" width="100" align="center">
           <template #default="scope">
             <el-progress :percentage="scope.row.paymentRate" :show-text="true" />
           </template>
@@ -261,6 +261,7 @@ const goodSearchForm = ref<SearchFormData>({
 const handleSearch = (formData: SearchFormData) => {
   if (formData.supplier) {
     searchForm.supplierName = formData.supplier as string
+    searchForm.supplierId = String(formData.supplierId || '')
   } else {
     searchForm.supplierName = ''
     searchForm.supplierId = ''
@@ -327,7 +328,7 @@ const buildSearchParams = (): Partial<ProcurementPaymentFormUsingGetParams> => {
   const params: Partial<ProcurementPaymentFormUsingGetParams> = {}
 
   if (searchForm.supplierName) {
-    params.supplier = searchForm.supplierName
+    params.supplier = searchForm.supplierId || searchForm.supplierName
   }
   if (searchForm.orderNo) {
     params.number = searchForm.orderNo
@@ -463,19 +464,18 @@ const fetchTableData = async () => {
 
 const handleExport = async () => {
   try {
-    ElMessage.info('正在发送导出请求，请稍�?..')
+    ElMessage.info('正在导出全部符合条件的采购付款记录…')
 
     const params: ProcurementPaymentFormOpenApiExportUsingGetParams = {
       pageIndex: currentPage.value,
       pageSize: pageSize.value,
-      // 👉 如果希望导出“全部数据”，可以改成 pageIndex:1, pageSize:99999
       ...buildSearchParams()
     }
 
     const res = await procurementPaymentFormOpenApiExportUsingGet({ params })
 
     downloadExportBlob(res, `采购付款表_${new Date().toISOString().slice(0, 10)}.xlsx`)
-    ElMessage.success('导出成功')
+    ElMessage.success('已导出全部符合条件的记录')
   } catch (error: any) {
     console.error('导出采购付款表失败', error)
     ElMessage.error(error?.message || '导出采购付款表失败')

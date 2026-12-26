@@ -2,6 +2,8 @@ package com.zeroone.star.reportmanagement.controller.fundreport;
 
 
 import com.alibaba.excel.EasyExcel;
+import com.zeroone.star.reportmanagement.service.StatementPartner;
+import java.util.Optional;
 import com.alibaba.excel.ExcelWriter;
 import com.alibaba.excel.write.metadata.WriteSheet;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -47,6 +49,9 @@ import java.util.stream.Collectors;
 @RequestMapping("/j5-reportmanagement/supplier-statement")
 @Api(tags = "供应商对账单")
 public class SupplierStatementController implements SupplierStatementApi {
+    @org.springframework.beans.factory.annotation.Autowired
+    private StatementPartner partners;
+
 
     @Resource
     SupplierStatementService supplierStatementService;
@@ -60,6 +65,10 @@ public class SupplierStatementController implements SupplierStatementApi {
     @ApiOperation(value = "获取报表（条件+分页）")
     @GetMapping
     public JsonVO<PageDTO<SupplierStatementMainDTO>> supplierStatementQueryBy(@Validated SupplierStatementQuery query) {
+        Optional<String> id = partners.resolve(query.getName(), false);
+        if (!id.isPresent()) return JsonVO.create(null, 9994, "存在同名档案，请在更多筛选中选择具体单位");
+        query.setName(id.get());
+
 
         Page<SupplierStatementMainDTO> page=supplierStatementService.listSupplierStatement(query);
 
@@ -76,6 +85,10 @@ public class SupplierStatementController implements SupplierStatementApi {
     @ApiOperation(value = "导出报表")
     @GetMapping(value = "/export",produces = "application/octet-stream")
     public ResponseEntity<byte[]> supplierStatementExport(@Validated SupplierStatementQuery query) {
+        Optional<String> id = partners.resolve(query.getName(), false);
+        if (!id.isPresent()) return ResponseEntity.badRequest().build();
+        query.setName(id.get());
+
 
         ByteArrayOutputStream outputStream=new ByteArrayOutputStream();
 
@@ -83,7 +96,7 @@ public class SupplierStatementController implements SupplierStatementApi {
 
         ExcelWriter writer= EasyExcel.write(outputStream).build();
 
-        WriteSheet mainSheet=EasyExcel.writerSheet("主表")
+        WriteSheet mainSheet=EasyExcel.writerSheet(0, "主表")
                 .head(SupplierStatementMainExportDTO.class)
                 .build();
 
@@ -98,11 +111,12 @@ public class SupplierStatementController implements SupplierStatementApi {
         List<SupplierStatementDetailDTO> detailDTOList=new ArrayList<>();
         for(SupplierStatementMainDTO dto:list){
             if(dto.getDetails()!=null){
+                dto.getDetails().forEach(line -> line.setNumber(dto.getNumber()));
                 detailDTOList.addAll(dto.getDetails());
             }
         }
 
-        WriteSheet detailSheet=EasyExcel.writerSheet("明细")
+        WriteSheet detailSheet=EasyExcel.writerSheet(1, "明细")
                 .head(SupplierStatementDetailDTO.class)
                 .build();
 

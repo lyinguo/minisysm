@@ -75,7 +75,7 @@ public class StockDetailReportServiceImpl implements StockDetailReportService {
 
                 data.add(Arrays.asList(
                         nvl(vo.getTypeName()),   // 单据类型
-                        "",                      // 所属组织（当前 VO 无该字段，留空）
+                        nvl(vo.getFrameName()),
                         nvl(vo.getPartnerName()),
                         timeStr,
                         nvl(vo.getNumber()),

@@ -77,7 +77,7 @@ public class DetailedListOfAccountsPayableController implements DetailedAccountP
 
         ByteArrayOutputStream byteArrayOutputStream = new ByteArrayOutputStream();
         try {
-            excel.export("应付款明细表", byteArrayOutputStream, DetailedAccountPayableStatementExcel.class, excelDtos);
+            com.alibaba.excel.EasyExcel.write(byteArrayOutputStream, DetailedAccountPayableStatementExcel.class).sheet("应付款明细表").doWrite(excelDtos);
             HttpHeaders headers = new HttpHeaders();
             String filename = "应付款明细表.xlsx";
             // todo 这里方便apifox 测试，实际应该使用中文文件名

@@ -10,13 +10,13 @@
         MIN(g.spec) AS spec,
         MIN(g.unit) AS unit,
         s.warehouse AS warehouseNumber, -- 传子查询
-        MIN(w.name) AS warehouseName, -- 展示
+        COALESCE(MIN(w.name), CONCAT('仓库档案缺失 (', s.warehouse, ')')) AS warehouseName, -- 展示
         s.goods AS gid, -- 传子查询
         #{q.startTime} AS startTime,
         #{q.endTime} AS endTime
         FROM summary s
         JOIN goods g ON g.id = s.goods
-        JOIN warehouse w ON w.id = s.warehouse
+        LEFT JOIN warehouse w ON w.id = s.warehouse
         <where>
             <if test="q.goods != null and q.goods != ''">
                 AND g.name LIKE CONCAT('%', #{q.goods}, '%')
@@ -35,7 +35,7 @@
             </if>
         </where>
         GROUP BY s.goods, s.warehouse
-        ORDER BY MIN(g.name) ASC, MIN(w.name) ASC
+        ORDER BY MIN(g.name), MIN(w.name), s.goods, s.warehouse
     </select>
 
 
@@ -152,7 +152,7 @@
         <where>
             s.goods = #{goodsId}
             AND s.warehouse = #{warehouseId}
-            AND s.type = 'swap'
+            AND s.type IN ('swap', 'swapEnter')
             AND s.direction = 1
             <if test="startTime != null">AND s.time &gt;= #{startTime}</if>
             <if test="endTime != null">AND s.time &lt; DATE_ADD(#{endTime}, INTERVAL 1 DAY)</if>
@@ -170,7 +170,7 @@
         <where>
             s.goods = #{goodsId}
             AND s.warehouse = #{warehouseId}
-            AND s.type = 'swap'
+            AND s.type IN ('swap', 'swapOut')
             AND s.direction = 0
             <if test="startTime != null">AND s.time &gt;= #{startTime}</if>
             <if test="endTime != null">AND s.time &lt; DATE_ADD(#{endTime}, INTERVAL 1 DAY)</if>
@@ -180,16 +180,17 @@
     <!-- 期初（按 room + room_info 聚合；无时间） -->
     <select id="findRoomByGoods" parameterType="map"
             resultType="com.zeroone.star.project.dto.j8.report.wss_KazamataNeri.RoomDTO">
-        SELECT
-        CASE WHEN SUM(ri.nums)=0 THEN NULL ELSE ROUND(SUM(ri.price*ri.nums)/SUM(ri.nums),4) END AS price,
-        SUM(ri.nums) AS nums,
-        SUM(ri.price*ri.nums) AS total
-        FROM room r
-        JOIN room_info ri ON ri.pid = r.id
-        <where>
-            r.goods = #{goodsId}
-            AND r.warehouse = #{warehouseId}
-        </where>
+        SELECT total / NULLIF(nums, 0) AS price, nums, total
+        FROM (
+            SELECT COALESCE(SUM(IF(direction = 1, nums, -nums)), 0) AS nums,
+                   COALESCE(SUM(IF(direction = 1, bct, -bct)), 0) AS total
+            FROM summary
+            WHERE goods = #{goodsId} AND warehouse = #{warehouseId}
+            <choose>
+                <when test="startTime != null">AND time &lt; #{startTime}</when>
+                <otherwise>AND 1 = 0</otherwise>
+            </choose>
+        ) opening
     </select>
 
     <!-- 不分页导出用 -->
@@ -200,13 +201,13 @@
         MIN(g.spec) AS spec,
         MIN(g.unit) AS unit,
         s.warehouse AS warehouseNumber,
-        MIN(w.name) AS warehouseName,
+        COALESCE(MIN(w.name), CONCAT('仓库档案缺失 (', s.warehouse, ')')) AS warehouseName,
         s.goods AS gid,
         #{q.startTime} AS startTime,
         #{q.endTime} AS endTime
         FROM summary s
         JOIN goods g ON g.id = s.goods
-        JOIN warehouse w ON w.id = s.warehouse
+        LEFT JOIN warehouse w ON w.id = s.warehouse
         <where>
             <if test="q.goods != null and q.goods != ''">
                 AND g.name LIKE CONCAT('%', #{q.goods}, '%')
@@ -225,7 +226,7 @@
             </if>
         </where>
         GROUP BY s.goods, s.warehouse
-        ORDER BY MIN(g.name) ASC, MIN(w.name) ASC
+        ORDER BY MIN(g.name), MIN(w.name), s.goods, s.warehouse
     </select>
 
 
@@ -269,7 +270,7 @@
                      column="{goodsId=gid, warehouseId=warehouseNumber, startTime=startTime, endTime=endTime}"
                      javaType="com.zeroone.star.project.dto.j8.report.wss_KazamataNeri.SwapWarehouseDTO"
                      select="findSwapWarehouseByGoods"/>
-        <association property="roomDTO" column="{goodsId=gid, warehouseId=warehouseNumber}"
+        <association property="roomDTO" column="{goodsId=gid, warehouseId=warehouseNumber, startTime=startTime}"
                      javaType="com.zeroone.star.project.dto.j8.report.wss_KazamataNeri.RoomDTO"
                      select="findRoomByGoods"/>
     </resultMap>

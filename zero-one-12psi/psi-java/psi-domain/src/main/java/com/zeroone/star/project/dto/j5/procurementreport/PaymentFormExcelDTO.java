@@ -48,7 +48,7 @@ public class PaymentFormExcelDTO {
     @ColumnWidth(15)
     private BigDecimal actual;
     
-    @ExcelProperty("单据付款")
+    @ExcelProperty("已核销金额")
     @ColumnWidth(15)
     private BigDecimal payment;
     
@@ -56,7 +56,7 @@ public class PaymentFormExcelDTO {
     @ColumnWidth(15)
     private BigDecimal balance;
     
-    @ExcelProperty("付款率")
+    @ExcelProperty("核销比例")
     @ColumnWidth(12)
     private String rate;
     

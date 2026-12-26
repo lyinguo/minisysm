@@ -53,7 +53,8 @@ class TradeFlowSuite(ReceiveSuite):
             body=sale.return_body(sold,1);body.update(money=25,account=self.account)
             returned=sale.add_return(body);assert returned.get('code')==10000;sre=returned['data']
             assert sale.review([sre],versions=sale.versions([sre])).get('code')==10000
-            assert sale.post_return([sre],versions=sale.versions([sre])).get('code')==10000
+            posting = sale.post_return([sre], versions=sale.versions([sre]))
+            assert posting.get('code') == 10000, 'Sale return posting failed: ' + str(posting.get('message'))
             checkpoint('customer return1 refund25',6,2125,954)
             assert sale.balance('customer',sale.customer)==151
             # Gross received quantity stays10; purchase return2 is a separate credit,

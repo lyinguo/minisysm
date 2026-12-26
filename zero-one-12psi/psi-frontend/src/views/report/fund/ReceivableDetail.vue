@@ -342,7 +342,7 @@ async function handleExport() {
     }
     const res = await detailedAccountReceivableStatementOpenApiExportUsingGet({ params })
     downloadExportBlob(res, `${exportFileName.value}_${getCurrentDate()}.xlsx`)
-    ElMessage.success('数据已刷新')
+    ElMessage.success('工作表已下载')
   } catch (error: unknown) {
     console.error('导出失败:', error)
     ElMessage.error(error instanceof Error ? error.message : '导出失败，请稍后重试')

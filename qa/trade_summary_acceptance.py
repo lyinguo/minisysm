@@ -56,6 +56,11 @@ def check(suite, sale, tag):
                            f"VALUES ('{key}x{idx}','{key}','{tag}g{idx:02}','{tag}',{qty},'kg',10,{qty*10},{qty*10})")
     try:
         sql(state, ';'.join(fixture))
+        statement = dict(name=tag + ' partner', pageIndex=1, pageSize=10,
+                         beginTime='2024-05-10', endTime='2024-05-11')
+        by_name = query(suite, party + '-statement', statement)
+        assert by_name['total'] == 3
+        assert query(suite, party + '-statement', dict(statement, name=tag)) == by_name
         data = query(suite, path, params)
         assert data['total'] == 12 and len(data['rows']) == 2, (path, data['total'])
         row = data['rows'][0]

@@ -38,6 +38,7 @@ export function downloadExportBlob(res: unknown, fileName: string) {
       : anyRes?.data instanceof Blob
         ? anyRes.data
         : undefined
+  if (blob && (!blob.size || /json|text\//i.test(blob.type))) throw new Error('导出失败，服务未返回工作表，请核对筛选条件后重试')
   if (!blob) throw new Error('导出接口未返回有效文件，请重试')
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')

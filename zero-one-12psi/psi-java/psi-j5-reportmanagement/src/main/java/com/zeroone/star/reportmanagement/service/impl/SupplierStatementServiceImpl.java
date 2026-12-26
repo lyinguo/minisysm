@@ -36,18 +36,14 @@ public class SupplierStatementServiceImpl implements SupplierStatementService {
 
         List<SupplierStatementMainDTO> list = mapper.selectSupplierStatementMain(query);
 
-        if(query.isHideOrShowDetail()){
-            for(SupplierStatementMainDTO dto:list){
-                dto.setExpanded(false);
-            }
-        }else {
-            for(SupplierStatementMainDTO dto:list){
-                dto.setExpanded(true);
-            }
+        page.setTotal(list.size());
+        int from = (int) Math.min(page.offset(), list.size());
+        int to = (int) Math.min(from + page.getSize(), list.size());
+        list = list.subList(from, to);
+        for (SupplierStatementMainDTO row : list) {
+            row.setExpanded(query.isHideOrShowDetail());
         }
-
         page.setRecords(list);
-
         return page;
 
     }

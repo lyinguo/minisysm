@@ -40,41 +40,13 @@ public class PaymentFormServiceImpl implements PaymentFormService {
         try (ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
             List<PaymentFormExcelDTO> exportData = new ArrayList<>();
 
-            // 检查分页参数是否合法
-            if (query.getPageIndex() > 0 && query.getPageSize() > 0) {
-                // 分页参数合法, 按照分页导出数据
-                Page<PaymentFormFormDTO> pageResult = reportMapper.selectPurchasePaymentList(
-                        new Page<>(query.getPageIndex(), query.getPageSize()), query);
-
-                // 转换当前页数据
-                for (PaymentFormFormDTO dto : pageResult.getRecords()) {
-                    PaymentFormExcelDTO excelDTO = convertToExcelDTO(dto);
-                    exportData.add(excelDTO);
-                }
-            } else {
-                // 分页参数不合法，查出全部数据并导出
-                int pageSize = 5000;
-                int pageNum = 1;
-
-                // 循环分页查询所有数据
-                boolean hasMore = true;
-                while (hasMore) {
-                    Page<PaymentFormFormDTO> resultPage = reportMapper.selectPurchasePaymentList(
-                            new Page<>(pageNum, pageSize), query
-                    );
-                    List<PaymentFormFormDTO> records = resultPage.getRecords();
-                    // 转换当前页数据
-                    for (PaymentFormFormDTO dto : records) {
-                        PaymentFormExcelDTO excelDTO = convertToExcelDTO(dto);
-                        exportData.add(excelDTO);
-                    }
-                    // 如果当前页数小于总页数, 说明还有更多数据
-                    hasMore = resultPage.getCurrent() < resultPage.getPages();
-                    pageNum++;
-                }
+            Page<PaymentFormFormDTO> all = reportMapper.selectPurchasePaymentList(
+                    new Page<>(1, -1, false), query);
+            for (PaymentFormFormDTO row : all.getRecords()) {
+                exportData.add(convertToExcelDTO(row));
             }
             // 导出数据到Excel
-            easyExcelComponent.export("采购付款表", outputStream, PaymentFormExcelDTO.class, exportData);
+            com.alibaba.excel.EasyExcel.write(outputStream, PaymentFormExcelDTO.class).sheet("采购付款表").doWrite(exportData);
             return outputStream.toByteArray();
         } catch (Exception e) {
             log.error("导出采购付款表Excel失败", e);

@@ -5,6 +5,7 @@
       <GoodSearchForm 
         v-model="searchForm"
         :config="searchConfig"
+        track-picker-ids
         :default-days="0"
         @search="handleSearch"
       />
@@ -16,15 +17,17 @@
       </div>
     </div>
 
-    <el-divider></el-divider>
+    <p class="statement-note">仅列已审核的业务单。退货用负数表示，已核销金额包含后续结算和退货抵扣。选择“显示明细”可查看商品。</p>
 
     <el-table
       ref="tableRef"
       :data="tableData"
       :empty-text="searchForm.supplier ? '没有匹配的对账记录' : '请输入供应商名称，或在更多筛选中选择供应商'"
+      :key="String(showDetail) + currentPage"
+      :default-expand-all="showDetail"
       :tree-props="{ children: 'node' }"
       row-key="key"
-      height="calc(100% - 60px)"
+      height="100%"
       border
       v-loading="loading"
     >
@@ -170,7 +173,7 @@
         width="100px"
       >
         <template #default="{ row }">
-          {{ formatNumber(row.total) }}
+          {{ row.detail ? '' : formatNumber(row.total) }}
         </template>
       </el-table-column>
 
@@ -182,7 +185,7 @@
         width="100px"
       >
         <template #default="{ row }">
-          {{ formatNumber(row.discount) }}
+          {{ row.detail ? '' : formatNumber(row.discount) }}
         </template>
       </el-table-column>
 
@@ -194,19 +197,19 @@
         width="100px"
       >
         <template #default="{ row }">
-          {{ formatNumber(row.actual) }}
+          {{ row.detail ? '' : formatNumber(row.actual) }}
         </template>
       </el-table-column>
 
       <!-- 实付金额 -->
       <el-table-column 
         prop="money" 
-        label="实付金额" 
+        label="已核销金额"
         align="center" 
         width="100px"
       >
         <template #default="{ row }">
-          {{ formatNumber(row.money) }}
+          {{ row.detail ? '' : formatNumber(row.money) }}
         </template>
       </el-table-column>
 
@@ -218,7 +221,7 @@
         width="100px"
       >
         <template #default="{ row }">
-          {{ formatNumber(row.balance) }}
+          {{ row.detail ? '' : formatNumber(row.balance) }}
         </template>
       </el-table-column>
 
@@ -230,6 +233,9 @@
         width="200px"
       ></el-table-column>
     </el-table>
+    <el-pagination v-if="recordCount > pageSize" v-model:current-page="currentPage"
+      :page-size="pageSize" :total="recordCount" layout="total, prev, pager, next"
+      @current-change="loadData" />
   </div>
 </template>
 
@@ -262,14 +268,14 @@ function mapSupplierStatementRow(item: Record<string, unknown>, index: number): 
       number: String(item.number ?? ''),
       detail: {
         name: String(d.goods ?? ''),
-        attr: '',
-        unit: '',
+        attr: String(d.attr ?? ''),
+        unit: String(d.unit ?? ''),
         price,
         nums,
-        dsc: 0,
-        total: price * nums,
-        tat: 0,
-        tpt: price * nums
+        dsc: Number(d.dsc ?? 0),
+        total: Number(d.total ?? price * nums),
+        tat: Number(d.tat ?? 0),
+        tpt: Number(d.tpt ?? price * nums)
       },
       total: Number(item.total) || 0,
       discount: Number(item.discountAmount) || 0,
@@ -280,7 +286,7 @@ function mapSupplierStatementRow(item: Record<string, unknown>, index: number): 
     }
   })
   return {
-    key: String(item.number ?? index),
+    key: String(item.tableType) + '-' + String(item.number ?? index) + '-' + index,
     bill: String(item.tableType ?? ''),
     frameData: { name: String(item.frame ?? '') },
     time: item.time ? String(item.time).slice(0, 10) : '',
@@ -291,14 +297,14 @@ function mapSupplierStatementRow(item: Record<string, unknown>, index: number): 
     money: Number(item.money) || 0,
     balance: Number(item.actual2) || 0,
     data: String(item.data ?? ''),
-    node: node.length > 0 ? node : undefined
+    node: showDetail.value && node.length > 0 ? node : undefined
   }
 }
 
 function buildSearchParams(): Partial<SupplierStatementUsingGetParams> {
   const params: Partial<SupplierStatementUsingGetParams> = {}
   const form = searchForm.value
-  if (form.supplier) params.name = String(form.supplier)
+  if (form.supplier) params.name = String(form.supplierId || form.supplier).trim()
   if (form.startTime) params.beginTime = String(form.startTime)
   if (form.endTime) params.endTime = String(form.endTime)
   params.hideOrShowDetail = form.type === 1
@@ -401,10 +407,14 @@ onMounted(() => {
   // 供应商对账单需要先选择供应商才能查�?  // 所以初始化时不自动加载数据
 })
 
+const recordCount = ref(0)
+const currentPage = ref(1)
+const pageSize = 30
 let queryVersion = 0
 async function loadData() {
   const version = ++queryVersion
   if (!searchForm.value.supplier) {
+    recordCount.value = 0
     tableData.value = []
     loading.value = false
     return
@@ -414,15 +424,16 @@ async function loadData() {
 
   try {
     const params: SupplierStatementUsingGetParams = {
-      pageIndex: 1,
-      pageSize: 9999,
+      pageIndex: currentPage.value,
+      pageSize,
       ...buildSearchParams()
     }
     const res = await supplierStatementUsingGet({ params })
     if (version !== queryVersion) return
-    const { rows } = unwrapPage(
+    const { rows, total } = unwrapPage(
       res as { code?: number; data?: { rows?: unknown[]; total?: number }; message?: string }
     )
+    recordCount.value = total
     tableData.value = rows.map((item, index) =>
       mapSupplierStatementRow(item as Record<string, unknown>, index)
     )
@@ -431,6 +442,7 @@ async function loadData() {
   } catch (error: unknown) {
     if (version !== queryVersion) return
     console.error('加载数据失败:', error)
+    recordCount.value = 0
     tableData.value = []
     ElMessage.error(error instanceof Error ? error.message : '加载供应商对账单失败')
   } finally {
@@ -442,6 +454,7 @@ async function loadData() {
  * 处理搜索
  */
 function handleSearch(formData: SearchFormData) {
+  currentPage.value = 1
   searchForm.value = formData
   loadData()
 }
@@ -455,7 +468,7 @@ async function handleExport() {
     return
   }
   try {
-    ElMessage.info('正在导出供应商对账单...')
+    ElMessage.info('正在导出供应商对账单…')
     const params: SupplierStatementOpenApiExportUsingGetParams = {
       pageIndex: 1,
       pageSize: 99999,
@@ -463,70 +476,15 @@ async function handleExport() {
     }
     const res = await supplierStatementOpenApiExportUsingGet({ params })
     downloadExportBlob(res, `${exportFileName.value}_${getCurrentDate()}.xlsx`)
-    ElMessage.success('数据已刷新')
+    ElMessage.success('已导出对账单和商品明细')
   } catch (error: unknown) {
     console.error('导出失败:', error)
     ElMessage.error(error instanceof Error ? error.message : '导出失败，请稍后重试')
   }
 }
 
-/**
- * 扁平化表格数据用于导�? */
-function flattenTableData(rows: TableRow[]): any[] {
-  const result: any[] = []
-  
-  rows.forEach(row => {
-    if (showDetail.value && row.node && row.node.length > 0) {
-      // 有明细的情况
-      row.node.forEach(detail => {
-        result.push({
-          '单据类型': row.bill,
-          '所属组织': row.frameData?.name || '',
-          '单据时间': row.time,
-          '单据编号': row.number,
-          '商品名称': detail.detail?.name || '',
-          '属性': detail.detail?.attr || '',
-          '单位': detail.detail?.unit || '',
-          '单价': detail.detail?.price || 0,
-          '数量': detail.detail?.nums || 0,
-          '折扣额': detail.detail?.dsc || 0,
-          '金额': detail.detail?.total || 0,
-          '税额': detail.detail?.tat || 0,
-          '价税合计': detail.detail?.tpt || 0,
-          '单据金额': row.total || 0,
-          '优惠金额': row.discount || 0,
-          '应付金额': row.actual || 0,
-          '实付金额': row.money || 0,
-          '应付款余额': row.balance || 0,
-          '备注': row.data || ''
-        })
-      })
-    } else {
-      // 无明细的情况
-      result.push({
-        '单据类型': row.bill,
-        '所属组织': row.frameData?.name || '',
-        '单据时间': row.time,
-        '单据编号': row.number,
-        '单据金额': row.total || 0,
-        '优惠金额': row.discount || 0,
-        '应付金额': row.actual || 0,
-        '实付金额': row.money || 0,
-        '应付款余额': row.balance || 0,
-        '备注': row.data || ''
-      })
-    }
-  })
-  
-  return result
-}
-
-/**
- * 刷新页面
- */
 function handleReload() {
   loadData()
-  ElMessage.success('数据已刷新')
 }
 
 /**
@@ -544,12 +502,20 @@ function getCurrentDate(): string {
  * 格式化数字
  */
 function formatNumber(value: number | undefined | null): string {
-  if (value === undefined || value === null || value === 0) return '-'
-  return value.toFixed(2)
+  if (value === undefined || value === null) return '-'
+  return value.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 4 })
 }
 </script>
 
 <style scoped lang="scss">
+.statement-note {
+  margin: 8px 0;
+  line-height: 1.6;
+  color: var(--el-text-color-regular);
+  font-size: 13px;
+}
+.el-pagination { justify-content: flex-end; margin-top: 10px; }
+.el-table { min-height: 220px; flex: 1; }
 .supplier-statement {
   height: 100%;
   display: flex;

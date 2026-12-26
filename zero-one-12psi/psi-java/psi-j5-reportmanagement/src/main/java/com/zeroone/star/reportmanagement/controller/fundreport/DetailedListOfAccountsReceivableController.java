@@ -59,7 +59,7 @@ public class DetailedListOfAccountsReceivableController implements DetailedAccou
         //test.setData("测试信息");
         //list.add(test);
         // 生成Excel
-        excel.export("现金银行报表", out, DetailedAccountReceivableStatementDTO.class, list);
+        com.alibaba.excel.EasyExcel.write(out, DetailedAccountReceivableStatementDTO.class).sheet("应收款明细表").doWrite(list);
         // 响应给前端
         HttpHeaders headers = new HttpHeaders();
         String filename = "rep-" + DateTime.now().toString("yyyyMMddHHmmssS") + ".xlsx";

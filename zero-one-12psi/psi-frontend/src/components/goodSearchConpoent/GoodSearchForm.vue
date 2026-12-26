@@ -10,7 +10,7 @@
         <el-input
           v-for="field in quickFields" :key="field.key" class="quick-field"
           v-model="formData[field.key]" :aria-label="field.label" :placeholder="field.label"
-          clearable @keydown.enter="onEnter"
+          clearable @input="dropPickerId(field.key)" @keydown.enter="onEnter"
         />
         <template v-if="datesOnly">
           <el-date-picker v-model="formData.startTime" type="date" value-format="YYYY-MM-DD" placeholder="开始日期" />
@@ -616,6 +616,11 @@ const handleSearch = () => {
 }
 
 // 内联报表直接更新列表，更多筛选允许用户调整完多项再统一搜索。
+function dropPickerId(key: string) {
+  if (props.trackPickerIds && ['customer', 'supplier', 'warehouse'].includes(key)) {
+    formData[key + 'Id'] = undefined
+  }
+}
 function onPickerClear(key?: 'supplier' | 'customer' | 'warehouse') {
   if (props.trackPickerIds && key) formData[key + 'Id'] = undefined
   if (props.config.inline) handleSearch()

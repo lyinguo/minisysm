@@ -70,7 +70,7 @@ public class StockBalanceReportServiceImpl implements StockBalanceReportService 
                 for (ProductStockBalanceDetailDO d : ds) {
                     WarehouseCellDTO c = new WarehouseCellDTO();
                     c.setWarehouseId(d.getWarehouseId());
-                    c.setWarehouseName(d.getWarehouseName());
+                    c.setWarehouseName(warehouseLabel(d));
                     c.setQty(d.getQuantity());
                     c.setAmount(d.getAmount());
                     c.setCost(d.getCost());
@@ -91,6 +91,13 @@ public class StockBalanceReportServiceImpl implements StockBalanceReportService 
         return PageDTO.create(dtoPage);
     }
 
+    private static String warehouseLabel(ProductStockBalanceDetailDO row) {
+        String label = row.getWarehouseName();
+        if (label != null && !label.trim().isEmpty()) return label;
+        String id = row.getWarehouseId();
+        return id == null || id.trim().isEmpty() ? "未记录仓库" : "仓库档案缺失 (" + id + ")";
+    }
+
     public ResponseEntity<byte[]> export(ProductStockBalanceQuery query) {
         // 1) 全部商品层
         List<ProductStockBalanceHeadDO> heads = mapper.listHeads(query);
@@ -107,7 +114,7 @@ public class StockBalanceReportServiceImpl implements StockBalanceReportService 
         // 3) 本次涉及的仓库顺序（按名称）
         Map<String, String> whNameMap = details.stream()
                 .collect(Collectors.toMap(ProductStockBalanceDetailDO::getWarehouseId,
-                        ProductStockBalanceDetailDO::getWarehouseName, (a, b) -> a));
+                        StockBalanceReportServiceImpl::warehouseLabel, (a, b) -> a));
         List<String> whOrder = whNameMap.entrySet().stream()
                 .sorted(Comparator.comparing(Map.Entry::getValue))
                 .map(Map.Entry::getKey)
@@ -217,7 +224,7 @@ public class StockBalanceReportServiceImpl implements StockBalanceReportService 
             for (ProductStockBalanceDetailDO d : details) {
                 WarehouseCellDTO c = new WarehouseCellDTO();
                 c.setWarehouseId(d.getWarehouseId());
-                c.setWarehouseName(d.getWarehouseName());
+                c.setWarehouseName(warehouseLabel(d));
                 c.setQty(d.getQuantity());
                 c.setAmount(d.getAmount());
                 c.setCost(d.getCost());

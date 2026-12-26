@@ -37,18 +37,14 @@ public class CustomerStatementServiceImpl implements CustomerStatementService {
 
         List<CustomerStatementMainDTO> list=mapper.selectCustomerStatementMain(query);
 
-        if(query.isHideOrShowDetail()){
-            for(CustomerStatementMainDTO dto:list){
-                dto.setExpanded(false);
-            }
-        }else {
-            for(CustomerStatementMainDTO dto:list){
-                dto.setExpanded(true);
-            }
+        page.setTotal(list.size());
+        int from = (int) Math.min(page.offset(), list.size());
+        int to = (int) Math.min(from + page.getSize(), list.size());
+        list = list.subList(from, to);
+        for (CustomerStatementMainDTO row : list) {
+            row.setExpanded(query.isHideOrShowDetail());
         }
-
         page.setRecords(list);
-
         return page;
     }
 

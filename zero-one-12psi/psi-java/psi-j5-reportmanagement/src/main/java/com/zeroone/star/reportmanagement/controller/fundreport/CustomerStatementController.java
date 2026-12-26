@@ -2,6 +2,8 @@ package com.zeroone.star.reportmanagement.controller.fundreport;
 
 
 import com.alibaba.excel.EasyExcel;
+import com.zeroone.star.reportmanagement.service.StatementPartner;
+import java.util.Optional;
 import com.alibaba.excel.ExcelWriter;
 import com.alibaba.excel.write.metadata.WriteSheet;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -46,6 +48,9 @@ import java.util.stream.Collectors;
 @RequestMapping("/j5-reportmanagement/customer-statement")
 @Api(tags = "客户对账单")
 public class CustomerStatementController implements CustomerStatementApi {
+    @org.springframework.beans.factory.annotation.Autowired
+    private StatementPartner partners;
+
 
     @Autowired
     CustomerStatementService customerStatementService;
@@ -61,6 +66,10 @@ public class CustomerStatementController implements CustomerStatementApi {
     @ApiOperation(value = "获取报表（条件+分页）")
     @GetMapping
     public JsonVO<PageDTO<CustomerStatementMainDTO>> customerStatementQueryBy(@Validated CustomerStatementQuery query) {
+        Optional<String> id = partners.resolve(query.getName(), true);
+        if (!id.isPresent()) return JsonVO.create(null, 9994, "存在同名档案，请在更多筛选中选择具体单位");
+        query.setName(id.get());
+
 
 //        目前先将理想化情况都写出
 
@@ -83,6 +92,10 @@ public class CustomerStatementController implements CustomerStatementApi {
     @GetMapping(value = "/export",produces = "application/octet-stream")
     @ApiOperation(value = "导出数据")
     public ResponseEntity<byte[]> customerStatementExport(@Validated CustomerStatementQuery query) {
+        Optional<String> id = partners.resolve(query.getName(), true);
+        if (!id.isPresent()) return ResponseEntity.badRequest().build();
+        query.setName(id.get());
+
 
         ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
 
@@ -90,7 +103,7 @@ public class CustomerStatementController implements CustomerStatementApi {
 
         ExcelWriter excelWriter = EasyExcel.write(outputStream).build();
 
-        WriteSheet mainSheet = EasyExcel.writerSheet("主表")
+        WriteSheet mainSheet = EasyExcel.writerSheet(0, "主表")
                 .head(CustomerStatementMainExportDTO.class)
                 .build();
 
@@ -105,11 +118,12 @@ public class CustomerStatementController implements CustomerStatementApi {
         List<CustomerStatementDetailDTO> allDetails = new ArrayList<>();
         for (CustomerStatementMainDTO main : list) {
             if (main.getDetails() != null) {
+                main.getDetails().forEach(line -> line.setNumber(main.getNumber()));
                 allDetails.addAll(main.getDetails());
             }
         }
 
-        WriteSheet detailSheet = EasyExcel.writerSheet("明细")
+        WriteSheet detailSheet = EasyExcel.writerSheet(1, "明细")
                 .head(CustomerStatementDetailDTO.class)
                 .build();
 

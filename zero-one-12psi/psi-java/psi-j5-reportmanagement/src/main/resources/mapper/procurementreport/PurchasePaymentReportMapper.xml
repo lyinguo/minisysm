@@ -8,7 +8,7 @@
     <sql id="whereConditions">
         <where>
             <if test="query.supplier != null and query.supplier != ''">
-                AND supplier = #{query.supplier}
+                AND (supplier = #{query.supplier} OR supplier_name = #{query.supplier})
             </if>
             <if test="query.number != null and query.number != ''">
                 AND number LIKE CONCAT('%', #{query.number}, '%')
@@ -17,7 +17,7 @@
                 AND time &gt;= #{query.startTime}
             </if>
             <if test="query.endTime != null">
-                AND time &lt;= #{query.endTime}
+                AND time &lt; DATE_ADD(#{query.endTime}, INTERVAL 1 DAY)
             </if>
             <if test="query.nucleus != null">
                 AND nucleus = #{query.nucleus}
@@ -34,8 +34,8 @@
             <!-- 基础字段 -->
             type,
             id,
-            frame,
-            supplier,
+            COALESCE(frame_name, frame) AS frame,
+            COALESCE(supplier_name, supplier) AS supplier,
             time,
             number,
             total,
@@ -50,7 +50,7 @@
             CASE
             WHEN nucleus = 0 THEN '0%'
             WHEN nucleus = 2 THEN '100%'
-            ELSE CONCAT(ROUND((money / actual) * 100, 2), '%')
+            ELSE CONCAT(ROUND((money / NULLIF(actual, 0)) * 100, 2), '%')
             END as rate
         FROM (
             <!-- 采购单数据 -->
@@ -63,7 +63,7 @@
                 buy.number,
                 buy.total,
                 buy.actual,
-                buy.money,
+                COALESCE((SELECT SUM(b.money) FROM buy_bill b WHERE b.pid=buy.id), buy.money) AS money,
                 buy.nucleus,
                 buy.data,
                 frame.name as frame_name,
@@ -85,7 +85,7 @@
                 bre.number,
                 -bre.total as total,
                 -bre.actual as actual,
-                -bre.money as money,
+                -COALESCE((SELECT SUM(b.money) FROM bre_bill b WHERE b.pid=bre.id), bre.money) AS money,
                 bre.nucleus,
                 bre.data,
                 frame.name as frame_name,
@@ -96,6 +96,6 @@
             WHERE examine = 1
         ) as combined_data
         <include refid="whereConditions"/>
-        ORDER BY time DESC
+        ORDER BY time DESC, number, id
     </select>
 </mapper>

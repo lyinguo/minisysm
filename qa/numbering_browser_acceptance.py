@@ -111,6 +111,17 @@ def exercise(page, suite, archive):
         if key in ('SKD','FKD'):
             page.get_by_role('button', name='新建收款草稿' if key == 'SKD' else '新建付款草稿').click()
         field = page.locator('input[readonly][title^="' + key + '"]:visible').first
+        if key == 'HXD':
+            panel = page.locator('.settlement-paths')
+            expect(panel).to_be_visible()
+            expect(panel.get_by_role('button')).to_have_count(3)
+            expect(field).to_have_count(0)
+            for idx, link in enumerate(('/receipt-order', '/payment-order', '/writeoff-order-report')):
+                panel.get_by_role('button').nth(idx).click()
+                page.wait_for_url('**' + link, timeout=8000)
+                page.goto(ROOT + '/writeoff-order', wait_until='domcontentloaded')
+                expect(panel).to_be_visible()
+            continue
         expect(field).to_have_value(re.compile('^' + key + r'[0-9]{17}[A-Z0-9]{7}$'))
         numbers[key] = field.input_value()
         assert len(numbers[key]) <= (28 if key == 'CGDD' else 32)

@@ -2,7 +2,7 @@
   <div class="inventory-receipt-summary area">
     <div class="layout">
       <!-- 使用 GoodSearchForm 组件 -->
-      <GoodSearchForm 
+      <GoodSearchForm track-picker-ids
         v-model="searchForm"
         :config="searchConfig"
         :default-days="0"
@@ -16,13 +16,17 @@
       </div>
     </div>
 
-    <el-divider></el-divider>
+    <div class="stock-range">
+      <span>{{ rangeText }}</span>
+      <el-button v-if="searchForm.startTime || searchForm.endTime" link type="primary" @click="clearDates">查全部日期</el-button>
+    </div>
 
     <el-table
       :data="tableData"
       height="calc(100% - 90px)"
       border
       v-loading="loading"
+      empty-text="当前条件下没有收发记录，试试清除日期或仓库筛选"
     >
       <!-- 商品名称列 -->
       <el-table-column 
@@ -373,7 +377,7 @@
       </el-table-column>
 
       <!-- 汇�?-->
-      <el-table-column label="汇总" align="center">
+      <el-table-column label="期末结存" align="center">
         <el-table-column 
           prop="balance.uct" 
           label="成本" 
@@ -427,38 +431,9 @@ import { ref, reactive, onMounted, computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import GoodSearchForm from '@/components/goodSearchConpoent'
 import type { SearchFormData, GoodSearchConfig } from '@/components/goodSearchConpoent'
+import { mapStockSummary, type TableRow } from './stockSummary'
 import { WarehouseReportAPI } from '@/apis/report/warehouse'
 import { unwrapPage, downloadExportBlob } from '@/utils/reportMappers'
-
-function packBalance(price?: unknown, nums?: unknown, total?: unknown) {
-  return {
-    uct: Number(price) || 0,
-    uns: Number(nums) || 0,
-    bct: Number(total) || 0
-  }
-}
-
-function mapSummaryRow(item: Record<string, unknown>): TableRow {
-  return {
-    goodsData: {
-      name: String(item.name ?? ''),
-      number: String(item.number ?? ''),
-      spce: String(item.spec ?? '')
-    },
-    warehouseData: { name: String(item.warehouse ?? '') },
-    unit: String(item.unit ?? ''),
-    state: packBalance(item.roomPrice, item.roomNums, item.roomTotal),
-    buy: packBalance(item.buyPrice, item.buyNums, item.buyTotal),
-    bre: packBalance(item.brePrice, item.breNums, item.breTotal),
-    sell: packBalance(item.sellPrice, item.sellNums, item.sellTotal),
-    sre: packBalance(item.srePrice, item.sreNums, item.sreTotal),
-    swapOut: packBalance(item.swapOutPrice, item.swapOutNums, item.swapOutTotal),
-    swapEnter: packBalance(item.swapInPrice, item.swapInNums, item.swapInTotal),
-    extry: packBalance(item.extryPrice, item.extryNums, item.extryTotal),
-    entry: packBalance(item.entryPrice, item.entryNums, item.entryTotal),
-    balance: packBalance(item.SumPrice, item.SumNums, item.SumTotal)
-  }
-}
 
 function buildSummaryParams(): Record<string, unknown> {
   const params: Record<string, unknown> = {
@@ -466,7 +441,7 @@ function buildSummaryParams(): Record<string, unknown> {
     pageSize: pagination.pageSize
   }
   if (searchForm.value.goods) params.goods = searchForm.value.goods
-  if (searchForm.value.warehouse) params.warehouse = searchForm.value.warehouse
+  if (searchForm.value.warehouse) params.warehouse = searchForm.value.warehouseId || searchForm.value.warehouse
   if (searchForm.value.startTime) params.startTime = searchForm.value.startTime
   if (searchForm.value.endTime) params.endTime = searchForm.value.endTime
   return params
@@ -475,38 +450,6 @@ function buildSummaryParams(): Record<string, unknown> {
 /**
  * 类型定义
  */
-interface GoodsData {
-  name: string
-  number: string
-  spce: string
-}
-
-interface WarehouseData {
-  name: string
-}
-
-interface BillData {
-  uct: number
-  uns: number
-  bct: number
-}
-
-interface TableRow {
-  goodsData: GoodsData
-  warehouseData: WarehouseData
-  unit: string
-  state: BillData
-  buy: BillData
-  bre: BillData
-  sell: BillData
-  sre: BillData
-  swapOut: BillData
-  swapEnter: BillData
-  entry: BillData
-  extry: BillData
-  balance: BillData
-}
-
 /**
  * 响应式数据
  */
@@ -586,7 +529,20 @@ const exportDataList = computed(() => {
   }))
 })
 
+const rangeText = ref('')
+function clearDates() {
+  searchForm.value = { ...searchForm.value, startTime: '', endTime: '' }
+  loadData(1)
+}
+onMounted(() => loadData(1))
+let requestVersion = 0
 async function loadData(page?: number) {
+  const { startTime, endTime } = searchForm.value
+  if (startTime && endTime && startTime > endTime) {
+    ElMessage.warning('开始日期不能晚于结束日期')
+    return
+  }
+  const version = ++requestVersion
   if (page !== undefined) {
     pagination.pageIndex = page
   }
@@ -595,18 +551,24 @@ async function loadData(page?: number) {
 
   try {
     const res = await WarehouseReportAPI.summaryList(buildSummaryParams())
+    if (version !== requestVersion) return
     const { rows, total } = unwrapPage(
       res as { code?: number; data?: { rows?: unknown[]; total?: number }; message?: string }
     )
-    tableData.value = rows as TableRow[]
+    tableData.value = rows.map(row => mapStockSummary(row as Record<string, unknown>))
     pagination.total = total
+    rangeText.value = startTime || endTime
+      ? '查询范围　' + (startTime || '不限起始日') + ' 至 ' + (endTime || '今天')
+      : '查询范围　全部日期'
   } catch (error: unknown) {
+    if (version !== requestVersion) return
     console.error('加载数据失败:', error)
     tableData.value = []
+    rangeText.value = ''
     pagination.total = 0
     ElMessage.error(error instanceof Error ? error.message : '加载收发汇总失败')
   } finally {
-    loading.value = false
+    if (version === requestVersion) loading.value = false
   }
 }
 
@@ -640,7 +602,7 @@ async function handleExport() {
     ElMessage.info('正在导出商品收发汇总表...')
     const blob = await WarehouseReportAPI.summaryExport(buildSummaryParams())
     downloadExportBlob(blob, `${exportFileName.value}_${getCurrentDate()}.xlsx`)
-    ElMessage.success('数据已刷新')
+    ElMessage.success('工作表已下载')
   } catch (error: unknown) {
     console.error('导出失败:', error)
     ElMessage.error(error instanceof Error ? error.message : '导出失败，请稍后重试')
@@ -652,7 +614,6 @@ async function handleExport() {
  */
 function handleReload() {
   loadData(1)
-  ElMessage.success('数据已刷新')
 }
 
 /**
@@ -676,6 +637,14 @@ function formatNumber(value: number | undefined | null): string {
 </script>
 
 <style scoped lang="scss">
+.stock-range {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-height: 36px;
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+}
 .inventory-receipt-summary {
   height: 100%;
   display: flex;

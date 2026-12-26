@@ -2,10 +2,10 @@
   <div class="inventory-receipt-detail area">
     <div class="layout">
       <!-- 使用 GoodSearchForm 组件 -->
-      <GoodSearchForm 
+      <GoodSearchForm track-picker-ids
         v-model="searchForm"
         :config="searchConfig"
-        :default-days="30"
+        :default-days="0"
         @search="handleSearch"
       />
       
@@ -16,13 +16,17 @@
       </div>
     </div>
 
-    <el-divider></el-divider>
+    <div class="stock-range">
+      <span>{{ rangeText }}</span>
+      <el-button v-if="searchForm.startTime || searchForm.endTime" link type="primary" @click="clearDates">查全部日期</el-button>
+    </div>
 
     <el-table
       :data="tableData"
       height="calc(100% - 90px)"
       border
       v-loading="loading"
+      empty-text="当前条件下没有收发记录，试试清除日期或仓库筛选"
     >
       <!-- 单据类型 -->
       <el-table-column 
@@ -226,7 +230,7 @@ function mapDetailRow(item: Record<string, unknown>): TableRow {
   return {
     extension: { type: String(item.typeName ?? item.type ?? '') },
     sourceData: {
-      frameData: { name: '' },
+      frameData: { name: String(item.frameName ?? '') },
       time: item.time ? String(item.time).slice(0, 10) : '',
       number: String(item.number ?? ''),
       userData: { name: '' },
@@ -265,7 +269,7 @@ function buildDetailParams(): Record<string, unknown> {
     pageSize: pagination.pageSize
   }
   if (searchForm.value.goods) params.goods = searchForm.value.goods
-  if (searchForm.value.warehouse) params.warehouse = searchForm.value.warehouse
+  if (searchForm.value.warehouse) params.warehouse = searchForm.value.warehouseId || searchForm.value.warehouse
   if (searchForm.value.startTime) params.startTime = searchForm.value.startTime
   if (searchForm.value.endTime) params.endTime = searchForm.value.endTime
   if (searchForm.value.mold) params.mold = searchForm.value.mold
@@ -350,7 +354,7 @@ const searchConfig: GoodSearchConfig = {
         { label: '销售单', value: 'sell' },
         { label: '销售退货单', value: 'sre' },
         { label: '调拨单-出', value: 'swapOut' },
-        { label: '调拨单-出', value: 'swapEnter' },
+        { label: '调拨单-入', value: 'swapEnter' },
         { label: '其它入库单', value: 'entry' },
         { label: '其它出库单', value: 'extry' }
       ]
@@ -361,19 +365,12 @@ const searchConfig: GoodSearchConfig = {
 /**
  * 响应式数据
  */
-function defaultDateRange(): { startTime: string; endTime: string } {
-  const now = new Date()
-  const endTime = now.toISOString().slice(0, 10)
-  const start = new Date(now.getFullYear(), 0, 1)
-  const startTime = start.toISOString().slice(0, 10)
-  return { startTime, endTime }
-}
-
 const searchForm = ref<SearchFormData>({
   goods: '',
   warehouse: null,
-  ...defaultDateRange(),
-  mold: []
+  startTime: '',
+  endTime: '',
+  mold: ''
 })
 
 const tableData = ref<TableRow[]>([])
@@ -412,7 +409,20 @@ const exportDataList = computed(() => {
   }))
 })
 
+const rangeText = ref('')
+function clearDates() {
+  searchForm.value = { ...searchForm.value, startTime: '', endTime: '' }
+  loadData(1)
+}
+onMounted(() => loadData(1))
+let requestVersion = 0
 async function loadData(page?: number) {
+  const { startTime, endTime } = searchForm.value
+  if (startTime && endTime && startTime > endTime) {
+    ElMessage.warning('开始日期不能晚于结束日期')
+    return
+  }
+  const version = ++requestVersion
   if (page !== undefined) {
     pagination.pageIndex = page
   }
@@ -421,18 +431,24 @@ async function loadData(page?: number) {
 
   try {
     const res = await WarehouseReportAPI.detailList(buildDetailParams())
+    if (version !== requestVersion) return
     const { rows, total } = unwrapPage(
       res as { code?: number; data?: { rows?: unknown[]; total?: number }; message?: string }
     )
     tableData.value = rows.map((row) => mapDetailRow(row as Record<string, unknown>))
     pagination.total = total
+    rangeText.value = startTime || endTime
+      ? '查询范围　' + (startTime || '不限起始日') + ' 至 ' + (endTime || '今天')
+      : '查询范围　全部日期'
   } catch (error: unknown) {
+    if (version !== requestVersion) return
     console.error('加载数据失败:', error)
     tableData.value = []
+    rangeText.value = ''
     pagination.total = 0
     ElMessage.error(error instanceof Error ? error.message : '加载收发明细失败')
   } finally {
-    loading.value = false
+    if (version === requestVersion) loading.value = false
   }
 }
 
@@ -466,7 +482,7 @@ async function handleExport() {
     ElMessage.info('正在导出商品收发明细表...')
     const blob = await WarehouseReportAPI.detailExport(buildDetailParams())
     downloadExportBlob(blob, `${exportFileName.value}_${getCurrentDate()}.xlsx`)
-    ElMessage.success('数据已刷新')
+    ElMessage.success('工作表已下载')
   } catch (error: unknown) {
     console.error('导出失败:', error)
     ElMessage.error(error instanceof Error ? error.message : '导出失败，请稍后重试')
@@ -479,7 +495,6 @@ async function handleExport() {
 function handleReload() {
   // 重置搜索表单（保留日期范围）
   loadData(1)
-  ElMessage.success('数据已刷新')
 }
 
 /**
@@ -503,6 +518,14 @@ function formatNumber(value: number | undefined | null): string {
 </script>
 
 <style scoped lang="scss">
+.stock-range {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-height: 36px;
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+}
 .inventory-receipt-detail {
   height: 100%;
   display: flex;

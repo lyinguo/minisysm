@@ -134,8 +134,8 @@ const reports: Record<string, string> = {
   'fund/receivable-detail': '逐笔查客户应收款变动，定位尚需核对的销售与收款记录。',
   'fund/payable-detail': '逐笔查供应商应付款变动，定位采购与付款记录。',
   'fund/other-receipt-detail': '查其他收入和支出的明细，核对记账类别与金额。',
-  'fund/customer-statement': '与客户核对指定期间的销售、退货、收款和往来余额。',
-  'fund/supplier-statement': '与供应商核对指定期间的采购、退货、付款和往来余额。',
+  'fund/customer-statement': '选择一家客户，按销售单和退货单核对已核销金额与未收余额。同名客户请从列表选择。',
+  'fund/supplier-statement': '选择一家供应商，按入库单和退货单核对已核销金额与未付余额。同名供应商请从列表选择。',
   'fund/profit-statement': '核对一个期间的收入、成本、费用和经营利润。',
   'fund/debt-age-analysis': '找出有未结往来款的单位，再查应收或应付明细核对原单。'
 }
