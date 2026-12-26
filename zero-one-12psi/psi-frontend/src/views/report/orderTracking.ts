@@ -5,10 +5,13 @@ import type {
 } from '@/apis/openapi-apifox/types'
 
 export type TrackingKind = 'purchase' | 'sales'
-type Params = PurchaseOrderTrackingFormUsingGetParams & SalesOrderTrackingFormUsingGetParams
+export type ApprovalScope = 'approved' | 'draft' | 'all'
+type Params = PurchaseOrderTrackingFormUsingGetParams & SalesOrderTrackingFormUsingGetParams & { examine?: 0 | 1 }
 
-export function trackingParams(kind: TrackingKind, form: SearchFormData, pageIndex: number, pageSize: number): Params {
+export function trackingParams(kind: TrackingKind, form: SearchFormData, pageIndex: number, pageSize: number,
+  scope: ApprovalScope = 'approved'): Params {
   const params: Params = { pageIndex, pageSize, type: form.sortType === '商品排序' ? 1 : 0 }
+  if (scope !== 'all') params.examine = scope === 'approved' ? 1 : 0
   if (form.goods) params.goods = form.goods
   if (form.number) params.number = form.number
   if (kind === 'sales' && form.customer) params.customer = form.customer
@@ -39,6 +42,7 @@ function detail(item: Source, kind: TrackingKind) {
     customerName: String(item.customerName ?? item.customer ?? ''),
     orderDate: dateText(item.time),
     orderNo: String(item.number ?? ''),
+    approval: item.examine == null ? '—' : Number(item.examine) === 1 ? '已审核' : '未审核',
     productName: String(item.goodsName ?? item.goods ?? ''),
     auxiliaryAttr: String(item.attr ?? ''),
     warehouse: String(item.warehouseName ?? item.warehouse ?? ''),
@@ -74,6 +78,7 @@ export function trackingRows(rows: unknown[], kind: TrackingKind, type: 0 | 1) {
   }
   return Array.from(groups.values(), (lines, index) => ({
     ...lines[0],
+    approval: lines.every(line => line.approval === lines[0].approval) ? lines[0].approval : '含未审核',
     id: `group-${type}-${index}`,
     isChild: false,
     children: lines.map((row, i) => ({ ...row, id: `item-${type}-${index}-${i}`, isChild: true }))

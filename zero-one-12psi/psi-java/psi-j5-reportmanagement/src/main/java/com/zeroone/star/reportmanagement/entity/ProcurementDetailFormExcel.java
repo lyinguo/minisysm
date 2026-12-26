@@ -39,19 +39,19 @@ public class ProcurementDetailFormExcel {
     private String unit;
     @ExcelProperty("数量")
     @ColumnWidth(15)
-    private Integer nums;
+    private BigDecimal nums;
     @ExcelProperty("折扣额")
     @ColumnWidth(15)
-    private Double dsc;
+    private BigDecimal dsc;
     @ExcelProperty("金额")
     @ColumnWidth(15)
-    private Double total;
+    private BigDecimal total;
     @ExcelProperty("税额")
     @ColumnWidth(15)
-    private Double tat;
+    private BigDecimal tat;
     @ExcelProperty("价税合计")
     @ColumnWidth(15)
-    private Double tpt;
+    private BigDecimal tpt;
     @ExcelProperty("备注信息")
     @ColumnWidth(30)
     private String data;

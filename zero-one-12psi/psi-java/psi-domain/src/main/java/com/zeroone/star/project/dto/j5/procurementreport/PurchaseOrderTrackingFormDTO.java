@@ -39,6 +39,10 @@ public class PurchaseOrderTrackingFormDTO {
     private String number;
     @ApiModelProperty(value = "单据入库状态")
     private Integer state;
+    @ApiModelProperty(value = "订单审核状态，0 未审核，1 已审核")
+    private Integer examine;
+    @JsonIgnore
+    private String lineId;
 
     // Type=1 父级 (商品组) / Type=0 子级 (商品行)
     @JsonIgnore
@@ -61,7 +65,7 @@ public class PurchaseOrderTrackingFormDTO {
     @ApiModelProperty(value = "单价")
     private String price;
     @ApiModelProperty(value = "数量")
-    private Integer nums;
+    private BigDecimal nums;
     @ApiModelProperty(value = "金额 (明细)")
     private BigDecimal total;
     @ApiModelProperty(value = "备注信息")
@@ -69,7 +73,7 @@ public class PurchaseOrderTrackingFormDTO {
     @ApiModelProperty(value = "明细入库状态")
     private Integer itemState;
     @ApiModelProperty(value = "未入库数量 (明细)")
-    private Integer unstockedQuantity;
+    private BigDecimal unstockedQuantity;
     @ApiModelProperty(value = "未入库金额 (明细)")
     private BigDecimal unstockedAmount;
 
@@ -80,7 +84,7 @@ public class PurchaseOrderTrackingFormDTO {
     @ApiModelProperty(value = "总金额 (汇总)")
     private BigDecimal totalAmount;
     @ApiModelProperty(value = "总未入库数量 (汇总)")
-    private Integer totalUnstockedQuantity;
+    private BigDecimal totalUnstockedQuantity;
     @ApiModelProperty(value = "总未入库金额 (汇总)")
     private BigDecimal totalUnstockedAmount;
 

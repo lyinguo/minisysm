@@ -77,7 +77,7 @@
       </div>
     </div>
 
-    <el-divider class="custom-divider" />
+    <p class="ranking-scope">按已审核采购订单的商品数量排名。实际入库和退货请查看采购汇总表。</p>
 
     <div class="table-container">
       <el-table
@@ -136,8 +136,9 @@
 </template>
 
 <script setup lang="ts">
+import { downloadExportBlob } from '@/utils/reportMappers'
 import QuickLookup from '@/components/goodSearchConpoent/QuickLookup.vue'
-import { reactive, ref, computed, onMounted } from 'vue'
+import { reactive, ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Download, Refresh, Filter } from '@element-plus/icons-vue'
 import { useClosePopoverOnLeave } from '@/composables/useClosePopoverOnLeave'
@@ -177,7 +178,6 @@ const searchForm = reactive({
   orderEndDate: ''
 })
 
-//  搜索弹框显示状�
 const searchPopoverVisible = ref(false)
 useClosePopoverOnLeave(searchPopoverVisible)
 
@@ -250,17 +250,21 @@ const formatCurrency = (value: number | string | null | undefined) => {
 
 // ===================== 3. 查询接口：purchaseRankingFormUsingGet =====================
 
+let latestRequest = 0
+let appliedParams = buildSearchParams()
+
 const fetchTableData = async () => {
+  const request = ++latestRequest
   loading.value = true
   try {
     const params: PurchaseRankingFormUsingGetParams = {
       pageIndex: currentPage.value,
       pageSize: pageSize.value,
-      ...(buildSearchParams() as any)
+      ...appliedParams
     }
 
     const res = await purchaseRankingFormUsingGet({ params })
-    console.log('【采购排行表接口返回】', res)
+    if (request !== latestRequest) return
 
     const anyRes: any = res
     let pageWrapper: PageDTO8 | undefined
@@ -273,29 +277,34 @@ const fetchTableData = async () => {
     } else if (anyRes?.rows || anyRes?.total != null) {
       pageWrapper = anyRes as PageDTO8
     } else {
-      console.warn('�?未识别的分页结构，请查看上面的接口返�?log', anyRes)
+      throw new Error('未能读取采购排行数据，请刷新后重试')
     }
 
     const list = pageWrapper?.rows ?? []
     const totalCount = pageWrapper?.total ?? 0
 
-    console.log('【解析后 rows】', list, 'total =', totalCount)
 
     tableData.value = list.map((item: any) => mapBackendRowToItem(item))
     total.value = totalCount
   } catch (error: any) {
+    if (request !== latestRequest) return
     console.error('获取采购排行表失败', error)
     ElMessage.error(error?.message || '获取采购排行表失败')
     tableData.value = []
     total.value = 0
   } finally {
-    loading.value = false
+    if (request === latestRequest) loading.value = false
   }
 }
 
 // ===================== 4. 搜索 / 重置 / 刷新 =====================
 
 const handleSearch = () => {
+  if (searchForm.orderStartDate && searchForm.orderEndDate && searchForm.orderStartDate > searchForm.orderEndDate) {
+    ElMessage.warning('开始日期不能晚于结束日期')
+    return
+  }
+  appliedParams = buildSearchParams()
   searchPopoverVisible.value = false
   currentPage.value = 1
   fetchTableData()
@@ -309,6 +318,7 @@ const handleResetSearch = () => {
     orderStartDate: '',
     orderEndDate: ''
   })
+  appliedParams = buildSearchParams()
   ElMessage.info('已重置搜索条件')
   currentPage.value = 1
   fetchTableData()
@@ -316,40 +326,17 @@ const handleResetSearch = () => {
 
 const handleExport = async () => {
   try {
-    ElMessage.info('正在导出数据...')
-
-    const commonParams = buildSearchParams()
-
-        const params: PurchaseRankingFormOpenApiExportUsingGetParams = {
+    const params: PurchaseRankingFormOpenApiExportUsingGetParams = {
       pageIndex: 1,
       pageSize: 99999,
-      ...(commonParams as any)
+      ...appliedParams
     }
-
-    //  注意：这里返回的�?JsonVO<Blob>（ts 提示里已经暴露了�?    
     const res = await purchaseRankingFormOpenApiExportUsingGet({ params })
-    console.log('【采购排行表导出接口返回】', res)
-
-    const anyRes: any = res
-    //  真正的文件流一般在 data 里；保险一点兼容两种写�?    
-    const blob: Blob = anyRes?.data ?? anyRes
-
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `采购排行表_${new Date().toISOString().split('T')[0]}.xlsx`
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    URL.revokeObjectURL(url)
-
-    } catch (error: any) {
-    console.error('导出采购排行表失败', error)
-    ElMessage.error(error?.message || '导出采购排行表失败')
+    downloadExportBlob(res, '采购排行表_' + new Date().toISOString().slice(0, 10) + '.xlsx')
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '导出失败')
   }
 }
-
-// ===================== 6. 分页事件 =====================
 
 const handleSizeChange = (size: number) => {
   pageSize.value = size
@@ -459,9 +446,11 @@ onMounted(() => {
 }
 
 /* 分割线样�?*/
-.custom-divider {
-  margin: 8px 0;
-  border-color: #e4e7ed;
+.ranking-scope {
+  margin: 12px 0;
+  color: var(--el-text-color-regular);
+  font-size: 14px;
+  line-height: 1.5;
 }
 
 /* 表格容器 - 占据剩余空间 */

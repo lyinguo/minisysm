@@ -30,7 +30,7 @@ public class SalesOrderTrackingByOrderExcel {
     @ExcelProperty("单据编号")
     private String number;
 
-    @ExcelProperty(value = "入库状态", converter = SalesOrderStatusConverter.class)
+    @ExcelProperty(value = "出库状态", converter = SalesOrderStatusConverter.class)
     @ColumnWidth(15)
     private Integer state;
 
@@ -55,7 +55,7 @@ public class SalesOrderTrackingByOrderExcel {
     private String price;
 
     @ExcelProperty("数量")
-    private Integer nums;
+    private BigDecimal nums;
 
     @ExcelProperty("金额")
     private BigDecimal total;
@@ -64,9 +64,12 @@ public class SalesOrderTrackingByOrderExcel {
     @ColumnWidth(30)
     private String itemRemark;
 
-    @ExcelProperty("未入库数量")
-    private Integer unstockedQuantity;
+    @ExcelProperty("未出库数量")
+    private BigDecimal unstockedQuantity;
 
-    @ExcelProperty("未入库金额")
+    @ExcelProperty("未出库金额")
     private BigDecimal unstockedAmount;
+
+    @ExcelProperty("审核状态")
+    private String approval;
 }

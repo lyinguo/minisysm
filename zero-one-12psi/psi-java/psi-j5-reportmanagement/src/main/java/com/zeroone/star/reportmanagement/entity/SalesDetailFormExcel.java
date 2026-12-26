@@ -4,6 +4,8 @@ import com.alibaba.excel.annotation.ExcelProperty;
 import com.alibaba.excel.annotation.write.style.ColumnWidth;
 import lombok.Data;
 
+import java.math.BigDecimal;
+
 /**
  * excel导出时数据传输对象
  * @author rainsilent
@@ -44,23 +46,23 @@ public class SalesDetailFormExcel {
 
     @ExcelProperty("数量")
     @ColumnWidth(15)
-    private Integer nums;
+    private BigDecimal nums;
 
     @ExcelProperty("折扣额")
     @ColumnWidth(15)
-    private Double dsc;
+    private BigDecimal dsc;
 
     @ExcelProperty("金额")
     @ColumnWidth(15)
-    private Double total;
+    private BigDecimal total;
 
     @ExcelProperty("税额")
     @ColumnWidth(15)
-    private Double tat;
+    private BigDecimal tat;
 
     @ExcelProperty("价税合计")
     @ColumnWidth(15)
-    private Double tpt;
+    private BigDecimal tpt;
 
     @ExcelProperty("备注信息")
     @ColumnWidth(30)

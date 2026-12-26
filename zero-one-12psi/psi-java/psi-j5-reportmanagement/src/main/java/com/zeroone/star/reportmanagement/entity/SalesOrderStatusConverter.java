@@ -35,13 +35,13 @@ public class SalesOrderStatusConverter implements Converter<Integer> {
         if (value != null) {
             switch (value) {
                 case 0:
-                    text = "未入库";
+                    text = "未出库";
                     break;
                 case 1:
-                    text = "部分入库";
+                    text = "部分出库";
                     break;
                 case 2:
-                    text = "已入库";
+                    text = "已出库";
                     break;
                 case 3:
                     text = "关闭";

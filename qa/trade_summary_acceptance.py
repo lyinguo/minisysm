@@ -27,6 +27,28 @@ def query(suite, path, params, export=False):
     return result['data']
 
 
+def check_ranking(suite, sale, tag):
+    path = 'sales-ranking-table' if sale else 'purchase-ranking-form'
+    begin, end, key, qty, amount, discount = (
+        ('begintime', 'endtime', 'productNumber', 'quantity', 'totalAmountWithTax', 'discountAmount')
+        if sale else ('beginTime', 'endTime', 'goodsNumber', 'nums', 'tpt', 'dsc'))
+    params = {begin: '2024-05-10', end: '2024-05-10', key: tag, 'pageSize': 10, 'pageIndex': 1}
+    first = query(suite, path, params)
+    second = query(suite, path, dict(params, pageIndex=2))
+    assert first['total'] == second['total'] == 12
+    assert len(first['rows']) == 10 and len(second['rows']) == 2
+    rows = first['rows'] + second['rows']
+    assert {r[key] for r in rows} == {f'{tag}g{n:02}' for n in range(12)}
+    assert all((r[qty], r[amount], r[discount]) == (2.5, 25, 0) for r in rows)
+    full = dict(params, pageSize=100)
+    assert query(suite, path, full)['rows'] == rows
+    exported = query(suite, path, full, True)
+    assert [r[2] for r in exported[1:]] == [r[key] for r in rows]
+    assert all((float(row[5]), float(row[6]), float(row[8])) == (2.5, 0, 25) for row in exported[1:])
+    assert query(suite, path, dict(full, **{begin: '2024-05-11', end: '2024-05-11'}))['total'] == 0
+    print(path, 'passed: tied pages, last second, approval, decimal quantity and Excel discount amounts')
+
+
 def check(suite, sale, tag):
     doc, ret, party = ('sell', 'sre', 'customer') if sale else ('buy', 'bre', 'supplier')
     path = 'sales-summary' if sale else 'purchase-order-summary-form'
@@ -52,10 +74,19 @@ def check(suite, sale, tag):
         fixture.append(f"INSERT INTO {table} (id,{party},time,number,total,actual,money,examine,nucleus,cse,invoice,`check`,user) "
                        f"VALUES ('{key}','{tag}','2024-05-{day} 23:59:59','{key}',{qty*10},{qty*10},0,{approved},0,0,0,0,(SELECT user FROM {party} WHERE id='{tag}'))")
         for idx in range(12 if not n else 1):
-            fixture.append(f"INSERT INTO {table}_info (id,pid,goods,warehouse,nums,unit,price,total,tpt) "
-                           f"VALUES ('{key}x{idx}','{key}','{tag}g{idx:02}','{tag}',{qty},'kg',10,{qty*10},{qty*10})")
+            fixture.append(f"INSERT INTO {table}_info (id,pid,goods,warehouse,nums,unit,price,total,tpt,discount,dsc) "
+                           f"VALUES ('{key}x{idx}','{key}','{tag}g{idx:02}','{tag}',{qty},'kg',10,{qty*10},{qty*10},1,0)")
+    if not sale:
+        # 采购排行跟踪已审核订单。入库单仍然是采购汇总的来源。
+        fixture.extend([
+            f"INSERT INTO bor(id,supplier,time,number,total,actual,examine,state,user) "
+            f"SELECT id,supplier,time,number,total,actual,examine,0,user FROM buy WHERE supplier='{tag}'",
+            f"INSERT INTO bor_info(id,pid,goods,warehouse,nums,unit,price,total,tpt,discount,dsc) "
+            f"SELECT id,pid,goods,warehouse,nums,unit,price,total,tpt,discount,dsc FROM buy_info WHERE warehouse='{tag}'"
+        ])
     try:
         sql(state, ';'.join(fixture))
+        check_ranking(suite, sale, tag)
         statement = dict(name=tag + ' partner', pageIndex=1, pageSize=10,
                          beginTime='2024-05-10', endTime='2024-05-11')
         by_name = query(suite, party + '-statement', statement)
@@ -78,7 +109,7 @@ def check(suite, sale, tag):
         assert [float(v) for v in sheet[header_count][-8:]] == [10, 2.5, 25, 10, 0.75, 7.5, 1.75, 17.5], sheet[header_count]
         print(path, 'passed: approval, multiple returns, last second, groups, decimals, 12-row export')
     finally:
-        for table in (ret, doc):
+        for table in ((ret, doc) if sale else (ret, doc, 'bor')):
             sql(state, f"DELETE FROM {table}_info WHERE warehouse='{tag}'; DELETE FROM {table} WHERE {party}='{tag}'")
         sql(state, f"DELETE FROM {party} WHERE id='{tag}'; DELETE FROM goods WHERE id LIKE '{tag}g%'; "
                    f"DELETE FROM warehouse WHERE id='{tag}'")

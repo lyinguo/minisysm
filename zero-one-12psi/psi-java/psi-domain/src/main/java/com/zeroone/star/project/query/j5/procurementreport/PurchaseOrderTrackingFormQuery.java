@@ -6,6 +6,8 @@ import io.swagger.annotations.ApiModelProperty;
 import lombok.Data;
 import org.springframework.format.annotation.DateTimeFormat;
 
+import javax.validation.constraints.Max;
+import javax.validation.constraints.Min;
 import javax.validation.constraints.NotNull;
 import java.time.LocalDate;
 
@@ -27,6 +29,10 @@ public class PurchaseOrderTrackingFormQuery extends PageQuery {
     private String number;
     @ApiModelProperty(value = "入库状态", example = "0",allowableValues = "0,1,2,3")
     private Integer state;
+    @ApiModelProperty(value = "审核状态，省略时查全部计划", allowableValues = "0,1", example = "1")
+    @Min(0)
+    @Max(1)
+    private Integer examine;
     @DateTimeFormat(pattern = "yyyy-MM-dd")
     @ApiModelProperty(value = "单据开始时间", example = "2023-10-01")
     private LocalDate begintime;

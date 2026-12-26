@@ -77,7 +77,7 @@
       </div>
     </div>
 
-    <el-divider class="custom-divider" />
+    <p class="ranking-scope">按已审核销售单的明细行和价税合计排名，未扣除退货。净销售额请查看销售汇总表。</p>
 
     <div class="table-container">
       <el-table
@@ -146,6 +146,7 @@
 </template>
 
 <script setup lang="ts">
+import { downloadExportBlob } from '@/utils/reportMappers'
 import QuickLookup from '@/components/goodSearchConpoent/QuickLookup.vue'
 import { reactive, ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
@@ -205,10 +206,8 @@ const currentPage = ref(1)
 const pageSize = ref(10)
 const loading = ref(false)
 
-//  模板里还是用 :data="filteredTableData"，这里做一个简单映�
 const filteredTableData = computed(() => tableData.value)
 
-// ================= 4. 构建后端查询参数（命名适配�?=================
 const buildSearchParams = (): Partial<SalesRankingTableUsingGetParams> => {
   const params: Partial<SalesRankingTableUsingGetParams> = {}
 
@@ -222,7 +221,6 @@ const buildSearchParams = (): Partial<SalesRankingTableUsingGetParams> => {
     params.productNumber = searchForm.productCode
   }
 
-  // 单据开始日�?-> begintime
   if (searchForm.orderStartDate) {
     params.begintime = searchForm.orderStartDate
   }
@@ -235,17 +233,21 @@ const buildSearchParams = (): Partial<SalesRankingTableUsingGetParams> => {
   return params
 }
 
-// ================= 5. 调接口获取数�?=================
+let latestRequest = 0
+let appliedParams = buildSearchParams()
+
 const fetchTableData = async () => {
+  const request = ++latestRequest
   loading.value = true
   try {
     const params: SalesRankingTableUsingGetParams = {
       pageIndex: currentPage.value,
       pageSize: pageSize.value,
-      ...buildSearchParams()
+      ...appliedParams
     }
 
     const res = await salesRankingTableUsingGet({ params })
+    if (request !== latestRequest) return
     const anyRes: any = res
 
     // 兼容 openapi-ts 可能生成的几种结构：
@@ -280,17 +282,23 @@ const fetchTableData = async () => {
 
     total.value = totalCount
   } catch (error: any) {
+    if (request !== latestRequest) return
     console.error('获取销售排行表失败', error)
     ElMessage.error(error?.message || '获取销售排行表失败')
     tableData.value = []
     total.value = 0
   } finally {
-    loading.value = false
+    if (request === latestRequest) loading.value = false
   }
 }
 
 // ================= 6. 搜索 / 重置 / 刷新 =================
 const handleSearch = () => {
+  if (searchForm.orderStartDate && searchForm.orderEndDate && searchForm.orderStartDate > searchForm.orderEndDate) {
+    ElMessage.warning('开始日期不能晚于结束日期')
+    return
+  }
+  appliedParams = buildSearchParams()
   searchPopoverVisible.value = false
   currentPage.value = 1
   fetchTableData()
@@ -304,6 +312,7 @@ const handleResetSearch = () => {
     orderStartDate: '',
     orderEndDate: ''
   })
+  appliedParams = buildSearchParams()
   ElMessage.info('已重置搜索条件')
   currentPage.value = 1
   fetchTableData()
@@ -311,45 +320,18 @@ const handleResetSearch = () => {
 
 const handleExport = async () => {
   try {
-    ElMessage.info('正在导出数据...')
-
-    const baseParams = buildSearchParams()
     const params: SalesRankingTableOpenApiExportUsingGetParams = {
       pageIndex: 1,
-      pageSize: 99999, // 一般导出是所有满足条件的数据
-      ...baseParams
+      pageSize: 99999,
+      ...appliedParams
     }
-
     const res = await salesRankingTableOpenApiExportUsingGet({ params })
-    const anyRes: any = res
-
-    let blob: Blob
-    if (anyRes instanceof Blob) {
-      blob = anyRes
-    } else if (anyRes?.data instanceof Blob) {
-      blob = anyRes.data
-    } else {
-      blob = new Blob([JSON.stringify(anyRes)], {
-        type: 'application/octet-stream'
-      })
-    }
-
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `销售排行表_${new Date().toISOString().split('T')[0]}.xlsx`
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    URL.revokeObjectURL(url)
-
-    } catch (error: any) {
-    console.error('导出销售排行表失败', error)
-    ElMessage.error(error?.message || '导出销售排行表失败')
+    downloadExportBlob(res, '销售排行表_' + new Date().toISOString().slice(0, 10) + '.xlsx')
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '导出失败')
   }
 }
 
-// ================= 8. 工具函数 =================
 const formatCurrency = (value: number | string | null | undefined) => {
   const num = Number(value) || 0
   return `¥${num.toLocaleString('zh-CN', {
@@ -358,7 +340,6 @@ const formatCurrency = (value: number | string | null | undefined) => {
   })}`
 }
 
-// ================= 9. 分页（服务端分页�?=================
 const handleSizeChange = (size: number) => {
   pageSize.value = size
   currentPage.value = 1
@@ -467,9 +448,11 @@ onMounted(() => {
 }
 
 /* 分割线样�?*/
-.custom-divider {
-  margin: 8px 0;
-  border-color: #e4e7ed;
+.ranking-scope {
+  margin: 12px 0;
+  color: var(--el-text-color-regular);
+  font-size: 14px;
+  line-height: 1.5;
 }
 
 /* 表格容器 - 占据剩余空间 */

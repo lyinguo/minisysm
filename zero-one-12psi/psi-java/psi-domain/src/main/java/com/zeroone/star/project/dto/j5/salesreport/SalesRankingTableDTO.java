@@ -36,7 +36,7 @@ public class SalesRankingTableDTO {
 
     @ExcelProperty("数量")
     @ApiModelProperty(value = "数量", example = "12")
-    private Integer quantity;
+    private BigDecimal quantity;
 
     @ExcelProperty("折扣额")
     @ApiModelProperty(value = "折扣额", example = "0.2")

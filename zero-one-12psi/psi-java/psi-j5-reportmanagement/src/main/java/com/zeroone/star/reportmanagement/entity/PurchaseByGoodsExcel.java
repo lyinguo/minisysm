@@ -40,7 +40,7 @@ public class PurchaseByGoodsExcel {
     @ExcelProperty("单据编号")
     private String number;
 
-    @ExcelProperty(value = "到货日期", converter = PurchaseOrderTrackingFormExcelLocalDateStringConverter.class)
+    @ExcelProperty(value = "预计到货日期", converter = PurchaseOrderTrackingFormExcelLocalDateStringConverter.class)
     @ColumnWidth(25)
     private LocalDate arrival;
 
@@ -52,7 +52,7 @@ public class PurchaseByGoodsExcel {
     private String price;
 
     @ExcelProperty("数量")
-    private Integer nums;
+    private BigDecimal nums;
 
     @ExcelProperty("金额")
     private BigDecimal total;
@@ -62,17 +62,15 @@ public class PurchaseByGoodsExcel {
     private String itemRemark;
 
     @ExcelProperty("未入库数量")
-    private Integer unstockedQuantity;
+    private BigDecimal unstockedQuantity;
 
     @ExcelProperty("未入库金额")
     private BigDecimal unstockedAmount;
 
-    @ExcelProperty(value = "入库状态", converter = PurchaseOrderStatusConverter.class) // (这是订单的整体入库状态)
+    @ExcelProperty(value = "入库状态", converter = PurchaseOrderStatusConverter.class)
     @ColumnWidth(15)
     private Integer state;
 
-//    @ExcelProperty(value = "入库状态", converter = PurchaseOrderStatusConverter.class) // (这是订单的整体入库状态)
-//    @ColumnWidth(15)
-//    private Integer itemState;
-
+    @ExcelProperty("审核状态")
+    private String approval;
 }

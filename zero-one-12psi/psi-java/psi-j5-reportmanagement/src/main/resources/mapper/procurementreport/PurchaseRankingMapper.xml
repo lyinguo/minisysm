@@ -59,14 +59,19 @@
                 AND b.time &gt;= #{query.beginTime}
             </if>
             <if test="query.endTime != null and query.endTime != ''">
-                AND b.time &lt;= #{query.endTime}
+                <choose>
+                    <when test="query.endTime.length() == 10">
+                        AND b.time &lt; DATE_ADD(#{query.endTime}, INTERVAL 1 DAY)
+                    </when>
+                    <otherwise>AND b.time &lt;= #{query.endTime}</otherwise>
+                </choose>
             </if>
         </where>
 
         GROUP BY
         g.id, g.name, g.number, g.spec, bi.unit, bi.attr
 
-        ORDER BY nums DESC
+        ORDER BY nums DESC, g.id, bi.unit, bi.attr
     </select>
 
 </mapper>

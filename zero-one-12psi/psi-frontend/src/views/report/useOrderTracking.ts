@@ -8,7 +8,7 @@ import {
   salesOrderTrackingFormUsingGet, salesOrderTrackingFormOpenApiExportUsingGet
 } from '@/apis/openapi-apifox/xiaoshoudingdangenzongbiao'
 import { downloadExportBlob, unwrapPage } from '@/utils/reportMappers'
-import { trackingParams, trackingRows, type TrackingKind } from './orderTracking'
+import { trackingParams, trackingRows, type ApprovalScope, type TrackingKind } from './orderTracking'
 
 export function useOrderTracking(kind: TrackingKind) {
   const purchase = kind === 'purchase'
@@ -34,6 +34,7 @@ export function useOrderTracking(kind: TrackingKind) {
   })
   const searchFormData = reactive<SearchFormData>(defaults())
   const applied = shallowRef<SearchFormData>(defaults())
+  const approvalScope = ref<ApprovalScope>('approved')
   const isProductSort = computed(() => applied.value.sortType === '商品排序')
   const currentPage = ref(1)
   const pageSize = ref(10)
@@ -45,7 +46,7 @@ export function useOrderTracking(kind: TrackingKind) {
 
   async function loadPage(page: number) {
     const request = ++version
-    const params = trackingParams(kind, applied.value, page, pageSize.value)
+    const params = trackingParams(kind, applied.value, page, pageSize.value, approvalScope.value)
     loading.value = true
     currentPageData.value = []
     try {
@@ -83,7 +84,15 @@ export function useOrderTracking(kind: TrackingKind) {
 
   function handleRefresh() {
     goodSearchRef.value?.resetForm()
+    approvalScope.value = 'approved'
     return handleGoodSearch(defaults())
+  }
+
+  function handleApprovalChange(scope: ApprovalScope) {
+    if (scope === approvalScope.value) return
+    approvalScope.value = scope
+    currentPage.value = 1
+    return loadPage(1)
   }
 
   function handleSizeChange(size: number) {
@@ -100,7 +109,7 @@ export function useOrderTracking(kind: TrackingKind) {
     if (exporting.value) return
     exporting.value = true
     try {
-      const params = trackingParams(kind, searchFormData, 1, pageSize.value)
+      const params = trackingParams(kind, applied.value, 1, pageSize.value, approvalScope.value)
       const response = await exportFile({ params })
       downloadExportBlob(response, title + '_' + new Date().toISOString().slice(0, 10) + '.xlsx')
     } catch (error) {
@@ -119,7 +128,7 @@ export function useOrderTracking(kind: TrackingKind) {
   })
 
   return {
-    goodSearchRef, searchConfig, searchFormData, isProductSort, tableAlive,
+    goodSearchRef, searchConfig, searchFormData, isProductSort, tableAlive, approvalScope, handleApprovalChange,
     currentPageData, currentPage, pageSize, total, loading, exporting,
     handleSearchFormUpdate, handleGoodSearch, handleRefresh, handleExport, handleSizeChange, handleCurrentChange
   }

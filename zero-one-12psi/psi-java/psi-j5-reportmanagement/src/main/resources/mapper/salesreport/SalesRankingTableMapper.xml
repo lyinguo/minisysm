@@ -19,86 +19,54 @@
         <result column="grossProfitMargin" property="grossProfitMargin"/>
     </resultMap>
 
-    <select id="getSalesRankingList" parameterType="com.zeroone.star.project.query.j5.salesreport.SalesRankingTableQury" resultMap="SalesRankingTableMap">
-        SELECT
-        sell_info.attr as auxiliaryAttribute,
-        sell_info.nums as quantity,
-        sell_info.discount as discountAmount,
-        sell_info.tat as taxAmount,
-        sell_info.tpt as totalAmountWithTax,
-        goods.name as productName,
-        goods.number as productNumber,
-        goods.spec as specificationModel,
-        goods.buy as cost,
-        (goods.buy * sell_info.nums) as totalCost,
-        sell_info.unit,
-        sell_info.price,
-        (sell_info.tpt - (goods.buy * sell_info.nums)) as grossProfit, <!-- 价税合计 - 总成本 = 毛利润 -->
-        CASE WHEN sell_info.tpt > 0 THEN
-        (sell_info.tpt - (goods.buy * sell_info.nums)) / sell_info.tpt
-        ELSE 0 END as grossProfitMargin <!-- 毛利率 = 毛利润 / 价税合计（避免除数为0） -->
-        FROM sell_info
-        INNER JOIN sell ON sell_info.pid = sell.id
-        INNER JOIN goods ON sell_info.goods = goods.id
-        WHERE sell.examine=1
-        <!-- 动态条件：商品名称模糊查询 -->
-        <if test="query.productName != null and query.productName != ''">
-            AND goods.name LIKE CONCAT('%', #{query.productName}, '%')
-        </if>
-        <!-- 动态条件：商品编号模糊查询 -->
-        <if test="query.productNumber != null and query.productNumber != ''">
-            AND goods.number LIKE CONCAT('%', #{query.productNumber}, '%')
-        </if>
-        <!-- 动态条件：开始时间 -->
-        <if test="query.begintime != null">
-            AND sell.time &gt;= #{query.begintime}
-        </if>
-        <!-- 动态条件：结束时间 -->
-        <if test="query.endTime != null">
-            AND sell.time &lt;= #{query.endtime}
-        </if>
-        ORDER BY (sell_info.price * sell_info.nums) DESC
+    <!-- 页面和导出均按已审核的销售明细排名，折扣额和成本取发生时的记录。 -->
+    <sql id="rankedLines">
+        SELECT ranked.*,
+               ranked.totalAmountWithTax - ranked.totalCost AS grossProfit,
+               COALESCE((ranked.totalAmountWithTax - ranked.totalCost)
+                   / NULLIF(ranked.totalAmountWithTax, 0), 0) AS grossProfitMargin
+        FROM (
+            SELECT i.id AS lineId, i.attr AS auxiliaryAttribute, i.nums AS quantity,
+                   i.dsc AS discountAmount, i.tat AS taxAmount, i.tpt AS totalAmountWithTax,
+                   g.name AS productName, g.number AS productNumber, g.spec AS specificationModel, i.unit,
+                   COALESCE(ROUND(costs.amount / NULLIF(i.nums, 0), 4), g.buy) AS cost,
+                   COALESCE(costs.amount, g.buy * i.nums) AS totalCost
+            FROM sell h
+            JOIN sell_info i ON i.pid = h.id
+            JOIN goods g ON g.id = i.goods
+            LEFT JOIN (
+                SELECT info, class, SUM(bct) AS amount
+                FROM summary
+                WHERE type = 'sell' AND direction = 0
+                GROUP BY info, class
+            ) costs ON costs.info = i.id AND costs.class = h.id
+            WHERE h.examine = 1
+            <if test="query.productName != null and query.productName != ''">
+                AND g.name LIKE CONCAT('%', #{query.productName}, '%')
+            </if>
+            <if test="query.productNumber != null and query.productNumber != ''">
+                AND g.number LIKE CONCAT('%', #{query.productNumber}, '%')
+            </if>
+            <if test="query.begintime != null and query.begintime != ''">
+                AND h.time &gt;= #{query.begintime}
+            </if>
+            <if test="query.endtime != null and query.endtime != ''">
+                <choose>
+                    <when test="query.endtime.length() == 10">
+                        AND h.time &lt; DATE_ADD(#{query.endtime}, INTERVAL 1 DAY)
+                    </when>
+                    <otherwise>AND h.time &lt;= #{query.endtime}</otherwise>
+                </choose>
+            </if>
+        ) ranked
+        ORDER BY ranked.totalAmountWithTax DESC, ranked.lineId
+    </sql>
+
+    <select id="getSalesRankingList" resultMap="SalesRankingTableMap">
+        <include refid="rankedLines"/>
     </select>
 
-    <select id="getSalesRankingListNoPage" parameterType="com.zeroone.star.project.query.j5.salesreport.SalesRankingTableQury" resultMap="SalesRankingTableMap">
-        SELECT
-        sell_info.attr AS auxiliaryAttribute,
-        sell_info.nums AS quantity,
-        sell_info.discount AS discountAmount,
-        sell_info.tat AS taxAmount,
-        sell_info.tpt AS totalAmountWithTax,
-        goods.name AS productName,
-        goods.number AS productNumber,
-        goods.spec AS specificationModel,
-        goods.buy AS cost,
-        (goods.buy * sell_info.nums) AS totalCost,
-        sell_info.unit,
-        sell_info.price,
-        (sell_info.tpt - (goods.buy * sell_info.nums)) AS grossProfit,
-        CASE WHEN sell_info.tpt > 0 THEN
-        (sell_info.tpt - (goods.buy * sell_info.nums)) / sell_info.tpt
-        ELSE 0 END AS grossProfitMargin
-        FROM sell_info
-        INNER JOIN sell ON sell_info.pid = sell.id
-        INNER JOIN goods ON sell_info.goods = goods.id
-        WHERE sell.examine = 1
-        <if test="query.productName != null and query.productName != ''">
-            AND goods.name LIKE CONCAT('%', #{query.productName}, '%')
-        </if>
-        <if test="query.productNumber != null and query.productNumber != ''">
-            AND goods.number LIKE CONCAT('%', #{query.productNumber}, '%')
-        </if>
-        <if test="query.begintime != null">
-            AND sell.time &gt;= #{query.begintime}
-        </if>
-        <if test="query.endtime != null">
-            AND sell.time &lt;= #{query.endtime}
-        </if>
-        ORDER BY (sell_info.price * sell_info.nums) DESC
+    <select id="getSalesRankingListNoPage" resultMap="SalesRankingTableMap">
+        <include refid="rankedLines"/>
     </select>
-
-
-
-
-
 </mapper>

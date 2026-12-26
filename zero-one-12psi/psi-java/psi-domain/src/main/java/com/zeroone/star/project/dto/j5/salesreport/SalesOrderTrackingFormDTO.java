@@ -35,8 +35,12 @@ public class SalesOrderTrackingFormDTO {
     private String time;
     @ApiModelProperty(value = "单据编号")
     private String number;
-    @ApiModelProperty(value = "单据入库状态")
+    @ApiModelProperty(value = "单据出库状态")
     private Integer state;
+    @ApiModelProperty(value = "订单审核状态，0 未审核，1 已审核")
+    private Integer examine;
+    @JsonIgnore
+    private String lineId;
 
     // Type=1 父级 (商品组) / Type=0 子级 (商品行)
     @JsonIgnore
@@ -59,16 +63,16 @@ public class SalesOrderTrackingFormDTO {
     @ApiModelProperty(value = "单价")
     private String price;
     @ApiModelProperty(value = "数量")
-    private Integer nums;
+    private BigDecimal nums;
     @ApiModelProperty(value = "金额 (明细)")
     private BigDecimal total;
     @ApiModelProperty(value = "备注信息")
     private String itemRemark;
-    @ApiModelProperty(value = "明细入库状态")
+    @ApiModelProperty(value = "明细出库状态")
     private Integer itemState;
-    @ApiModelProperty(value = "未入库数量 (明细)")
-    private Integer unstockedQuantity;
-    @ApiModelProperty(value = "未入库金额 (明细)")
+    @ApiModelProperty(value = "未出库数量 (明细)")
+    private BigDecimal unstockedQuantity;
+    @ApiModelProperty(value = "未出库金额 (明细)")
     private BigDecimal unstockedAmount;
 
     // 汇总(父级)
@@ -77,9 +81,9 @@ public class SalesOrderTrackingFormDTO {
     private LocalDate arrival;
     @ApiModelProperty(value = "总金额 (汇总)")
     private BigDecimal totalAmount;
-    @ApiModelProperty(value = "总未入库数量 (汇总)")
-    private Integer totalUnstockedQuantity;
-    @ApiModelProperty(value = "总未入库金额 (汇总)")
+    @ApiModelProperty(value = "总未出库数量 (汇总)")
+    private BigDecimal totalUnstockedQuantity;
+    @ApiModelProperty(value = "总未出库金额 (汇总)")
     private BigDecimal totalUnstockedAmount;
 
     // 子列表

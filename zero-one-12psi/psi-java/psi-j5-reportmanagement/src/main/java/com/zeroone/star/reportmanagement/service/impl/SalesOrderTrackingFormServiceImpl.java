@@ -99,11 +99,7 @@ public class SalesOrderTrackingFormServiceImpl implements SalesOrderTrackingForm
             for (SalesOrderTrackingFormDTO parentProduct : nestedList) {
 
                 /* ① 创建父级“商品信息”行（只出现一次） */
-                SalesOrderTrackingByGoodsExcel parentRow = new SalesOrderTrackingByGoodsExcel();
-                parentRow.setGoodsName(parentProduct.getGoodsName());
-                parentRow.setAttr(parentProduct.getAttr());
-                parentRow.setWarehouseName(parentProduct.getWarehouseName());
-                flatList.add(parentRow);
+
 
                 /* ② 空行（可选，保持你想要的格式） */
                 //flatList.add(new SalesOrderTrackingByGoodsExcel());
@@ -127,7 +123,10 @@ public class SalesOrderTrackingFormServiceImpl implements SalesOrderTrackingForm
                     childRow.setUnstockedQuantity(childOrder.getUnstockedQuantity());
                     childRow.setUnstockedAmount(childOrder.getUnstockedAmount());
                     childRow.setState(childOrder.getItemState());
-                    childRow.setWarehouseName(childOrder.getWarehouseName());
+                    childRow.setGoodsName(parentProduct.getGoodsName());
+                    childRow.setAttr(parentProduct.getAttr());
+                    childRow.setWarehouseName(parentProduct.getWarehouseName());
+                    childRow.setApproval(Integer.valueOf(1).equals(childOrder.getExamine()) ? "已审核" : "未审核");
 
                     flatList.add(childRow);
                 }
@@ -151,13 +150,7 @@ public class SalesOrderTrackingFormServiceImpl implements SalesOrderTrackingForm
             for (SalesOrderTrackingFormDTO parentOrder : nestedList) {
 
                 /* ① 父级订单行（只出现一次） */
-                SalesOrderTrackingByOrderExcel parentRow = new SalesOrderTrackingByOrderExcel();
-                parentRow.setFrameName(parentOrder.getFrameName());
-                parentRow.setCustomerName(parentOrder.getCustomerName());
-                parentRow.setTime(parentOrder.getTime());
-                parentRow.setNumber(parentOrder.getNumber());
-                parentRow.setArrival(parentOrder.getArrival());
-                flatExcelList.add(parentRow);
+
 
                 /* ② 空行 */
                 //flatExcelList.add(new SalesOrderTrackingByOrderExcel());
@@ -167,6 +160,12 @@ public class SalesOrderTrackingFormServiceImpl implements SalesOrderTrackingForm
 
                     SalesOrderTrackingByOrderExcel childRow = new SalesOrderTrackingByOrderExcel();
 
+                    childRow.setFrameName(parentOrder.getFrameName());
+                    childRow.setCustomerName(parentOrder.getCustomerName());
+                    childRow.setTime(parentOrder.getTime());
+                    childRow.setNumber(parentOrder.getNumber());
+                    childRow.setArrival(parentOrder.getArrival());
+                    childRow.setApproval(Integer.valueOf(1).equals(parentOrder.getExamine()) ? "已审核" : "未审核");
                     childRow.setGoodsName(childProduct.getGoodsName());
                     childRow.setAttr(childProduct.getAttr());
                     childRow.setWarehouseName(childProduct.getWarehouseName());
@@ -178,13 +177,13 @@ public class SalesOrderTrackingFormServiceImpl implements SalesOrderTrackingForm
                     childRow.setUnstockedQuantity(childProduct.getUnstockedQuantity());
                     childRow.setUnstockedAmount(childProduct.getUnstockedAmount());
                     childRow.setState(childProduct.getItemState());
-                    childRow.setWarehouseName(childProduct.getWarehouseName());
+
 
                     flatExcelList.add(childRow);
                 }
             }
 
-            excel.export("采购订单跟踪表(按单据)", byteArrayOutputStream,
+            excel.export("销售订单跟踪表(按单据)", byteArrayOutputStream,
                     SalesOrderTrackingByOrderExcel.class, flatExcelList);
         }
 

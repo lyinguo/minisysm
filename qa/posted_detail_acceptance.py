@@ -1,4 +1,5 @@
 """Verify actual receipts, issues, returns and reversal on both J5 detail pages and Excel exports."""
+from collections import Counter
 from decimal import Decimal
 from io import BytesIO
 import json
@@ -11,6 +12,7 @@ from xml.etree import ElementTree
 from acceptance import QA, read_state, sql, literal
 from booking_receive_acceptance import ReceiveSuite
 from purchase_ui_acceptance import PurchaseUiSuite
+from report_sheet import read_report_rows
 
 
 class PostedDetail(ReceiveSuite):
@@ -28,7 +30,7 @@ class PostedDetail(ReceiveSuite):
     def field(self, table, key, column='name'):
         return sql(self.state, 'SELECT ' + column + ' FROM ' + table + ' WHERE id=' + literal(key))
 
-    def export(self, kind, filters, expected, captions):
+    def export(self, kind, filters, expected, captions, query_rows=()):
         assert self.state['report_port'] == 18029
         req = Request('http://127.0.0.1:18029' + self.endpoint(kind, 'export', **filters),
                       headers={'Authorization': 'Bearer ' + self.token})
@@ -41,6 +43,16 @@ class PostedDetail(ReceiveSuite):
                                if entry in book.namelist())
                 for word in [*expected, *captions, '单据类型', '所属组织']:
                     assert word in text, 'Missing exported column or value: ' + word
+                columns, rows = read_report_rows(book)
+                fields = {'数量': 'nums', '折扣额': 'dsc', '金额': 'total', '税额': 'tat', '价税合计': 'tpt'}
+                assert fields.keys() <= columns.keys()
+                for row in rows:
+                    assert all(row.get(columns[k]) for k in fields), (kind, 'blank numeric cell')
+                actual = Counter((row[columns['单据编号']], *(Decimal(row[columns[k]]) for k in fields))
+                                 for row in rows)
+                target = Counter((row['number'], *(Decimal(str(row[k])) for k in fields.values()))
+                                 for row in query_rows)
+                assert actual == target, (kind, 'Excel quantities or amounts differ from query')
 
     def run(self):
         f = json.loads((QA / 'runtime/trade-flow-fixture.json').read_text(encoding='utf-8'))
@@ -70,7 +82,7 @@ class PostedDetail(ReceiveSuite):
                 date = rows[0]['time'][:10]
                 dated = self.rows(kind, startTime=date, endTime=date, **filters)
                 assert dated == [r for r in rows if r['time'].startswith(date)]
-                self.export(kind, filters, expected | {ret}, [title + '单', title + '退货单', partner, location])
+                self.export(kind, filters, expected | {ret}, [title + '单', title + '退货单', partner, location], rows)
                 return ['Real posted documents only, partner and warehouse names, day boundary, tax totals, return filter and XLSX contents']
             self.case('detail.' + kind + '_query_and_export', details)
 

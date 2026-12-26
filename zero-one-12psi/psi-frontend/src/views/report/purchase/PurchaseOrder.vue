@@ -26,7 +26,7 @@
       </div>
     </div>
 
-    <el-divider class="custom-divider" />
+    <TrackingApprovalFilter :scope="approvalScope" action="入库" @change="handleApprovalChange" />
 
     <!-- 表格区域 - 占据主要空间 -->
     <div class="table-container">
@@ -106,6 +106,13 @@
             </template>
           </el-table-column>
 
+          <el-table-column prop="approval" label="审核状态" width="110" align="center">
+            <template #default="{ row }">
+              <el-tag :type="row.approval === '已审核' ? 'success' : 'warning'" effect="plain">
+                {{ row.approval }}
+              </el-tag>
+            </template>
+          </el-table-column>
           <el-table-column prop="orderNo" label="单据编号" width="150">
             <template #default="scope">
               <span v-if="!scope.row.isChild">
@@ -247,6 +254,13 @@
             </template>
           </el-table-column>
 
+          <el-table-column prop="approval" label="审核状态" width="110" align="center">
+            <template #default="{ row }">
+              <el-tag :type="row.approval === '已审核' ? 'success' : 'warning'" effect="plain">
+                {{ row.approval }}
+              </el-tag>
+            </template>
+          </el-table-column>
           <el-table-column prop="orderNo" label="单据编号" width="150">
             <template #default="scope">
               <span v-if="!scope.row.isChild">
@@ -395,10 +409,11 @@
 import { Download, Refresh } from '@element-plus/icons-vue'
 import GoodSearch from '@/components/goodSearchConpoent/GoodSearchForm.vue'
 import { dateRange } from '../orderTracking'
+import TrackingApprovalFilter from '../TrackingApprovalFilter.vue'
 import { useOrderTracking } from '../useOrderTracking'
 
 const {
-  goodSearchRef, searchConfig, searchFormData, isProductSort, tableAlive,
+  goodSearchRef, searchConfig, searchFormData, isProductSort, tableAlive, approvalScope, handleApprovalChange,
   currentPageData, currentPage, pageSize, total, loading, exporting,
   handleSearchFormUpdate, handleGoodSearch, handleRefresh, handleExport, handleSizeChange, handleCurrentChange
 } = useOrderTracking('purchase')
@@ -510,10 +525,6 @@ const calculateUnitPrice = (child: Group['children'][number]) => {
   padding: 0 16px;
 }
 
-.custom-divider {
-  margin: 8px 0;
-  border-color: #e4e7ed;
-}
 
 .table-container {
   flex: 1;

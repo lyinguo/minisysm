@@ -102,6 +102,7 @@ public class PurchaseOrderTrackingFormController implements PurchaseOrderTrackin
                         excelRow.setSupplierName(childOrder.getSupplierName());
                         excelRow.setTime(childOrder.getTime());
                         excelRow.setNumber(childOrder.getNumber());
+                        excelRow.setApproval(Integer.valueOf(1).equals(childOrder.getExamine()) ? "已审核" : "未审核");
                         excelRow.setArrival(childOrder.getArrival());
                         excelRow.setUnit(childOrder.getUnit());
                         excelRow.setPrice(childOrder.getPrice());
@@ -136,6 +137,7 @@ public class PurchaseOrderTrackingFormController implements PurchaseOrderTrackin
                         excelRow.setSupplierName(parentOrder.getSupplierName());
                         excelRow.setTime(parentOrder.getTime());
                         excelRow.setNumber(parentOrder.getNumber());
+                        excelRow.setApproval(Integer.valueOf(1).equals(parentOrder.getExamine()) ? "已审核" : "未审核");
                         excelRow.setArrival(parentOrder.getArrival());
 
                         // 填充子级商品的信息
