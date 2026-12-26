@@ -1,6 +1,6 @@
 <template>
   <section class="payment-workspace">
-    <header class="workspace-heading"><div><h2>供应商付款</h2><p>保存草稿 → 核对采购款及退货抵扣 → 审核付款。保存不会扣款，审核后同步资金流水和原单核销。</p></div><el-button type="primary" :disabled="busy" @click="newDraft">新建付款草稿</el-button></header>
+    <header class="workspace-heading"><div><h2>供应商付款</h2><p>先保存草稿，核对原单后再确认付款。</p></div><el-button type="primary" :disabled="busy" @click="newDraft">新建付款草稿</el-button></header>
     <el-alert v-if="listError" :title="listError" type="error" :closable="false" show-icon />
     <form class="toolbar" role="search" @submit.prevent="page = 1; loadList()">
       <el-input v-model="filters.number" placeholder="付款单编号" aria-label="付款查询编号" clearable />
@@ -21,14 +21,7 @@
 
     <el-dialog v-model="editorVisible" :title="id ? '付款单详情' : '新建付款草稿'" width="min(1200px, 96vw)" :before-close="closeEditor" :close-on-click-modal="false" :close-on-press-escape="!busy" destroy-on-close>
       <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
-      <div v-if="target" class="section-heading">
-        <strong>指定采购单 {{ target.number }}</strong>
-        <el-button type="primary" link :disabled="busy" @click="backToPurchase">返回采购单</el-button>
-      </div>
-      <el-alert v-if="approved" title="已审核单据只读。反审核会按本次入账凭据撤销资金及核销；有关联费用、发票时请先处理。缺少入账凭据的历史单据需核对处理，不能自动反冲。" type="success" :closable="false" />
-      <el-alert v-else-if="target" type="info" :closable="false"
-        :title="plan ? '确认本单核销金额和账户，点击“确认付款并核销”后才会扣款。' : id ? '草稿尚未扣款。点击“核对结算方案”，本次仅核销指定采购单。' : '已带入本单待付金额，可改为部分付款。选择账户后保存草稿。如需抵扣退货，请改用供应商统一付款。'" />
-      <el-alert v-else title="请填写本次实际支付的账户和金额。退货抵扣在下一步单独核对，不作为账户付款金额填写。" type="info" :closable="false" />
+      <strong v-if="target">指定采购单 {{ target.number }}</strong>
       <el-form label-position="top" :disabled="busy || approved || rereadRequired" class="payment-form">
         <el-form-item label="付款单编号"><el-input readonly :title="form.number" :model-value="form.number" aria-label="付款单编号" maxlength="32" /></el-form-item>
         <el-form-item label="付款日期"><el-date-picker v-model="form.time" type="date" value-format="YYYY-MM-DD" placeholder="选择付款日期" /></el-form-item>
@@ -45,7 +38,7 @@
         <el-table-column v-if="!approved" label="操作" width="80"><template #default="{ $index }"><el-button link type="danger" :disabled="busy || rereadRequired || form.details.length < 2" @click="form.details.splice($index, 1)">移除</el-button></template></el-table-column>
       </el-table>
       <p class="amount">实际付款合计：{{ cash.toFixed(4) }}</p>
-      <template v-if="plan && !approved">
+      <template v-if="plan && !approved && !dirty && !rereadRequired">
         <h3 v-if="target">本单待付 {{ allocationRows[0]?.remaining }} 元 · 本次支付 {{ cash.toFixed(4) }} 元</h3>
         <div v-else class="section-heading"><h3>核对原采购款与退货抵扣</h3><span>待付采购 {{ plan.invoiceTotal }} − 可用退货抵扣 {{ plan.creditTotal }} = 净应付 {{ plan.payableNet }}</span></div>
         <p v-if="!target">系统按先旧后新建议分配。可调整每张原单的本次金额；采购核销减退货抵扣必须等于实际付款。结清净应付时应同时处理全部剩余退货抵扣。</p>
@@ -61,13 +54,19 @@
       <template v-if="document?.expenses?.length"><h3>关联费用（需先处理后才能反审核）</h3><el-table :data="document.expenses" border><el-table-column prop="id" label="费用记录ID" min-width="230" /><el-table-column prop="expenseName" label="费用类别" /><el-table-column prop="money" label="金额" /><el-table-column prop="data" label="备注" /></el-table></template>
       <template v-if="document?.invoices?.length"><h3>关联发票</h3><el-table :data="document.invoices" border><el-table-column prop="number" label="发票号码" /><el-table-column prop="title" label="发票抬头" /><el-table-column prop="money" label="金额" /></el-table></template>
       <template #footer>
-        <el-button :disabled="busy" @click="closeEditor(() => editorVisible = false)">关闭</el-button>
-        <el-button v-if="id" :disabled="busy" @click="reloadDocument">重新读取</el-button>
-        <el-button v-if="!approved" type="primary" :loading="busy" :disabled="rereadRequired" @click="save">{{ id ? '保存草稿修改' : '保存付款草稿' }}</el-button>
-        <el-button v-if="id && !approved" :disabled="busy || rereadRequired" @click="previewSettlement">核对结算方案</el-button>
-        <el-button v-if="plan && !approved" type="success" :disabled="busy || rereadRequired" @click="settle(1)">确认付款并核销</el-button>
-        <el-button v-if="approved" type="warning" :disabled="busy || rereadRequired" @click="settle(0)">反审核并撤销本次付款</el-button>
-        <el-button v-if="id && !approved" type="danger" :disabled="busy || rereadRequired" @click="remove">删除草稿</el-button>
+        <div class="settlement-actions">
+          <span role="status">{{ nextStep }}</span>
+          <el-button v-if="approved && !rereadRequired" type="warning" link :disabled="busy" @click="settle(0)">反审核并撤销本次付款</el-button>
+          <el-button v-if="id && !approved && !rereadRequired" type="danger" link :disabled="busy || dirty" @click="remove">删除草稿</el-button>
+          <el-button v-if="id" :type="rereadRequired ? 'primary' : 'default'" :link="!rereadRequired" :disabled="busy" @click="reloadDocument">重新读取</el-button>
+          <el-button :type="approved && !target && !rereadRequired ? 'primary' : 'default'" :disabled="busy" @click="closeEditor(() => editorVisible = false)">关闭</el-button>
+          <el-button v-if="target" :type="approved && !rereadRequired ? 'primary' : 'default'" :disabled="busy" @click="backToPurchase">返回采购单</el-button>
+          <template v-if="!approved && !rereadRequired">
+            <el-button v-if="!plan || dirty" :type="!id || dirty ? 'primary' : 'default'" :loading="busy" @click="save">{{ id ? '保存草稿修改' : '保存付款草稿' }}</el-button>
+            <el-button v-if="id" :type="dirty || plan ? 'default' : 'primary'" :disabled="busy" @click="previewSettlement">核对结算方案</el-button>
+            <el-button v-if="plan && !dirty" type="primary" :disabled="busy" @click="settle(1)">确认付款并核销</el-button>
+          </template>
+        </div>
       </template>
     </el-dialog>
     <PaymentImportDialog v-model="importVisible" @saved="importSaved" />
@@ -107,6 +106,21 @@ let requestNumber = 0, supplierRequest = 0, accountRequest = 0
 const snapshot = () => JSON.stringify(form)
 const dirty = computed(() => snapshot() !== clean.value)
 const approved = computed(() => document.value?.header.examine === 1)
+const nextStep = computed(() => {
+  if (rereadRequired.value) return '请重新读取最新状态，避免重复付款。'
+  if (approved.value) {
+    const state = Number(document.value?.header.nucleus)
+    const status = state === 2 ? '已核销' : state === 1 ? '部分核销' : '待核销'
+    return '付款单已审核，' + status + '。' + (target.value ? '可返回采购单查看。' : '可以关闭。')
+  }
+  if (!id.value) return target.value
+    ? '已带入待付金额，可改为部分付款。选择账户后保存草稿。'
+    : '选择供应商和账户，填写实际付款金额后保存。退货抵扣稍后核对。'
+  if (dirty.value) return '请先保存草稿修改，再核对结算方案。'
+  if (!plan.value) return '草稿尚未扣款。点击“核对结算方案”检查原单和金额。'
+  if (Math.abs(allocationNet.value - cash.value) > 0.000001) return '请调整核销金额，扣除退货抵扣后应等于实际付款。'
+  return '核对账户和原单，点击“确认付款并核销”后才会扣款。'
+})
 const cash = computed(() => form.details.reduce((sum, line) => sum + Number(line.money || 0), 0))
 const allocationNet = computed(() => allocationRows.value.reduce((sum, row) => sum + (row.type === 'buy' ? 1 : -1) * Number(row.chosen || 0), 0))
 function blankLine(): Line { return { account: '', money: 1, settle: '', data1: '' } }
@@ -254,5 +268,9 @@ onMounted(() => { void loadList();syncEditor() })
 </script>
 
 <style scoped>
+.settlement-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; }
+.settlement-actions [role="status"] { flex: 1 1 280px; text-align: left; color: #344054; line-height: 1.5; }
+.settlement-actions .el-button { margin: 0; }
+.settlement-actions .el-button--primary { order: 1; }
 .payment-workspace{padding:24px;display:grid;gap:18px;background:#fff;border-radius:12px}.workspace-heading,.toolbar,.section-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px}.workspace-heading h2{margin:0 0 8px}.workspace-heading p,p{line-height:1.7;color:#526176}.toolbar{justify-content:flex-start}.toolbar>.el-input{width:200px}.toolbar>.el-select{width:140px}.payment-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 20px;margin-top:18px}.payment-form .el-select,.payment-form .el-date-editor{width:100%}.section-heading{margin-top:18px}.amount{text-align:right;font-weight:600;color:#24548d}.help{color:#b76b00}@media(max-width:700px){.payment-workspace{padding:12px}.payment-form{grid-template-columns:1fr}}
 </style>

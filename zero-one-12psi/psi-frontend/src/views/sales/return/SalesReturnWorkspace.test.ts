@@ -117,6 +117,22 @@ describe('actual sales return draft workspace', () => {
       expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({money:0,account:''}))
     } finally { wrapper.unmount() }
   })
+  it('审核完成后突出关闭，反审核保持次要操作', async () => {
+    const checked = document()
+    checked.header.check = 1
+    mocks.document.mockResolvedValue(checked)
+    vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+    const wrapper = await render('?draft=' + identifier)
+    try {
+      expect(wrapper.get('.controls .el-button--primary').text()).toBe('审核并入账')
+      mocks.document.mockResolvedValue({ ...checked, header: { ...checked.header, examine: 1 } })
+      await button(wrapper, '审核并入账')
+      expect(wrapper.get('.controls .el-button--primary').text()).toBe('关闭')
+      expect(wrapper.get('.controls [role="status"]').text()).toContain('已入库并入账')
+      expect(wrapper.text()).toContain('反审核退货单')
+      expect(mocks.post).toHaveBeenCalledOnce()
+    } finally { wrapper.unmount() }
+  })
   it('submits the displayed checked version for financial posting without saving or refreshing first', async () => {
     const checked = document(); checked.header.check = 1; mocks.document.mockResolvedValue(checked)
     vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)

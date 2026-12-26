@@ -1,15 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import ElementPlus, { ElMessageBox } from 'element-plus'
+import ElementPlus, { ElMessageBox, ElInputNumber, ElSelect } from 'element-plus'
+const sale = vi.hoisted(() => ({ getDocument: vi.fn() }))
+vi.mock('@/apis/sales/order', () => ({ saleOrderApi: sale }))
 const api = vi.hoisted(() => ({ list: vi.fn(), document: vi.fn(), options: vi.fn(), save: vi.fn(), preview: vi.fn(), settle: vi.fn(), remove: vi.fn(), export: vi.fn() }))
 vi.mock('@/apis/finance/receiptWorkflow', () => ({ receiptWorkflow: api }))
 import Workspace from './ReceiptWorkspace.vue'
 const id = 'receipt-id', version = 'a'.repeat(64)
 const persisted = () => ({ version, header: { id, number: 'PAY001', customer: 'customer', customerName: '客户', timeText: '2026-11-16 14:00:00', data: '', total: 954, examine: 0, nucleus: 0 }, items: [{ id: 'line', pid: id, account: 'account', accountName: '银行账户', accountNumber: 'A001', money: 954, settle: '', data: '' }], allocations: [], expenses: [], invoices: [] })
-async function render(initial = id) {
-  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/receipt-order-report', name: 'ReceiptOrderReport', component: Workspace }] })
-  await router.push('/receipt-order-report?receipt=' + initial)
+async function render(initial = id, source = '') {
+  const router = createRouter({ history: createMemoryHistory(), routes: [
+    { path: '/receipt-order-report', name: 'ReceiptOrderReport', component: Workspace },
+    { path: '/sales-order-report', component: { template: '<div />' } }
+  ] })
+  await router.push({ path: '/receipt-order-report', query: { receipt: initial || undefined, sale: source || undefined } })
   const wrapper = mount({ template: '<router-view />' }, { global: { plugins: [router, ElementPlus], stubs: { ReceiptImportDialog: true, ElDialog: { props: ['modelValue'], template: '<div v-if="modelValue"><slot /><slot name="footer" /></div>' } } } })
   await flushPromises();return { wrapper, router }
 }
@@ -21,6 +26,74 @@ describe('收款单明确业务流', () => {
     api.list.mockResolvedValue({ rows: [], total: 0 });api.document.mockResolvedValue(persisted());api.options.mockResolvedValue({ rows: [], hasMore: false });api.save.mockResolvedValue(id);api.settle.mockResolvedValue(1)
     const documents = [{ id: 'sell', type: 'sell', number: 'BUY001', version: 'b'.repeat(64), remaining: 1130, money: 1130 }, { id: 'return', type: 'sre', number: 'RET001', version: 'c'.repeat(64), remaining: 176, money: -176 }]
     api.preview.mockResolvedValue({ receipt: id, version, cash: 954, invoiceTotal: 1130, creditTotal: 176, receivableNet: 954, allocations: documents, documents })
+  })
+  it('销售单带入客户但不猜实收金额，部分收款仅建议核销当前单，确认后可返回原单', async () => {
+    sale.getDocument.mockResolvedValue({ code: 10000, data: { header: {
+      id: 'sell', number: 'BUY001', customer: 'customer', customerName: '指定客户', examine: 1, nucleus: 1, actual: 1080, money: 0
+    } } })
+    const { wrapper, router } = await render('', 'sell')
+    try {
+      const primary = () => wrapper.get('.settlement-actions .el-button--primary').text()
+      expect(sale.getDocument).toHaveBeenCalledWith('sell')
+      expect(wrapper.text()).toContain('指定客户')
+      expect(primary()).toBe('保存收款草稿')
+      expect(wrapper.findComponent(ElInputNumber).props('modelValue')).toBeUndefined()
+      const selects = wrapper.findAllComponents(ElSelect)
+      selects[selects.length - 1].vm.$emit('update:modelValue', 'account')
+      wrapper.findComponent(ElInputNumber).vm.$emit('update:modelValue', 60)
+      const draft = persisted()
+      draft.items[0].money = 60
+      draft.header.total = 60
+      api.document.mockResolvedValue(draft)
+      await click(wrapper, '保存收款草稿')
+      expect(api.save).toHaveBeenCalledWith(undefined, expect.objectContaining({ customer: 'customer', info: [expect.objectContaining({ amount: 60 })] }))
+      expect(router.currentRoute.value.query).toEqual({ sale: 'sell', receipt: id })
+      expect(primary()).toBe('核对结算方案')
+      const old = { id: 'old', number: 'OLD', type: 'sell', remaining: 200, money: 60 }
+      const current = { id: 'sell', number: 'BUY001', type: 'sell', remaining: 80, money: 0 }
+      api.preview.mockResolvedValue({ version, documents: [old, current], allocations: [old], receivableNet: 280 })
+      await click(wrapper, '核对结算方案')
+      expect(primary()).toBe('确认收款并核销')
+      expect(api.settle).not.toHaveBeenCalled()
+      vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+      api.document.mockResolvedValue({ ...draft, header: { ...draft.header, examine: 1, nucleus: 2 },
+        allocations: [{ type: 'sell', source: 'sell', sourceNumber: 'BUY001', money: 60 }] })
+      await click(wrapper, '确认收款并核销')
+      expect(api.settle).toHaveBeenCalledWith(id, 1, version, [expect.objectContaining({ id: 'sell', money: 60 })])
+      expect(primary()).toBe('返回销售单')
+      await click(wrapper, '返回销售单')
+      expect(router.currentRoute.value.path).toBe('/sales-order-report')
+      expect(router.currentRoute.value.query).toEqual({ sale: 'sell', number: 'BUY001' })
+    } finally { wrapper.unmount() }
+  })
+  it('未出库或客户不匹配时不打开来源收款单', async () => {
+    const header = { id: 'sell', number: 'BUY001', customer: 'other', customerName: '其他客户', examine: 0, nucleus: 0, actual: 100, money: 0 }
+    sale.getDocument.mockResolvedValue({ code: 10000, data: { header } })
+    const { wrapper, router } = await render('', 'sell')
+    try {
+      expect(wrapper.text()).toContain('尚未审核出库')
+      header.examine = 1
+      await router.push('/receipt-order-report?sale=sell&receipt=' + id)
+      await flushPromises()
+      expect(wrapper.text()).toContain('客户不一致')
+      expect(wrapper.find('.settlement-actions').exists()).toBe(false)
+      expect(api.save).not.toHaveBeenCalled()
+      expect(api.settle).not.toHaveBeenCalled()
+    } finally { wrapper.unmount() }
+  })
+  it('同一收款草稿切换到无效来源时不保留上一张单的核销入口', async () => {
+    const header = { id: 'sell', number: 'BUY001', customer: 'customer', customerName: '客户', examine: 1, nucleus: 0, actual: 100, money: 0 }
+    sale.getDocument.mockResolvedValue({ code: 10000, data: { header } })
+    const { wrapper, router } = await render(id, 'sell')
+    try {
+      expect(wrapper.text()).toContain('来源销售单 BUY001')
+      sale.getDocument.mockRejectedValueOnce(new Error('无权查看其他销售单'))
+      await router.push('/receipt-order-report?sale=other&receipt=' + id)
+      await flushPromises()
+      expect(wrapper.text()).toContain('无权查看其他销售单')
+      expect(wrapper.find('.settlement-actions').exists()).toBe(false)
+      expect(api.settle).not.toHaveBeenCalled()
+    } finally { wrapper.unmount() }
   })
   it('刷新按实际ID重开，不新增；保存稳定明细ID及已读版本', async () => {
     const { wrapper } = await render()

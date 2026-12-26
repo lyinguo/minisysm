@@ -22,6 +22,32 @@ describe('付款单明确业务流', () => {
     const documents = [{ id: 'buy', type: 'buy', number: 'BUY001', version: 'b'.repeat(64), remaining: 1130, money: 1130 }, { id: 'return', type: 'bre', number: 'RET001', version: 'c'.repeat(64), remaining: 176, money: -176 }]
     api.preview.mockResolvedValue({ payment: id, version, cash: 954, invoiceTotal: 1130, creditTotal: 176, payableNet: 954, allocations: documents, documents })
   })
+  it('草稿修改、保存、核对、入账后仅突出当前步骤，原采购单付款完成后可返回', async () => {
+    const draft = persisted()
+    const header = { ...draft.header, purchaseTarget: 'buy', purchaseNumber: 'BUY001' }
+    api.document.mockResolvedValue({ ...draft, header })
+    const source = { id: 'buy', type: 'buy', number: 'BUY001', version: 'b'.repeat(64), remaining: 954, money: 954 }
+    api.preview.mockResolvedValue({ payment: id, version, cash: 954, documents: [source], allocations: [source] })
+    vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+    const { wrapper } = await render()
+    try {
+      const primary = () => wrapper.findAll('.settlement-actions .el-button--primary').map(button => button.text())
+      expect(primary()).toEqual(['核对结算方案'])
+      await click(wrapper, '核对结算方案')
+      expect(primary()).toEqual(['确认付款并核销'])
+      await wrapper.get('input[aria-label="付款备注"]').setValue('修改后重新核对')
+      expect(primary()).toEqual(['保存草稿修改'])
+      expect(wrapper.text()).not.toContain('确认付款并核销')
+      await click(wrapper, '保存草稿修改')
+      expect(primary()).toEqual(['核对结算方案'])
+      await click(wrapper, '核对结算方案')
+      expect(api.settle).not.toHaveBeenCalled()
+      api.document.mockResolvedValue({ ...draft, header: { ...header, examine: 1, nucleus: 2 } })
+      await click(wrapper, '确认付款并核销')
+      expect(primary()).toEqual(['返回采购单'])
+      expect(wrapper.get('.settlement-actions [role="status"]').text()).toContain('已核销')
+    } finally { wrapper.unmount() }
+  })
   it('刷新按实际ID重开，不新增；保存稳定明细ID及已读版本', async () => {
     const { wrapper } = await render()
     try { expect(api.document).toHaveBeenCalledWith(id);await click(wrapper, '保存草稿修改');expect(api.save).toHaveBeenCalledWith(id, expect.objectContaining({ version, details: [expect.objectContaining({ id: 'line', pid: id, account: 'account', money: 954 })] }));expect(api.settle).not.toHaveBeenCalled() } finally { wrapper.unmount() }

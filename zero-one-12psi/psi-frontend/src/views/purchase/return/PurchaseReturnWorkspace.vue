@@ -71,7 +71,6 @@
       <div class="editor-scroll">
       <el-alert v-if="editorError" :title="editorError" type="error" :closable="false" show-icon><el-button v-if="savedId" :disabled="busy" @click="openReturn(savedId)">重新读取草稿</el-button></el-alert>
       <el-alert v-if="postingBlock" :title="postingBlock" type="warning" :closable="false" show-icon />
-      <el-alert v-else-if="readOnly" :title="approved ? '已审核。如需撤销，先确认库存、供应商退款和后续核销情况。' : checked ? '已核对。确认后可审核入账，需要修改请先反核对。' : '当前无法编辑，请重新读取草稿。'" type="info" :closable="false" />
       <p class="source-caption">来源：{{ sourceLabel }}　供应商：{{ supplierLabel }} <el-tag v-if="savedId" :type="approved ? 'success' : 'info'">{{ approved ? '已审核' : postingBlock ? '未审核' : checked ? '已核对' : '已保存' }}</el-tag></p>
       <el-form label-position="top" :disabled="busy || readOnly || editorLoading" class="draft-fields">
         <el-form-item label="退货单编号" required><el-input readonly :title="form.number" :model-value="form.number" maxlength="32" aria-label="退货单编号" /></el-form-item>
@@ -109,12 +108,15 @@
       <el-form label-position="top" :disabled="busy || readOnly"><el-form-item label="退货备注"><el-input v-model="form.data" aria-label="退货备注" type="textarea" maxlength="256" show-word-limit /></el-form-item></el-form>
       </div>
       <template #footer>
-        <el-button :disabled="busy" @click="editorVisible = false">关闭</el-button>
-        <template v-if="!postingBlock">
-          <el-button v-if="savedId && !approved" :loading="busy" :disabled="busy || editorLoading || !version" @click="reviewCurrent">{{ checked ? '反核对退货单' : '核对退货单' }}</el-button>
-          <el-button v-if="savedId && (checked || approved)" :type="approved ? 'warning' : 'success'" :disabled="busy || editorLoading || !version" @click="postCurrent">{{ approved ? '反审核退货单' : '审核并入账' }}</el-button>
-          <el-button v-if="!checked && !approved" type="primary" :loading="busy" :disabled="readOnly || editorLoading || (savedId !== '' && version === '')" @click="save">{{ savedId ? '保存草稿修改' : '保存退货草稿' }}</el-button>
-        </template>
+        <div class="return-actions">
+          <span v-if="!postingBlock" role="status">{{ nextStep }}</span>
+          <template v-if="!postingBlock">
+            <el-button v-if="savedId && (checked || approved)" :type="approved ? 'warning' : 'primary'" :link="approved" :disabled="busy || editorLoading || !version" @click="postCurrent">{{ approved ? '反审核退货单' : '审核并入账' }}</el-button>
+            <el-button v-if="savedId && !approved" :type="checked || dirty || readOnly ? 'default' : 'primary'" :link="checked" :disabled="busy || editorLoading || !version || (!checked && readOnly)" @click="reviewCurrent">{{ checked ? '反核对退货单' : '核对退货单' }}</el-button>
+            <el-button v-if="!checked && !approved" :type="!savedId || dirty ? 'primary' : 'default'" :loading="busy" :disabled="readOnly || editorLoading || (savedId !== '' && version === '')" @click="save">{{ savedId ? '保存草稿修改' : '保存退货草稿' }}</el-button>
+          </template>
+          <el-button :type="approved || postingBlock ? 'primary' : 'default'" :disabled="busy" @click="editorVisible = false">关闭</el-button>
+        </div>
       </template>
     </el-dialog>
   </div>
@@ -184,6 +186,15 @@ function originalSerial(raw: unknown) {
 function serialCount(row: Record<string, any>): number | null { const count = Number(row.quantity) * Number(row.sourceBaseQuantity) / Number(row.sourceQuantity); return Number.isFinite(count) && count > 0 && Math.abs(count - Math.round(count)) < .00000001 ? Math.round(count) : null }
 function editorSnapshot() { return JSON.stringify({ form, rows: rows.value.map(row => ({ id: row.id, source: row.source, quantity: row.quantity, selected: row.selected, serial: row.serialSelection, data: row.data })) }) }
 const dirty = computed(() => !!savedSnapshot.value && editorSnapshot() !== savedSnapshot.value)
+const nextStep = computed(() => {
+  if (editorLoading.value) return '正在读取退货单…'
+  if (!savedId.value) return '选好商品和退货数量后保存草稿，暂不出库。'
+  if (!version.value || (readOnly.value && !approved.value && !checked.value)) return '请重新读取草稿，核实最新状态。'
+  if (approved.value) return '退货已出库并入账，可以关闭。'
+  if (checked.value) return '已核对。确认商品和退款金额后，点击“审核并入账”。'
+  if (dirty.value) return '请先保存草稿修改，再核对退货单。'
+  return '草稿已保存。检查数量和退款金额，点击“核对退货单”。'
+})
 async function loadSources() {
   const sequence = ++sourceSequence; sourceLoading.value = true; sourceError.value = ''
   try { const result = await PurchaseNoteAPI.getList({ pageIndex: sourcePage.value, pageSize: 10, number: sourceNumber.value.trim() || undefined, supplier: sourceSupplier.value.trim() || undefined, examine: 1 }); if (sequence !== sourceSequence) return; if (result.code !== 10000 || !Array.isArray(result.data?.rows)) throw new Error(result.message || '采购单查询失败'); sources.value = result.data.rows; sourceTotal.value = Number(result.data.total) }
@@ -284,7 +295,7 @@ async function reviewCurrent() {
   if (busy.value || !editorVisible.value || id !== savedId.value || reviewed !== version.value) return
   if (dirty.value) { editorError.value = '确认期间内容已变化，请先保存后重新核对'; return }
   busy.value = true
-  try { await returnDraftApi.review([id], target, reviewed); await openReturn(id); await loadSaved(); ElMessage.success(target ? '退货单已核对，未出库或收取退款' : '退货单已反核对') }
+  try { await returnDraftApi.review([id], target, reviewed); version.value = ''; await openReturn(id); await loadSaved(); if (version.value) ElMessage.success(target ? '退货单已核对，未出库或收取退款' : '退货单已反核对') }
   catch (error) { editorError.value = extractApiErrorMessage(error) }
   finally { busy.value = false }
 }
@@ -307,7 +318,7 @@ async function postCurrent() {
   try { await ElMessageBox.confirm(target ? '审核将从原仓库实际出库、记录供应商退款到账并冲减应付。确认当前商品、数量、序列号和退款账户正确？' : '反审核将按本次入账凭据恢复库存，并撤销供应商退款和应付变化。确认继续？', '采购退货入账', { type: 'warning' }) } catch { return }
   if (busy.value || !editorVisible.value || id !== savedId.value || reviewed !== version.value || dirty.value) return
   busy.value = true
-  try { await returnDraftApi.post([id], target, reviewed); await openReturn(id); await loadSaved(); ElMessage.success(target ? '采购退货已审核入账' : '采购退货已反审核，仍为已核对状态') }
+  try { await returnDraftApi.post([id], target, reviewed); version.value = ''; await openReturn(id); await loadSaved(); if (version.value) ElMessage.success(target ? '采购退货已审核入账' : '采购退货已反审核，仍为已核对状态') }
   catch (error) { editorError.value = extractApiErrorMessage(error) }
   finally { busy.value = false }
 }
@@ -331,6 +342,10 @@ onBeforeUnmount(() => { sourceSequence++; savedSequence++; editorSequence++; acc
 .return-workspace { padding: 20px; background: #fff; border-radius: 8px; }
 .return-search { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
 .return-search .el-input { width: 260px; }
+.return-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px; }
+.return-actions [role="status"] { flex: 1 1 275px; text-align: left; color: #344054; line-height: 1.5; }
+.return-actions .el-button { margin: 0; }
+.return-actions .el-button--primary { order: 1; }
 .blocked { color: #955000; font-size: 13px; line-height: 1.5; }
 .return-workspace :deep(.el-alert) { margin-bottom: 12px; }
 .guide { color: #667085; margin: 14px 0; line-height: 1.7; }

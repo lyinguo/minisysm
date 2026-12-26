@@ -58,6 +58,39 @@ describe('persisted purchase return workspace', () => {
     const { wrapper } = await render('?draft=' + id)
     try { expect(wrapper.text()).toContain('退货单或来源已变化'); await click(wrapper, '保存草稿修改'); expect(api.save).not.toHaveBeenCalled() } finally { wrapper.unmount() }
   })
+  it('每步只突出一个下一步，完成后不引导撤销', async () => {
+    const draft = await api.document()
+    vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+    const { wrapper } = await render('?draft=' + id)
+    try {
+      const actions = () => wrapper.findAll('.return-actions .el-button--primary').map(item => item.text())
+      expect(actions()).toEqual(['核对退货单'])
+      await wrapper.get('textarea[aria-label="退货备注"]').setValue('原单修改')
+      expect(actions()).toEqual(['保存草稿修改'])
+      await click(wrapper, '保存草稿修改')
+      expect(actions()).toEqual(['核对退货单'])
+      api.document.mockResolvedValue({ ...draft, header: { ...draft.header, check: 1 } })
+      await click(wrapper, '核对退货单')
+      expect(actions()).toEqual(['审核并入账'])
+      expect(api.post).not.toHaveBeenCalled()
+      api.document.mockResolvedValue({ ...draft, header: { ...draft.header, check: 1, examine: 1 } })
+      await click(wrapper, '审核并入账')
+      expect(actions()).toEqual(['关闭'])
+      expect(wrapper.get('.return-actions [role="status"]').text()).toContain('已出库并入账')
+    } finally { wrapper.unmount() }
+  })
+  it('核对成功但读取失败时保留重新读取入口，不能用旧版本重复核对', async () => {
+    vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+    const { wrapper } = await render('?draft=' + id)
+    try {
+      api.document.mockRejectedValueOnce(new Error('读取超时'))
+      await click(wrapper, '核对退货单')
+      expect(wrapper.get('.return-actions [role="status"]').text()).toContain('重新读取')
+      await click(wrapper, '核对退货单')
+      expect(api.review).toHaveBeenCalledOnce()
+      expect(api.post).not.toHaveBeenCalled()
+    } finally { wrapper.unmount() }
+  })
   it('checks the displayed version without saving or silently refreshing before mutation', async () => {
     api.review.mockResolvedValueOnce(1)
     vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)

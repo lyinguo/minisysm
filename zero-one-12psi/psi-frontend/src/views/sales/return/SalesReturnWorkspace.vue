@@ -530,7 +530,7 @@
         </div>
         <div class="controls">
           <div role="status" :class="{ warning: !!issue }">{{ issue || nextStep }}</div>
-          <el-button :disabled="busy" @click="closeEditor()">关闭</el-button>
+          <el-button :type="approved ? 'primary' : 'default'" :disabled="busy" @click="closeEditor()">关闭</el-button>
           <el-button
             v-if="!savedId || (!approved && !checked)"
             :type="!savedId || dirty ? 'primary' : 'default'"
@@ -549,6 +549,7 @@
           <el-button
             v-if="savedId && (checked || approved)"
             :type="approved ? 'warning' : 'primary'"
+            :link="approved"
             :disabled="busy || editorLoading || !version"
             @click="postCurrent"
             >{{ approved ? '反审核退货单' : '审核并入账' }}</el-button
@@ -840,11 +841,11 @@ const statusLabel = computed(() =>
 )
 const nextStep = computed(() => {
   if (editorLoading.value) return '正在核实来源和退货数量…'
-  if (approved.value) return '已按原出库记录入账。要更正，请先反审核，再反核对。'
+  if (savedId.value && !version.value) return '请重新读取草稿，核实最新状态。'
+  if (approved.value) return '退货已入库并入账，可以关闭。'
   if (checked.value) return '确认商品和退款账户后审核入账。要修改请先反核对。'
   if (!savedId.value) return '保存仅占用可退数量，不改变库存或资金。'
   if (dirty.value) return '请先保存未提交的修改，再核对退货单。'
-  if (!version.value) return '请重新读取草稿，核实保存结果。'
   return '确认商品和退款金额后点击“核对退货单”，审核后才入账。'
 })
 function validAmount(value: unknown) {
@@ -1303,6 +1304,7 @@ async function reviewCurrent() {
   busy.value = true
   try {
     await returnDraftApi.review([id], target, reviewed)
+    version.value = ''
     await openReturn(id)
     await loadVisible()
     if (!version.value) return
@@ -1415,6 +1417,7 @@ async function postCurrent() {
   busy.value = true
   try {
     await returnDraftApi.post([id], target, reviewed)
+    version.value = ''
     await openReturn(id)
     await loadVisible()
     if (!version.value) return
