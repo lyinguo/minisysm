@@ -1,7 +1,8 @@
+import { backendUrl } from '@/apis/http'
 import { DataUpType, useHttp } from '@/plugins/http'
 
 // 定义一个功能模块基础url，方便替换
-const currBaseUrl = import.meta.env.VITE_CAPTCHA_PREFIX
+const currBaseUrl = import.meta.env.VITE_CAPTCHA_PREFIX || '/captcha'
 
 //获取验证图片以及token
 export function reqGet(data) {
@@ -12,7 +13,7 @@ export function reqGet(data) {
       url: currBaseUrl + '/get',
       data: data,
       upType: DataUpType.json,
-      baseURL: import.meta.env.VITE_CAPTCHA_URL
+      baseURL: backendUrl(import.meta.env.VITE_CAPTCHA_URL)
     })
 }
 
@@ -25,6 +26,6 @@ export function reqCheck(data) {
       url: currBaseUrl + '/check',
       data: data,
       upType: DataUpType.json,
-      baseURL: import.meta.env.VITE_CAPTCHA_URL
+      baseURL: backendUrl(import.meta.env.VITE_CAPTCHA_URL)
     })
 }

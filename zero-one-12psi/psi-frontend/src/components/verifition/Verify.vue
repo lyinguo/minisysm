@@ -1,5 +1,5 @@
 <template>
-  <div :class="mode == 'pop' ? 'mask' : ''" v-show="showBox">
+  <div :class="mode == 'pop' ? 'mask' : ''" v-if="showBox">
     <div
       :class="mode == 'pop' ? 'verifybox' : ''"
       :style="{ 'max-width': parseInt(imgSize.width) + 30 + 'px' }"
@@ -25,7 +25,6 @@
           :imgSize="imgSize"
           :blockSize="blockSize"
           :barSize="barSize"
-          ref="instance"
         ></component>
       </div>
     </div>
@@ -90,7 +89,6 @@ export default {
     const verifyType = ref(undefined)
     const componentType = ref(undefined)
 
-    const instance = ref({})
 
     const showBox = computed(() => {
       if (mode.value == 'pop') {
@@ -99,19 +97,8 @@ export default {
         return true
       }
     })
-    /**
-     * refresh
-     * @description 刷新
-     * */
-    const refresh = () => {
-      console.log(instance.value)
-      if (instance.value.refresh) {
-        instance.value.refresh()
-      }
-    }
     const closeBox = () => {
       clickShow.value = false
-      refresh()
     }
     const show = () => {
       if (mode.value == 'pop') {
@@ -135,7 +122,6 @@ export default {
       clickShow,
       verifyType,
       componentType,
-      instance,
       showBox,
       closeBox,
       show

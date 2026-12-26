@@ -13,7 +13,8 @@
         <div class="verify-refresh" style="z-index: 3" @click="refresh" v-show="showRefresh">
           <i class="iconfont icon-refresh"></i>
         </div>
-        <img
+        <button v-if="failed" type="button" class="retry-image" @click="refresh">重新加载验证码</button>
+        <img v-else-if="pointBackImgBase"
           :src="'data:image/png;base64,' + pointBackImgBase"
           ref="canvas"
           alt=""
@@ -66,14 +67,12 @@ import { resetSize, _code_chars, _code_color1, _code_color2 } from '../utils/uti
 import { aesEncrypt } from '../utils/ase'
 import { reqGet, reqCheck } from './../api/index'
 import {
-  computed,
+  onBeforeUnmount,
   onMounted,
   reactive,
   ref,
-  watch,
   nextTick,
   toRefs,
-  watchEffect,
   getCurrentInstance
 } from 'vue'
 export default {
@@ -133,7 +132,10 @@ export default {
       barAreaColor = ref(undefined),
       barAreaBorderColor = ref(undefined),
       showRefresh = ref(true),
-      bindingClick = ref(true)
+      bindingClick = ref(false),
+      failed = ref(false)
+    let revision = 0
+    onBeforeUnmount(() => { revision++ })
 
     const init = () => {
       //加载页面
@@ -159,6 +161,7 @@ export default {
     })
     const canvas = ref(null)
     const canvasClick = (e) => {
+      const current = revision
       checkPosArr.push(getMousePos(canvas, e))
       if (num.value == checkNum.value) {
         num.value = createPoint(getMousePos(canvas, e))
@@ -166,8 +169,9 @@ export default {
         let arr = pointTransform(checkPosArr, setSize)
         checkPosArr.length = 0
         checkPosArr.push(...arr)
-        //等创建坐标执行完
+        bindingClick.value = false
         setTimeout(() => {
+          if (current !== revision) return
           // var flag = this.comparePos(this.fontPos, this.checkPosArr);
           //发送后端请求
           var captchaVerification = secretKey.value
@@ -181,6 +185,7 @@ export default {
             token: backToken.value
           }
           reqCheck(data).then((res) => {
+            if (current !== revision) return
             res = res.data
             if (res.repCode === '0000') {
               barAreaColor.value = '#4cae4c'
@@ -189,8 +194,7 @@ export default {
               bindingClick.value = false
               if (mode.value == 'pop') {
                 setTimeout(() => {
-                  proxy.$parent.clickShow = false
-                  refresh()
+                  if (current === revision) proxy.$parent.clickShow = false
                 }, 1500)
               }
               proxy.$parent.$emit('success', { captchaVerification })
@@ -200,9 +204,11 @@ export default {
               barAreaBorderColor.value = '#d9534f'
               text.value = '验证失败'
               setTimeout(() => {
-                refresh()
+                if (current === revision) refresh()
               }, 700)
             }
+          }).catch(() => {
+            if (current === revision) requestFailed()
           })
         }, 400)
       }
@@ -230,27 +236,36 @@ export default {
       checkPosArr.splice(0, checkPosArr.length)
       num.value = 1
       getPicture()
-      text.value = '验证失败'
       showRefresh.value = true
     }
-
-    // 请求背景图片和验证图片
-    function getPicture() {
-      let data = {
-        captchaType: captchaType.value
-      }
-      reqGet(data).then((res) => {
-        res = res.data
-        if (res.repCode === '0000') {
-          pointBackImgBase.value = res.repData.originalImageBase64
-          backToken.value = res.repData.token
-          secretKey.value = res.repData.secretKey
-          poinTextList.value = res.repData.wordList
-          text.value = '请依次点击【' + poinTextList.value.join(',') + '】'
-        } else {
-          text.value = res.repMsg
+    function requestFailed() {
+      bindingClick.value = false
+      failed.value = true
+      text.value = '验证服务暂时不可用，请重新加载'
+    }
+    async function getPicture() {
+      const current = ++revision
+      failed.value = false
+      bindingClick.value = false
+      pointBackImgBase.value = ''
+      text.value = '正在加载验证码…'
+      try {
+        const { data: res } = await reqGet({ captchaType: captchaType.value })
+        if (current !== revision) return
+        const image = res?.repData
+        if (res?.repCode !== '0000' || !image?.originalImageBase64 || !image.token || !image.wordList?.length) {
+          requestFailed()
+          return
         }
-      })
+        pointBackImgBase.value = image.originalImageBase64
+        backToken.value = image.token
+        secretKey.value = image.secretKey
+        poinTextList.splice(0, poinTextList.length, ...image.wordList)
+        text.value = '请依次点击【' + poinTextList.join(',') + '】'
+        bindingClick.value = true
+      } catch {
+        if (current === revision) requestFailed()
+      }
     }
     //坐标转换函数
     const pointTransform = function (pointArr, imgSize) {
@@ -276,6 +291,7 @@ export default {
       barAreaColor,
       barAreaBorderColor,
       showRefresh,
+      failed,
       bindingClick,
       init,
       canvas,
@@ -289,3 +305,14 @@ export default {
   }
 }
 </script>
+
+<style scoped>
+.retry-image {
+  width: 100%;
+  height: 100%;
+  background: var(--el-fill-color-light);
+  border: 1px dashed var(--el-border-color);
+  color: var(--el-color-primary);
+  cursor: pointer;
+}
+</style>
