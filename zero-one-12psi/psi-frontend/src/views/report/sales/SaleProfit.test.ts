@@ -83,6 +83,23 @@ describe('销售利润表', () => {
     expect(api.download).toHaveBeenCalledWith(blob, expect.stringMatching(/\.xlsx$/))
   })
 
+  it('同名制单人按 ID 查询，手动按姓名或清空时不再提交原用户', async () => {
+    const wrapper = await renderReport()
+    const search = wrapper.getComponent(GoodSearch)
+    expect(search.props('trackUserId')).toBe(true)
+    for (const [form, wanted] of [
+      [{ user: '同名员工（qa-two）', userId: 'second' }, { user: 'second' }],
+      [{ user: '同名员工' }, { user: '同名员工' }],
+      [{ user: null, userId: undefined }, {}]
+    ] as const) {
+      search.vm.$emit('search', form)
+      await flushPromises()
+      expect(api.query).toHaveBeenLastCalledWith({
+        params: { ...wanted, pageIndex: 1, pageSize: 10, data: '隐藏明细' }
+      })
+    }
+  })
+
   it('旧请求晚到时保留新结果，失败后清空旧金额并允许刷新', async () => {
     const wrapper = await renderReport()
     let resolve!: (result: unknown) => void

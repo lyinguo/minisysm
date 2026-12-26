@@ -125,7 +125,7 @@
               v-model="formData.user"
               :placeholder="config.userPlaceholder || '请选择制单人'"
               @open="handleUserInputFocus"
-              @clear="onPickerClear"
+              @clear="onPickerClear('user')"
             />
           </el-form-item>
 
@@ -312,7 +312,7 @@
     @closed="handleUserDialogClosed"
   >
     <div @click.stop @mousedown.stop @mouseup.stop>
-      <UserList @search="handleUserDialogSearch" />
+      <UserList :allow-manual-name="trackUserId" @search="handleUserDialogSearch" />
     </div>
     <template #footer>
       <div @click.stop @mousedown.stop @mouseup.stop>
@@ -430,6 +430,7 @@ interface Props {
   defaultDays?: number
   /** Keep names on screen, submit unique references on reports that accept IDs. */
   trackPickerIds?: boolean
+  trackUserId?: boolean
 }
 
 /**
@@ -617,12 +618,13 @@ const handleSearch = () => {
 
 // 内联报表直接更新列表，更多筛选允许用户调整完多项再统一搜索。
 function dropPickerId(key: string) {
+  if (key === 'user' && props.trackUserId) formData.userId = undefined
   if (props.trackPickerIds && ['customer', 'supplier', 'warehouse'].includes(key)) {
     formData[key + 'Id'] = undefined
   }
 }
-function onPickerClear(key?: 'supplier' | 'customer' | 'warehouse') {
-  if (props.trackPickerIds && key) formData[key + 'Id'] = undefined
+function onPickerClear(key?: 'supplier' | 'customer' | 'warehouse' | 'user') {
+  if (key) dropPickerId(key)
   if (props.config.inline) handleSearch()
 }
 
@@ -913,7 +915,12 @@ watch(
         popoverVisible.value = true
       }
     } else if (!newVal && oldVal) {
-      // 用户对话框关闭时，标记正在关闭
+      // 内联筛选没有外层浮窗，用户可立即重新选择。
+      if (props.config.inline) {
+        popoverLocked.value = false
+        hasDialogOpen.value = false
+        return
+      }
       isClosingUserDialog.value = true
 
       // 延迟解锁 popover 并恢复触发功能
@@ -1240,7 +1247,9 @@ function handleUserDialogSearch(params: any) {
   if (params && typeof params === 'object') {
     // 优先使用 name，其次尝试 userName
     const name = params.name || params.userName || ''
-    formData.user = name
+    if (props.trackUserId) formData.userId = params.id ?? params.userId
+    formData.user = props.trackUserId && params.username && params.username !== name
+      ? `${name}（${params.username}）` : name
   }
   showUserDialog.value = false
 }

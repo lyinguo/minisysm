@@ -1,170 +1,90 @@
-<!--
- * @Author: f1-duanhong 1271736670@qq.com
- * @Date: 2025-10-28 08:50:05
- * @LastEditors: f1-duanhong 1271736670@qq.com
- * @LastEditTime: 2025-10-28 23:18:46
- * @FilePath: \psi-frontend\src\components\goodSearchConpoent\UserList.vue
- * @Description: 搜索组件-获取用户列表（条件+分页）
--->
 <template>
-  <div class="user-search-container">
-    <good-search-form v-model="searchForm" :config="searchConfig" @search="handleSearch" />
-    
-    <!-- 搜索结果列表 -->
-    <div v-if="searchResults.length > 0" class="search-results">
-      <el-table
-        :data="searchResults"
-        stripe
-        highlight-current-row
-        @row-click="handleRowClick"
-        style="width: 100%; margin-top: 16px;"
-        max-height="400"
-      >
-        <el-table-column prop="realName" label="用户名称" width="150" />
-        <el-table-column prop="username" label="用户账号" width="150" />
-        <el-table-column prop="phone" label="手机号码" width="150" />
-        <el-table-column prop="deptName" label="所属部门" width="150" />
-        <el-table-column prop="roleName" label="角色" width="150" />
+  <div class="user-search-container" @keydown.enter.stop>
+    <el-input v-model="keyword" clearable :placeholder="failed ? '请输入完整姓名' : '按姓名、账号或组织查找'"
+      :aria-label="failed ? '完整姓名' : '查找用户'" />
+    <el-alert v-if="failed" title="用户目录暂不可用，请重试或联系管理员" type="warning" :closable="false">
+      <el-button @click="load">重新加载</el-button>
+      <el-button v-if="allowManualName" :disabled="!keyword.trim()" @click="useName">按姓名筛选</el-button>
+    </el-alert>
+    <template v-else>
+      <el-table v-loading="loading" :data="visible" stripe highlight-current-row
+        max-height="360" empty-text="没有匹配的用户" @row-click="choose">
+        <el-table-column prop="name" label="姓名" min-width="120" />
+        <el-table-column prop="username" label="登录账号" min-width="140" />
+        <el-table-column prop="deptName" label="所属组织" min-width="160" />
+        <el-table-column width="75">
+          <template #default="{ row }">
+            <el-button link type="primary" @click.stop="choose(row)">选择</el-button>
+          </template>
+        </el-table-column>
       </el-table>
-    </div>
-    
-    <!-- 无搜索结果提示 -->
-    <div v-if="hasSearched && searchResults.length === 0" class="no-results">
-      <el-empty description="未找到匹配的用户" />
-    </div>
+      <el-pagination v-if="filtered.length > size" v-model:current-page="page" :page-size="size"
+        :total="filtered.length" layout="total, prev, pager, next" />
+    </template>
   </div>
 </template>
 
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
-import { ElMessage } from 'element-plus'
-import GoodSearchForm from './GoodSearchForm.vue'
-import type { GoodSearchConfig, SearchFormData } from './type'
-import type { UserListItem } from '@/apis/common/type'
-import { filterUsers } from './mockData'
+import { computed, onMounted, ref, shallowRef, watch } from 'vue'
+import { CustomerAPI } from '@/apis/basicdata/customer'
+import { buildDirectory } from '@/views/basicdata/customer/ownership'
 
-// 定义分页数据类型
-interface PaginationModel {
-  pageIndex: number
-  pageSize: number
-}
-
-// 定义 props
+type UserChoice = { id: string; name: string; username: string; deptName: string }
 const props = defineProps<{
-  pagination?: PaginationModel
+  pagination?: { pageIndex: number; pageSize: number }
+  allowManualName?: boolean
 }>()
-
-// 定义 emits
 const emit = defineEmits<{
-  'update:pagination': [value: PaginationModel]
-  search: [params: any]
+  search: [value: { name: string } | (UserChoice & { user: string; realName: string })]
 }>()
 
-// 搜索表单数据
-const searchForm = ref<SearchFormData>({})
-
-// 搜索结果列表
-const searchResults = ref<UserListItem[]>([])
-
-// 是否已搜索过
-const hasSearched = ref(false)
-
-// 搜索配置
-const searchConfig = reactive<GoodSearchConfig>({
-  // 使用内联模式（不显示popover触发按钮）
-  inline: true,
-  
-  // 隐藏不需要的字段
-  showSupplier: false,
-  showCustomer: false,
-  showWarehouse: false,
-  showAccount: false,
-  showGoods: false,
-  showNumber: false,
-  showBillDate: false,
-  showArrivalDate: false,
-  showExamine: false,
-  showState: false,
-  showPeople: false,
-  showUser: false,
-  showRemark: false,
-
-  // 自定义字段
-  customFields: [
-    {
-      key: 'name',
-      label: '请输入用户名称',
-      type: 'input'
-    },
-    {
-      key: 'user',
-      label: '请输入用户账号',
-      type: 'input'
-    },
-    {
-      key: 'tel',
-      label: '请输入手机号码',
-      type: 'input'
-    },
-    {
-      key: 'data',
-      label: '请输入备注信息',
-      type: 'input'
-    }
-  ]
+const keyword = ref('')
+const users = shallowRef<UserChoice[]>([])
+const loading = ref(false)
+const failed = ref(false)
+const page = ref(1)
+const size = computed(() => props.pagination?.pageSize || 10)
+const filtered = computed(() => {
+  const text = keyword.value.trim().toLocaleLowerCase()
+  return text ? users.value.filter(row =>
+    [row.name, row.username, row.deptName].some(value => value.toLocaleLowerCase().includes(text))) : users.value
 })
+const visible = computed(() => filtered.value.slice((page.value - 1) * size.value, page.value * size.value))
+watch(keyword, () => { page.value = 1 })
 
-// 处理搜索事件
-function handleSearch(formData: SearchFormData) {
+// Reports use the same limited directory as ownership pickers. Account administration is not needed.
+async function load() {
+  if (loading.value) return
+  failed.value = false
+  loading.value = true
+  page.value = 1
+  users.value = []
   try {
-    hasSearched.value = true
-    
-    const searchParams: Record<string, any> = {
-      name: formData.name,
-      user: formData.user,
-      tel: formData.tel,
-      data: formData.data
-    }
-
-    // 临时使用本地模拟数据
-    const results = filterUsers(searchParams)
-    searchResults.value = results || []
-
-    emit('search', {
-      ...searchParams,
-      pageIndex: props.pagination?.pageIndex || 1,
-      pageSize: props.pagination?.pageSize || 20
-    })
-
-    if (results.length === 0) {
-      ElMessage.warning('未找到匹配的用户')
-    }
-  } catch (error: any) {
-    console.error('搜索用户失败:', error)
-    ElMessage.error('搜索用户失败，请稍后重试')
-    searchResults.value = []
+    const directory = buildDirectory(await CustomerAPI.getOwnershipOptions())
+    users.value = directory.people.map(user => ({
+      id: user.id, name: user.name || user.login, username: user.login,
+      deptName: directory.paths.get(user.frame) || ''
+    }))
+  } catch {
+    failed.value = true
+  } finally {
+    loading.value = false
   }
 }
-
-// 处理表格行点击事件（选择用户）
-function handleRowClick(row: UserListItem) {
-  emit('search', {
-    ...row,
-    name: row.realName,
-    user: row.username
-  })
-  ElMessage.success(`已选择用户：${row.realName}`)
+function choose(row: UserChoice) {
+  emit('search', { ...row, realName: row.name, user: row.username })
 }
-
-// 暴露方法给父组件
+function useName() {
+  if (props.allowManualName && failed.value && keyword.value.trim()) emit('search', { name: keyword.value.trim() })
+}
 defineExpose({
-  getFormData: () => searchForm.value,
-  resetSearch: () => {
-    searchForm.value = {}
-  },
-  triggerSearch: () => {
-    handleSearch(searchForm.value)
-  },
-  searchForm
+  getFormData: () => ({ keyword: keyword.value }),
+  resetSearch() { keyword.value = ''; page.value = 1 },
+  triggerSearch() { page.value = props.pagination?.pageIndex || 1 }
 })
+onMounted(load)
 </script>
+
+<style scoped>
+.user-search-container { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+</style>

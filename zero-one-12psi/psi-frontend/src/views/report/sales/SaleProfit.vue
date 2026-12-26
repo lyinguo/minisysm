@@ -1,6 +1,6 @@
 <template>
   <div class="sys area profit-report">
-    <GoodSearch v-model="form" :config="searchConfig" :default-days="0" track-picker-ids @search="search" />
+    <GoodSearch v-model="form" :config="searchConfig" :default-days="0" track-picker-ids track-user-id @search="search" />
     <div class="profit-actions">
       <span>只统计已审核销售单，不含退货。毛利 = 含税销售额 − 销售成本</span>
       <el-switch v-model="details" active-text="显示商品明细" @change="load(1)" />
@@ -104,7 +104,7 @@ let sequence = 0
 function search(input: SearchFormData) {
   filters = {}
   for (const [key, value] of Object.entries({
-    customer: input.customerId, number: input.number, user: input.user, people: input.people,
+    customer: input.customerId, number: input.number, user: input.userId || input.user, people: input.people,
     beginTime: input.startTime, leftTime: input.endTime
   })) {
     if (value != null && String(value).trim()) filters[key] = String(value).trim()
