@@ -307,7 +307,7 @@
 
 <script setup lang="ts">
 import { generateBillNumber } from '@/utils/billNumber'
-import { computed, nextTick, ref, watch, onMounted } from 'vue'
+import { computed, nextTick, ref, watch, onMounted, onDeactivated } from 'vue'
 import { useRouter, useRoute, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { ArrowDown, Plus } from '@element-plus/icons-vue'
 import OrderItemsEmpty from '@/components/workspace/OrderItemsEmpty.vue'
@@ -678,6 +678,11 @@ function enter() {
   if (id.value || route.query.orderId) void reload()
 }
 onMounted(enter)
+onDeactivated(() => {
+  showProducts.value = false
+  showCustomers.value = false
+  showTax.value = false
+})
 usePageRevisit(() => { enter(); refreshPlan() })
 </script>
 

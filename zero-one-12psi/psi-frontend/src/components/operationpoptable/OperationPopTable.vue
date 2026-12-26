@@ -234,7 +234,10 @@ const compact = ref(window.innerWidth < 720)
 const searchInput = ref<{focus: () => void}>()
 const resize = () => { compact.value = window.innerWidth < 720 }
 onMounted(() => { if (props.sales) window.addEventListener('resize', resize) })
-onBeforeUnmount(() => window.removeEventListener('resize', resize))
+onBeforeUnmount(() => {
+  requestSequence++
+  window.removeEventListener('resize', resize)
+})
 function focusSearch() {
   if (props.sales && !compact.value) searchInput.value?.focus()
 }

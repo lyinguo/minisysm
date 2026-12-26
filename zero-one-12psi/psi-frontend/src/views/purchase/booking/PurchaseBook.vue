@@ -281,7 +281,7 @@ import { usePageRevisit } from '@/composables/usePageRevisit'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { goodsId, usePurchaseSupply, type Row } from './usePurchaseSupply'
 import { numericFields, amountLimit, numericError, amounts, fieldState, locateError as focusError } from '../purchaseFields'
-import { h, computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { h, computed, nextTick, onMounted, onDeactivated, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { usePurchaseStore } from '@/stores/purchase'
 import { PurchaseOrderAPI } from '@/apis/purchase/PurchaseBooking/order'
@@ -583,6 +583,10 @@ function refreshOptions() {
 onMounted(() => {
   refreshOptions()
   copySaleProducts()
+})
+onDeactivated(() => {
+  productsOpen.value = false
+  supplyRow.value = null
 })
 usePageRevisit(() => {
   refreshOptions()

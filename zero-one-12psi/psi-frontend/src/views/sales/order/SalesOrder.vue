@@ -258,7 +258,7 @@ import { tradeDocumentDefaults } from '@/utils/tradeDocumentDefaults'
 import DocumentForm from '@/components/documentform/DocumentForm.vue'
 import OrderItemsEmpty from '@/components/workspace/OrderItemsEmpty.vue'
 import OperationPopTable from '@/components/operationpoptable/OperationPopTable.vue'
-import { ref, shallowRef, reactive, computed, onMounted, nextTick, watch } from 'vue'
+import { ref, shallowRef, reactive, computed, onMounted, onDeactivated, nextTick, watch } from 'vue'
 import { invalidateOptions } from '@/apis/optionCache'
 import { useRouter } from 'vue-router'
 import { ArrowDown, Plus, Setting } from '@element-plus/icons-vue'
@@ -763,6 +763,12 @@ watch(()=>headerForm.frame, (frame)=>{
 })
 onMounted(loadOrgOptions)
 onMounted(refreshSalesChoices)
+onDeactivated(() => {
+  showProductPopup.value = false
+  showCustomerDialog.value = false
+  showColumnSetting.value = false
+  showTaxBatch.value = false
+})
 usePageRevisit(()=>Promise.all([loadOrgOptions(),refreshSalesChoices()]))
 </script>
 <style scoped>

@@ -406,7 +406,11 @@ restoreDraftFromStore()
 const refreshChoices = () => Promise.all([loadSupplierOptions(), loadWarehouses()])
 usePageRevisit(refreshChoices)
 onMounted(refreshChoices)
-onDeactivated(() => { supplierRequest++ })
+onDeactivated(() => {
+  supplierRequest++
+  showProductPopup.value = false
+  showTaxBatch.value = false
+})
 onBeforeUnmount(() => {
   supplierRequest++
   persistDraft()
