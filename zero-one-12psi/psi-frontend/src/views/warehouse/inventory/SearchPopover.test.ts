@@ -26,7 +26,8 @@ describe('库存仓库搜索', () => {
     try {
       expect(fetchWarehouses).not.toHaveBeenCalled()
       fetchWarehouses.mockResolvedValueOnce({data: {rows: [first], total: 19000}})
-      await query('')
+      await Promise.all([query(''), query('')])
+      await query('  ')
       await flushPromises()
       expect(fetchWarehouses).toHaveBeenCalledExactlyOnceWith({pageIndex: 1, pageSize: 50})
       expect(select.props('options')).toEqual([{value: 'a', label: '东仓 · W01'}])

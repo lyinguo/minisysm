@@ -18,7 +18,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref, shallowRef } from 'vue'
+import { onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, shallowRef } from 'vue'
 import { ElMessage } from 'element-plus'
 import GoodSearchForm from '@/components/goodSearchConpoent/GoodSearchForm.vue'
 import type { GoodSearchConfig, SearchFormData, TreeData } from '@/components/goodSearchConpoent/type'
@@ -38,9 +38,27 @@ const pageSize = 50
 let keyword = ''
 let pageIndex = 1
 let requestId = 0
+let active = true
+
+function releaseOptions() {
+  active = false
+  requestId++
+  loading.value = false
+  more.value = false
+  warehouses.value = []
+  pageIndex = 1
+}
+
+onActivated(() => { active = true })
+onDeactivated(releaseOptions)
+onBeforeUnmount(releaseOptions)
 
 function searchWarehouses(value: string) {
-  keyword = value.trim()
+  if (!active) return
+  const next = value.trim()
+  // Opening a previously closed dropdown can repeat the very same remote query.
+  if (next === keyword && !warehouseError.value && (loading.value || pageIndex > 1)) return
+  keyword = next
   pageIndex = 1
   warehouses.value = []
   more.value = false
@@ -48,6 +66,7 @@ function searchWarehouses(value: string) {
 }
 
 async function loadPage() {
+  if (!active) return
   const id = ++requestId
   loading.value = true
   warehouseError.value = ''
@@ -116,7 +135,7 @@ const searchConfig = reactive<GoodSearchConfig>({
     { key: 'goodsSpec', label: '请输入商品型号', type: 'input' },
     {
       key: 'goodsCategoryId', label: '请选择商品类别', type: 'treeSelect',
-      checkStrictly: true, renderAfterExpand: false, clearable: true, treeData: categories
+      checkStrictly: true, renderAfterExpand: true, clearable: true, treeData: categories
     },
     { key: 'goodsBrand', label: '请输入商品品牌', type: 'input' },
     { key: 'goodsCode', label: '请输入商品条码', type: 'input' },

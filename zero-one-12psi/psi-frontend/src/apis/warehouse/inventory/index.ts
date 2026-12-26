@@ -3,7 +3,6 @@ import { useHttp, type RequestCallback } from '@/plugins/http'
 import type {
   PageDTO,
   InventoryList,
-  DetailPageDTO,
   InventoryDetailDTO,
   InventoryListRequest,
   InventoryDetailRequest
@@ -15,23 +14,20 @@ const http = useHttp()
 // Spring binds list-valued @RequestParam by repeated keys, not warehouseIds[0].
 const paramsSerializer = { serialize: (params: Record<string, unknown>) => stringify(params, { arrayFormat: 'repeat' }) }
 
-// 通用请求处理函数（JSON 接口）
-const handleRequest = async <T>(
-  request: Promise<any>,
-  success: RequestCallback,
-  fail: RequestCallback
-) => {
-  try {
-    const res = await request
-    if (res.code === 10000 && res.data) {
-      success(res.data)
-    } else {
-      fail(res)
-    }
-  } catch (err) {
-    fail(err)
-  }
+// Inventory rows and ledger entries are live data. Callers own the request lifecycle.
+async function readPage<T>(path: string, params: InventoryListRequest | InventoryDetailRequest) {
+  const result = await http.get<PageDTO<T>>(`${currBaseUrl}/query/list/select${path}`, params, {
+    paramsSerializer, showLoading: true
+  })
+  if (result.code !== 10000 || !result.data) throw new Error(result.message || '库存查询失败')
+  return result.data
 }
+
+export const getInventoryList = (params: InventoryListRequest) =>
+  readPage<InventoryList>('', params)
+
+export const getInventoryDetailList = (params: InventoryDetailRequest) =>
+  readPage<InventoryDetailDTO>('/detail', params)
 
 /** 文件导出：getFile 返回 AxiosResponse，blob 在 response.data */
 const handleBlobExport = async (
@@ -79,48 +75,6 @@ const handleBlobExport = async (
   } catch (err) {
     fail(err)
   }
-}
-
-/**
- * @description 获取库存列表（条件+分页）
- * @param params 查询参数
- * @param success 成功回调
- * @param fail 失败回调
- */
-export const getInventoryList = async (
-  params: InventoryListRequest,
-  success: RequestCallback,
-  fail: RequestCallback
-) => {
-  return handleRequest(
-    http.get<PageDTO<InventoryList>>(`${currBaseUrl}/query/list/select`, params, {
-      paramsSerializer,
-      showLoading: true
-    }),
-    success,
-    fail
-  )
-}
-
-/**
- * @description 获取指定库存详情（条件+分页）
- * @param params 详情查询参数
- * @param success 成功回调
- * @param fail 失败回调
- */
-export const getInventoryDetailList = async (
-  params: InventoryDetailRequest,
-  success: RequestCallback,
-  fail: RequestCallback
-) => {
-  return handleRequest(
-    http.get<DetailPageDTO<InventoryDetailDTO>>(`${currBaseUrl}/query/list/select/detail`, params, {
-      paramsSerializer,
-      showLoading: true
-    }),
-    success,
-    fail
-  )
 }
 
 /**

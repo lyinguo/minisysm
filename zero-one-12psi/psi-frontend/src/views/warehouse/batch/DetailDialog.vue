@@ -1,28 +1,20 @@
-<!--
- * @Author: f1-duanhong 1271736670@qq.com
- * @Date: 2025-10-29 07:56:03
- * @LastEditors: f1-duanhong 1271736670@qq.com
- * @LastEditTime: 2025-10-30 09:24:28
- * @FilePath: \psi-frontend\src\views\warehouse\batch\DetailDialog.vue
- * @Description: 仓库管理-批次查询-详情弹窗
--->
 <template>
   <div class="stockDetail">
     <el-dialog
       v-model="dialog"
       title="批次详情"
-      width="900px"
+      width="min(900px, 94vw)"
       @closed="handleClosed"
       :append-to-body="true"
-      v-madeDialog
     >
-      <!-- 使用 NormalTable 组件 -->
+      <el-alert v-if="loadFailed" type="error" :closable="false" title="批次流水加载失败">
+        <el-button link type="primary" @click="loadTableData">重新加载</el-button>
+      </el-alert>
       <NormalTable
         height="320px"
         :tabdata="tableData"
         :tabdatacolumns="columns"
         :emptyText="'暂无库存记录'"
-        @page-change="handlePageChange"
         @update:tabdata="handleTableDataUpdate"
       />
       <!-- 底部操作区域插槽 -->
@@ -43,7 +35,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, watch, nextTick } from 'vue'
+import { ref, reactive, computed, watch, nextTick, onDeactivated, onBeforeUnmount } from 'vue'
 import NormalTable from '@/components/normaltable/NormalTable.vue'
 import GoodSearchForm from '@/components/goodSearchConpoent/GoodSearchForm.vue'
 import type { PageDTO, MyTableColumn } from '@/components/normaltable/type'
@@ -146,7 +138,7 @@ const searchConfig = reactive<GoodSearchConfig>({
   }
 })
 
-// 表格列定义 - 根据mock数据调整
+// 流水列表
 const columns: MyTableColumn[] = [
   {
     prop: 'frame',
@@ -237,8 +229,16 @@ const searchFormRef = ref()
 // 搜索参数
 const searchParams = ref<Record<string, any>>({})
 
-// 监听弹窗打开
+const loadFailed = ref(false)
+let revision = 0
+onDeactivated(() => {
+  revision++
+  if (dialog.value) dialog.value = false
+})
+onBeforeUnmount(() => { revision++ })
 watch(dialog, (newVal) => {
+  revision++
+  loadFailed.value = false
   if (newVal) {
     // 弹窗打开时重置数据并加载
     resetTableData()
@@ -285,16 +285,18 @@ function handleTableDataUpdate(newData: PageDTO<any>) {
   loadTableData()
 }
 
-// 处理页面变化
-function handlePageChange(pageData: PageDTO<any>) {
-  Object.assign(tableData, pageData)
-  loadTableData()
-}
-
 // 加载表格数据
 async function loadTableData() {
+  if (!dialog.value) return
+  const current = ++revision
+  loadFailed.value = false
+  function failed() {
+    if (current !== revision) return
+    tableData.rows = []
+    tableData.total = 0
+    loadFailed.value = true
+  }
   try {
-    // 构建请求参数 - 根据mock数据结构调整
     const batchIds: string[] = props.batchData?.batchIds || []
     if (batchIds.length === 0) {
       tableData.rows = []
@@ -313,25 +315,13 @@ async function loadTableData() {
       endTime: searchParams.value.endTime
     }
 
-    console.log('加载批次详情数据:', requestParams)
-
-    // 调用API接口（使用回调模式）
-    await getBatchDetailList(
-      requestParams,
-      (data) => {
-        tableData.rows = data.rows || []
-        tableData.total = data.total || 0
-      },
-      (error) => {
-        console.error('获取批次详情失败:', error)
-        tableData.rows = []
-        tableData.total = 0
-      }
-    )
-  } catch (error) {
-    console.error('加载批次详情失败:', error)
-    tableData.rows = []
-    tableData.total = 0
+    await getBatchDetailList(requestParams, (data) => {
+      if (current !== revision) return
+      tableData.rows = data.rows || []
+      tableData.total = data.total || 0
+    }, failed)
+  } catch {
+    failed()
   }
 }
 
@@ -383,6 +373,7 @@ function handleExport() {
 
 // 处理弹窗关闭
 function handleClosed() {
+  if (dialog.value) return
   emit('closed')
   resetTableData()
 }
@@ -405,6 +396,8 @@ defineExpose({
 }
 .footer-button {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   justify-content: space-between;
   align-items: center;
 }

@@ -16,6 +16,7 @@
     <NormalTable
       v-loading="loading"
       :tabdata="tablePageData"
+      :empty-text="loading ? '正在查询库存' : loadError ? '库存查询失败' : '没有符合条件的商品'"
       :istabexpand="false"
       :istabmultiple="false"
       :tabattr="tableAttr"
@@ -60,20 +61,20 @@
     </NormalTable>
 
     <DetailDialog
+      v-if="stockDetailDialog.goodsData"
       v-model:visible="stockDetailDialog.visible"
       :goods-data="stockDetailDialog.goodsData"
-      @closed="stockDetailDialog.goodsData = null"
+      @closed="closeDetail"
       @export="handleDetailExport"
     />
   </div>
 </template>
 
 <script lang="ts" setup>
-import { usePageRevisit } from '@/composables/usePageRevisit'
-import { computed, ref, reactive, onMounted, onBeforeUnmount } from 'vue'
+import { computed, ref, shallowReactive, onMounted, onBeforeUnmount, onDeactivated } from 'vue'
 import { ElMessage } from 'element-plus'
 import NormalTable from '@/components/normaltable/NormalTable.vue'
-import type { PageDTO } from '@/components/normaltable/type'
+import { useStockPage } from './useStockPage'
 import SearchPopover from './SearchPopover.vue'
 import DetailDialog from './DetailDialog.vue'
 import StockLocations from './StockLocations.vue'
@@ -93,14 +94,17 @@ onMounted(() => {
 })
 onBeforeUnmount(() => observer?.disconnect())
 
-const stockDetailDialog = reactive({
+const stockDetailDialog = shallowReactive({
   visible: false,
   goodsData: null as InventoryList | null
 })
-const tablePageData = reactive<PageDTO<InventoryList>>({
-  rows: [], total: 0, pageIndex: 1, pageSize: 30
+const {
+  page: tablePageData, loading, loadError, applied: filters,
+  search: handleSearch, changePage: handlePageChange, refresh: fetchInventoryData
+} = useStockPage<InventoryListRequest, InventoryList>(30, async params => {
+  const result = await getInventoryList(params)
+  return { ...result, rows: processInventoryData(result.rows || []) }
 })
-const filters = ref<InventoryListRequest>({})
 const tableAttr = {
   'tree-props': { children: 'attrs' },
   'row-key': 'id'
@@ -121,53 +125,21 @@ function processInventoryData(data: InventoryList[]) {
 }
 
 function showStockDetail(row: InventoryList) {
+  if (loading.value || !row.id) return
   stockDetailDialog.goodsData = {
     ...row,
     id: row.pid || row.id,
-    warehouseIds: filters.value.warehouseId
+    warehouseIds: filters.value?.warehouseId
   }
   stockDetailDialog.visible = true
 }
 
-const loading = ref(false)
-const loadError = ref(false)
-let requestVersion = 0
-async function fetchInventoryData() {
-  const version = ++requestVersion
-  loading.value = true
-  loadError.value = false
-  try {
-    const params = {
-      ...filters.value,
-      pageIndex: tablePageData.pageIndex,
-      pageSize: tablePageData.pageSize
-    }
-    await getInventoryList(params, data => {
-      if (version !== requestVersion) return
-      tablePageData.rows = processInventoryData(data.rows || [])
-      tablePageData.total = data.total || 0
-    }, error => { throw error })
-  } catch {
-    if (version !== requestVersion) return
-    tablePageData.rows = []
-    tablePageData.total = 0
-    loadError.value = true
-  } finally {
-    if (version === requestVersion) loading.value = false
-  }
+function closeDetail() {
+  stockDetailDialog.visible = false
+  stockDetailDialog.goodsData = null
 }
 
-function handleSearch(params: InventoryListRequest) {
-  filters.value = params
-  tablePageData.pageIndex = 1
-  void fetchInventoryData()
-}
-
-function handlePageChange(data: PageDTO<InventoryList>) {
-  tablePageData.pageIndex = data.pageIndex
-  tablePageData.pageSize = data.pageSize
-  void fetchInventoryData()
-}
+onDeactivated(closeDetail)
 
 function handleDetailExport() {
   const goods = stockDetailDialog.goodsData
@@ -218,8 +190,7 @@ function handleExportSuccess(blobData: any, title = '库存列表') {
   }
 }
 
-usePageRevisit(fetchInventoryData)
-onMounted(fetchInventoryData)
+onMounted(() => handleSearch({}))
 </script>
 
 <style scoped>

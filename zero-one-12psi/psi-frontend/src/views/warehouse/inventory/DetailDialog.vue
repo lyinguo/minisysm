@@ -6,28 +6,36 @@
       width="min(900px, 94vw)"
       @closed="handleClosed"
       :append-to-body="true"
-      v-madeDialog
     >
       <div class="detail-summary" v-if="goodsData">
         <strong>{{ goodsData.name }}</strong>
-        <StockLocations :warehouses="goodsData.goodsWarehouses" :total="goodsData.totalStock" :unit="goodsData.unit" />
+        <StockLocations :service="goodsData.service" :warehouses="goodsData.goodsWarehouses" :total="goodsData.totalStock" :unit="goodsData.unit" />
       </div>
+      <form class="history-filters" @submit.prevent="handleSearch">
+        <el-input v-model="filters.documentNumber" clearable aria-label="单据编号" placeholder="输入单据编号" />
+        <el-select v-model="filters.documentTypes" aria-label="单据类型" placeholder="全部单据类型"
+                   multiple collapse-tags collapse-tags-tooltip clearable>
+          <el-option v-for="type in documentTypes" :key="type.value" v-bind="type" />
+        </el-select>
+        <el-date-picker v-model="filters.startDate" value-format="YYYY-MM-DD" type="date" placeholder="开始日期" />
+        <el-date-picker v-model="filters.endDate" value-format="YYYY-MM-DD" type="date" placeholder="结束日期" />
+        <div class="history-actions">
+          <el-button type="primary" native-type="submit">查询</el-button>
+          <el-button @click="reset">重置</el-button>
+        </div>
+      </form>
       <NormalTable
-        height="380px"
+        v-loading="loading"
+        height="clamp(220px, 42vh, 380px)"
         :tabdata="tableData"
         :tabdatacolumns="columns"
-        :emptyText="loadError ? '库存流水加载失败，请重新查询' : '暂无出入库流水'"
+        :emptyText="loading ? '正在查询出入库流水' : loadError ? '库存流水加载失败，请重新查询' : '暂无出入库流水'"
         @update:tabdata="handleTableDataUpdate"
       />
       <!-- 底部操作区域插槽 -->
       <template #footer>
         <div class="footer-button">
-          <GoodSearchForm
-            ref="searchFormRef"
-            v-model="searchFormData"
-            :config="searchConfig"
-            @search="handleSearch"
-          />
+          <el-button v-if="loadError" type="primary" @click="refresh">重新加载</el-button>
           <el-button @click="handleExport">
             {{ goodsData?.warehouseIds?.length ? '导出此仓该商品全部流水' : '导出该商品全部流水' }}
           </el-button>
@@ -38,25 +46,24 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, watch, nextTick } from 'vue'
+import { reactive, computed, watch } from 'vue'
+import { ElMessage } from 'element-plus'
+import { useStockPage } from './useStockPage'
 import StockLocations from './StockLocations.vue'
 import NormalTable from '@/components/normaltable/NormalTable.vue'
-import GoodSearchForm from '@/components/goodSearchConpoent/GoodSearchForm.vue'
-import type { PageDTO, MyTableColumn } from '@/components/normaltable/type'
-import type { GoodSearchConfig, SearchFormData } from '@/components/goodSearchConpoent/type'
+import type { MyTableColumn } from '@/components/normaltable/type'
 import { getInventoryDetailList } from '@/apis/warehouse/inventory/index'
-import type { InventoryDetailDTO, InventoryDetailRequest } from '@/apis/warehouse/inventory/type'
+import type { InventoryDetailDTO, InventoryDetailRequest, InventoryList } from '@/apis/warehouse/inventory/type'
 import { formatDateTime } from '@/utils/time'
 
 // 定义props
 interface Props {
   visible: boolean
-  goodsData?: any // 商品数据，用于获取库存详情
+  goodsData: InventoryList
 }
 
 const props = withDefaults(defineProps<Props>(), {
-  visible: false,
-  goodsData: () => ({})
+  visible: false
 })
 
 // 定义emits
@@ -72,62 +79,19 @@ const dialog = computed({
   set: (value: boolean) => emit('update:visible', value)
 })
 
-// 搜索表单数据
-const searchFormData = ref<SearchFormData>({})
-
-// 搜索配置 - 针对库存详情调整
-const searchConfig = reactive<GoodSearchConfig>({
-  // 隐藏不需要的字段
-  showGoods: false,
-  showNumber: false,
-  showSupplier: false,
-  showPeople: false,
-  showBillDate: false,
-  showArrivalDate: false,
-  showUser: false,
-  showExamine: false,
-  showState: false,
-  showRemark: false,
-
-  // 自定义字段 - 针对库存详情
-  customFields: [
-    {
-      key: 'documentNumber',
-      label: '请输入单据编号',
-      type: 'input'
-    },
-    {
-      key: 'documentTypes',
-      label: '请选择单据类型',
-      type: 'select',
-      multiple: true,
-      options: [
-        { label: '采购单', value: '采购单' },
-        { label: '采购退货单', value: '采购退货单' },
-        { label: '销售单', value: '销售单' },
-        { label: '销售退货单', value: '销售退货单' },
-        { label: '调拨单', value: '调拨单' },
-        { label: '其他入库单', value: '其他入库单' },
-        { label: '其他出库单', value: '其他出库单' },
-        { label: '盘盈单', value: '盘盈单' },
-        { label: '盘亏单', value: '盘亏单' }
-      ]
-    },
-    {
-      key: 'startDate',
-      label: '请输入开始日期',
-      type: 'date'
-    },
-    {
-      key: 'endDate',
-      label: '请输入结束日期',
-      type: 'date'
-    }
-  ],
-
-  // 设置默认日期范围为30天
-  defaultDays: 30
-})
+const documentTypes = [
+  { label: '采购单', value: 'buy' },
+  { label: '采购退货单', value: 'bre' },
+  { label: '销售单', value: 'sell' },
+  { label: '销售退货单', value: 'sre' },
+  { label: '调拨单', value: 'swap' },
+  { label: '其他入库（含盘盈）', value: 'entry' },
+  { label: '其他出库（含盘亏）', value: 'extry' }
+]
+function emptyFilters() {
+  return { documentNumber: '', documentTypes: [] as string[], startDate: '', endDate: '' }
+}
+const filters = reactive(emptyFilters())
 
 // 表格列定义 - 根据新的接口结构调整
 const columns: MyTableColumn[] = [
@@ -183,90 +147,40 @@ const columns: MyTableColumn[] = [
   }
 ]
 
-// 表格数据
-const tableData = reactive<PageDTO<InventoryDetailDTO>>({
-  rows: [],
-  total: 0,
-  pageIndex: 1,
-  pageSize: 20
-})
+const {
+  page: tableData, loading, loadError, applied, refresh, clear, search,
+  changePage: handleTableDataUpdate
+} = useStockPage<InventoryDetailRequest, InventoryDetailDTO>(20, getInventoryDetailList)
 
-// 搜索表单引用
-const searchFormRef = ref()
-
-// 搜索参数
-const searchParams = ref<Record<string, any>>({})
-
-// 监听弹窗打开
-watch(dialog, (newVal) => {
-  if (newVal) {
-    // 弹窗打开时重置数据并加载
-    resetTableData()
-    nextTick(() => {
-      loadTableData()
-    })
+watch([dialog, () => props.goodsData], ([open]) => {
+  if (!open) {
+    clear()
+    return
   }
-})
+  reset()
+}, { immediate: true })
 
-// 重置表格数据
-function resetTableData() {
-  requestVersion++
-  loadError.value = false
-  tableData.pageIndex = 1
-  tableData.pageSize = 20
-  tableData.total = 0
-  tableData.rows = []
-  searchParams.value = {}
-
-  // 重置搜索表单
-  if (searchFormRef.value) {
-    searchFormRef.value.resetForm()
-  }
+function reset() {
+  Object.assign(filters, emptyFilters())
+  handleSearch()
 }
 
-// 处理搜索
-function handleSearch(formData: SearchFormData) {
-  // 转换表单数据为搜索参数
-  searchParams.value = {
-    documentNumber: formData.documentNumber,
-    documentTypes: formData.documentTypes,
-    startDate: formData.startDate || undefined,
-    endDate: formData.endDate || undefined
+function handleSearch() {
+  if (!dialog.value || !props.goodsData.id) return
+  if (filters.startDate && filters.endDate && filters.startDate > filters.endDate) {
+    ElMessage.warning('开始日期不能晚于结束日期')
+    return
   }
-
-  tableData.pageIndex = 1 // 搜索时重置到第一页
-  loadTableData()
-}
-
-// 处理表格数据更新
-function handleTableDataUpdate(newData: PageDTO<InventoryDetailDTO>) {
-  Object.assign(tableData, newData)
-  loadTableData()
-}
-
-const loadError = ref(false)
-let requestVersion = 0
-async function loadTableData() {
-  if (!props.goodsData?.id) return
-  const version = ++requestVersion
-  loadError.value = false
-  const requestParams: InventoryDetailRequest = {
+  // InventoryDetailMapper compares ledger codes, and records a transfer on both sides.
+  const codes = filters.documentTypes.flatMap(type => type === 'swap' ? ['swap', 'swapOut', 'swapEnter'] : [type])
+  void search({
     goodsId: props.goodsData.id,
     attrName: props.goodsData.attrName,
     warehouseIds: props.goodsData.warehouseIds,
-    pageIndex: tableData.pageIndex,
-    pageSize: tableData.pageSize,
-    ...searchParams.value
-  }
-  await getInventoryDetailList(requestParams, data => {
-    if (version !== requestVersion) return
-    tableData.rows = data.rows || []
-    tableData.total = data.total || 0
-  }, () => {
-    if (version !== requestVersion) return
-    tableData.rows = []
-    tableData.total = 0
-    loadError.value = true
+    documentNumber: filters.documentNumber?.trim() || undefined,
+    documentTypes: codes.length ? codes : undefined,
+    startDate: filters.startDate || undefined,
+    endDate: filters.endDate || undefined
   })
 }
 
@@ -276,22 +190,32 @@ function handleExport() {
 
 // 处理弹窗关闭
 function handleClosed() {
-  emit('closed')
-  resetTableData()
+  if (!dialog.value) emit('closed')
 }
 
 // 暴露方法给父组件
 defineExpose({
-  refresh: () => {
-    loadTableData()
-  },
+  refresh,
   getTableData: () => tableData,
-  getSearchParams: () => searchParams.value,
-  getFormData: () => searchFormData.value
+  getSearchParams: () => applied.value,
+  getFormData: () => filters
 })
 </script>
 
 <style lang="scss" scoped>
+.history-filters {
+  display: grid;
+  grid-template-columns: minmax(130px, 1.15fr) minmax(140px, 1fr) 140px 140px auto;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.history-filters :deep(.el-date-editor) { width: 100%; }
+.history-actions { display: flex; }
+@media (max-width: 850px) {
+  .history-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .history-actions { grid-column: 1 / -1; }
+}
+
 .detail-summary {
   display: flex;
   align-items: center;
