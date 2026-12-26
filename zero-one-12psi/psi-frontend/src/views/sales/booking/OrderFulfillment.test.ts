@@ -5,7 +5,7 @@ import OrderFulfillment from './OrderFulfillment.vue'
 import type { StockPlan } from './stockPlan'
 
 const { get, push, copy } = vi.hoisted(() => ({ get: vi.fn(), push: vi.fn(), copy: vi.fn() }))
-vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
+vi.mock('vue-router', () => ({ useRouter: () => ({ push, currentRoute: {value:{path:'/sales-booking'}} }) }))
 vi.mock('@/plugins/http', () => ({ useHttp: () => ({ get }) }))
 vi.mock('../orderCopy', () => ({ copyApprovedOrder: copy }))
 
@@ -49,7 +49,7 @@ describe('sales order next step', () => {
       expect(view.findAll(primary).map(button => button.text())).toEqual([label])
       expect(view.text()).toContain('缺货转采购订单')
       await view.get(primary).trigger('click')
-      expect(copy).toHaveBeenCalledWith(expect.anything(), 'order', target)
+      expect(copy).toHaveBeenCalledWith(expect.anything(), 'order', target, expect.any(Function))
     } finally { view.unmount() }
   })
 
@@ -66,6 +66,25 @@ describe('sales order next step', () => {
         path: '/sales-order-report', query: { number: chosen.number, sale: chosen.id }
       })
       expect(copy).not.toHaveBeenCalled()
+    } finally { view.unmount() }
+  })
+
+  it('drops a pending copy when the source dialog switches orders and does not reload the old one', async () => {
+    let finish!: (success: boolean) => void
+    copy.mockReturnValueOnce(new Promise<boolean>(resolve => { finish = resolve }))
+    const view = await show(ready)
+    try {
+      await view.get(primary).trigger('click')
+      const valid = copy.mock.calls[0][3]
+      expect(valid()).toBe(true)
+      await view.setProps({ orderId: 'replacement' })
+      await flushPromises()
+      expect(valid()).toBe(false)
+      finish(true)
+      await flushPromises()
+      expect(view.emitted('leave')).toBeUndefined()
+      expect(get).toHaveBeenCalledTimes(2)
+      expect(view.get(primary).attributes('disabled')).toBeUndefined()
     } finally { view.unmount() }
   })
 

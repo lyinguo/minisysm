@@ -43,28 +43,48 @@ export function plannedItems(items: ApprovedOrder['items'], target: Target): App
 }
 // A one-time copy into a blank editor. Never use the customer as the supplier.
 let transfer: { target: Target; order: ApprovedOrder } | undefined
+let request = 0
 
-export async function copyApprovedOrder(router: Router, id: string | undefined, target: Target) {
+export function clearOrderCopy() {
+  request++
+  transfer = undefined
+}
+
+export async function copyApprovedOrder(
+  router: Router, id: string | undefined, target: Target,
+  stillOpen: () => boolean = () => true
+) {
   if (!id) return
+  const source = router.currentRoute.value
+  clearOrderCopy()
+  const seq = request
+  const current = () => seq === request && source === router.currentRoute.value && stillOpen()
   try {
     const result = await useHttp().get<ApprovedOrder>('/sale/order/approved', { id })
+    if (!current()) return
     if (result.code !== 10000 || !result.data)
       throw new Error(result.message || '读取已审核订单失败')
+    if (result.data.id !== id) throw new Error('销售订单已变化，请重新选择')
     const lines = plannedItems(result.data.items, target)
     if (!lines.length) {
       ElMessage.warning(target === 'purchase' ? '当前没有采购缺口' :
         target === 'transfer' ? '当前没有可调拨的库存' : '当前没有可发数量，请刷新配货结果')
       return
     }
-    result.data.items = lines
     const path = { sale:'/sales-order', purchase:'/purchase-booking', transfer:'/transfer-order' }[target]
-    transfer = { target, order: result.data }
-    await router.push(path)
-    if (router.currentRoute.value.path !== path) transfer = undefined
-    else return true
+    transfer = { target, order: { ...result.data, items: lines } }
+    const failure = await router.push(path)
+    // A superseded navigation may settle after a newer handoff to the same editor.
+    if (seq !== request) return
+    if (failure || router.currentRoute.value.path !== path) {
+      transfer = undefined
+      return
+    }
+    return true
   } catch (error) {
+    if (seq !== request) return
     transfer = undefined
-    ElMessage.error(error instanceof Error ? error.message : '无法带入订单')
+    if (current()) ElMessage.error(error instanceof Error ? error.message : '无法带入订单')
   }
 }
 export function takeOrder(target: Target, hasInput: boolean) {

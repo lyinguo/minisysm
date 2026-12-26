@@ -1,17 +1,27 @@
 <template>
   <div ref="entry" class="page-container">
+    <el-alert v-if="pendingReview" type="success" :closable="false" :title="'采购草稿已保存 · ' + pendingReview.number">
+      <el-button link type="primary" @click="openReceipt">去核对采购单</el-button>
+    </el-alert>
+    <el-alert v-if="supplierError" type="error" :closable="false" :title="supplierError">
+      <el-button link @click="retrySuppliers">重新加载供应商</el-button>
+    </el-alert>
+    <el-alert v-if="warehouseError" type="error" :closable="false" :title="warehouseError">
+      <el-button link @click="retryWarehouses">重新加载仓库</el-button>
+    </el-alert>
     <div class="table-section">
       <div class="header-form">
         <div class="form-item" v-bind="fieldState(errors.supplier, 'receipt-supplier')">
           <label class="form-label required" for="receipt-vendor">供应商</label>
           <el-select-v2 id="receipt-vendor" v-model="supplierId" filterable clearable
             placeholder="选择送货的供应商" class="supplier-input" :loading="supplierLoading"
+            :disabled="savingPurchase || supplierLoading || !!supplierError"
             :options="supplierChoices" @change="handleSupplierSelectChange" />
           <small v-if="errors.supplier" id="receipt-supplier">{{ errors.supplier }}</small>
         </div>
         <div class="form-item" v-bind="fieldState(errors.date, 'receipt-date')">
           <label class="form-label required" for="receipt-time">实收日期</label>
-          <el-date-picker id="receipt-time" v-model="headerForm.documentDate" type="date"
+          <el-date-picker id="receipt-time" v-model="headerForm.documentDate" type="date" :disabled="savingPurchase"
             placeholder="选择实收日期" value-format="YYYY-MM-DD" :automatic-dropdown="!errors.date" />
           <small v-if="errors.date" id="receipt-date">{{ errors.date }}</small>
         </div>
@@ -27,11 +37,13 @@
         <div class="goods-toolbar">
           <strong>本次实收</strong>
           <el-select-v2 :options="warehouseChoices" :model-value="defaultWarehouse?.id" class="batch-warehouse"
+            :disabled="savingPurchase || loadingWarehouses || !!warehouseError"
             filterable placeholder="统一入库仓库" aria-label="统一入库仓库" @change="assignWarehouse">
             <template #label="{ value }">{{ warehouseNames.get(value) || '请重新选仓' }}</template>
           </el-select-v2>
-          <el-button v-if="tableData.length > 1" text @click="showTaxBatch = true">统一税率</el-button>
+          <el-button v-if="tableData.length > 1" :disabled="savingPurchase" text @click="showTaxBatch = true">统一税率</el-button>
           <el-button v-if="separateCount && defaultWarehouse" type="primary" link
+            :disabled="savingPurchase || loadingWarehouses || !!warehouseError"
             @click="selectDefault(defaultWarehouse, true)">另选仓库 {{ separateCount }} 行，全部改用此仓</el-button>
           <el-popover trigger="click" width="250">
             <template #reference><el-button text>更多列</el-button></template>
@@ -66,6 +78,7 @@
                 <td v-for="key in visibleInfo" :key="key" :data-label="columnLabels[key]">{{ row[key] || '—' }}</td>
                 <td class="warehouse" data-label="入库仓库" v-bind="fieldState(errors.lines[index]?.warehouse, 'receipt-warehouse-' + index)">
                   <el-select-v2 :options="warehouseChoices" :model-value="row.warehouseId" filterable clearable placeholder="选择仓库"
+                    :disabled="savingPurchase || loadingWarehouses || !!warehouseError"
                     :aria-label="'第 ' + (index + 1) + ' 行入库仓库'" @change="id => assignWarehouse(id, row)">
                     <template #label="{ value }">{{ warehouseNames.get(value) || '请重新选仓' }}</template>
                   </el-select-v2>
@@ -74,7 +87,7 @@
                 <td v-for="field in numericFields" :key="field.key" class="numeric"
                   :data-label="field.key === 'quantity' ? '实收数量' : field.label"
                   v-bind="fieldState(errors.lines[index]?.[field.key], 'receipt-' + field.key + '-' + index)">
-                  <el-input v-model="row[field.key]" inputmode="decimal" :placeholder="field.required ? field.name : '0'"
+                  <el-input v-model="row[field.key]" inputmode="decimal" :disabled="savingPurchase" :placeholder="field.required ? field.name : '0'"
                     :aria-label="'第 ' + (index + 1) + ' 行' + field.name" @input="recalculate(row)" />
                   <small v-if="errors.lines[index]?.[field.key]" :id="'receipt-' + field.key + '-' + index">
                     {{ errors.lines[index][field.key] }}
@@ -83,7 +96,7 @@
                 <td v-for="key in visibleAmounts" :key="key" :data-label="columnLabels[key]">{{ row[key] }}</td>
                 <td data-label="价税合计">{{ row.total }}</td>
                 <td v-if="checkedColumns.includes('remark')" data-label="备注">
-                  <el-input v-model="row.remark" placeholder="本行备注" />
+                  <el-input v-model="row.remark" :disabled="savingPurchase" placeholder="本行备注" />
                 </td>
                 <td><el-button type="danger" link :disabled="savingPurchase" @click="deleteRow(index)">移除</el-button></td>
               </tr>
@@ -113,7 +126,7 @@
         <strong>{{ tableData.length }} 行商品 · <template v-if="totalSum !== documentNetAmount">未税 {{ documentNetAmount }} 元 · </template>价税合计 {{ totalSum }} 元</strong>
         <span role="status">{{ nextStep }}</span>
       </div>
-      <el-button type="primary" :loading="savingPurchase" :disabled="supplierLoading || warehouseLoading" @click="handleSave">
+      <el-button type="primary" :loading="savingPurchase" :disabled="choicesUnavailable" @click="handleSave">
         保存草稿并去核对
       </el-button>
     </footer>
@@ -128,31 +141,32 @@ import { purchaseSelectionRows, purchaseEntryPayload } from '@/utils/purchaseEnt
 import DocumentForm from '@/components/documentform/DocumentForm.vue'
 import OrderItemsEmpty from '@/components/workspace/OrderItemsEmpty.vue'
 import OperationPopTable from '@/components/operationpoptable/OperationPopTable.vue'
-import { ref, reactive, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { ref, shallowRef, reactive, computed, onMounted, onBeforeUnmount, onDeactivated, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { usePurchaseStore } from '@/stores/purchase'
 import { PurchaseNoteAPI } from '@/apis/purchase/purchaseOrder'
-import { useOrderWarehouse } from '../booking/useOrderWarehouse'
+import { usePurchaseWarehouses } from '../booking/usePurchaseWarehouses'
 import { amountLimit, amounts, numericError, numericFields, fieldState, locateError } from '../purchaseFields'
 import { PurchaseOrderAPI } from '@/apis/purchase/PurchaseBooking/order'
-import { CommonAPI } from '@/apis/common/api'
+import { invalidateOptions } from '@/apis/optionCache'
 
-const supplierOptions = ref<Array<{ id: string; name: string; code: string }>>([])
+const supplierOptions = shallowRef<Array<{ id: string; name: string; code: string }>>([])
+const supplierError = ref('')
+let supplierRequest = 0
 const supplierLoading = ref(false)
 const supplierChoices = computed(() => supplierOptions.value.map(item => ({
   value:item.id, label:item.code ? `${item.name} (${item.code})` : item.name
 })))
-const warehouseOptions = ref<Array<{ id: string; name: string }>>([])
-const warehouseChoices = computed(() => warehouseOptions.value.map(w => ({ value: w.id, label: w.name })))
-const warehouseNames = computed(() => new Map(warehouseOptions.value.map(w => [w.id, w.name])))
-const warehouseLoading = ref(false)
 const supplierId = ref<string | null>(null)
 
 async function loadSupplierOptions() {
+  const request = ++supplierRequest
+  supplierError.value = ''
   supplierLoading.value = true
   try {
     const result = await PurchaseOrderAPI.eligibleSuppliers()
+    if (request !== supplierRequest) return
     if (result.code !== 10000 || !Array.isArray(result.data)) throw new Error(result.message || '加载供应商失败')
     const rows = result.data
     supplierOptions.value = rows
@@ -162,27 +176,22 @@ async function loadSupplierOptions() {
         code: row.number || row.code || ''
       }))
       .filter((item) => item.id)
+    if (supplierId.value) {
+      const selected = supplierOptions.value.find(item => item.id === supplierId.value)
+      headerForm.supplier = selected?.name || ''
+      if (!selected) supplierId.value = null
+    }
+    if (!supplierOptions.value.length) supplierError.value = '暂无可用供应商，请检查供货关系和组织权限。'
   } catch (error) {
-    console.error('加载供应商失败:', error)
-    supplierOptions.value = []
-    ElMessage.error(error instanceof Error ? error.message : '加载供应商失败')
+    if (request === supplierRequest) supplierError.value = error instanceof Error ? error.message : '加载供应商失败'
   } finally {
-    supplierLoading.value = false
+    if (request === supplierRequest) supplierLoading.value = false
   }
 }
 
-async function loadWarehouseOptions() {
-  warehouseLoading.value = true
-  try {
-    const list = await CommonAPI.getWarehouseNameList('note')
-    warehouseOptions.value = (list || []).filter((item) => item.id && item.name)
-  } catch (error) {
-    console.error('加载仓库失败:', error)
-    warehouseOptions.value = []
-    ElMessage.error(error instanceof Error ? error.message : '加载仓库失败')
-  } finally {
-    warehouseLoading.value = false
-  }
+function retrySuppliers() {
+  invalidateOptions()
+  return loadSupplierOptions()
 }
 
 function handleSupplierSelectChange(id: string | null) {
@@ -213,7 +222,12 @@ function toggleExtras() {
 }
 type ReceiptLine = ReturnType<typeof purchaseSelectionRows>[number]
 const tableData = ref<ReceiptLine[]>([])
-const { defaultWarehouse, separateCount, selectDefault, restoreWarehouse } = useOrderWarehouse(() => tableData.value)
+const { defaultWarehouse, separateCount, selectDefault, restoreWarehouse, warehouseNames,
+  warehouseOptions: warehouseChoices, warehouseError, loadingWarehouses, loadWarehouses, retryWarehouses } =
+  usePurchaseWarehouses('note', () => tableData.value)
+const choicesUnavailable = computed(() =>
+  supplierLoading.value || loadingWarehouses.value || !!supplierError.value || !!warehouseError.value
+)
 const hasProducts = computed(() => tableData.value.length > 0)
 const showProductPopup = ref(false)
 const savingPurchase = ref(false)
@@ -320,6 +334,8 @@ const errors = computed(() => {
 })
 const hasErrors = computed(() => errors.value.supplier || errors.value.date || errors.value.lines.some(row => Object.keys(row).length))
 const nextStep = computed(() => {
+  if (loadingWarehouses.value || supplierLoading.value) return '正在核对供应商和入库仓库…'
+  if (warehouseError.value || supplierError.value) return '请先重新加载供应商或仓库。'
   if (hasErrors.value) return '请补全标红的内容，再保存。'
   if (!supplierId.value) return '请选择供应商。'
   if (!headerForm.documentDate) return '请选择实收日期。'
@@ -327,8 +343,25 @@ const nextStep = computed(() => {
   return '保存后核对本次实收数量，审核后才会入库。'
 })
 
+const pendingReview = ref<{ number: string; receipt: string }>()
+async function openReceipt() {
+  const query = pendingReview.value
+  if (!query) return
+  try {
+    const failure = await router.push({ path: '/purchase-order-report', query })
+    const actual = router.currentRoute.value
+    if (!failure && actual.path === '/purchase-order-report' && actual.query.receipt === query.receipt) {
+      pendingReview.value = undefined
+      return
+    }
+  } catch {
+    // The purchase draft is already persisted. Retrying navigation must not write it again.
+  }
+  ElMessage.warning('草稿已保存，请重试“去核对采购单”或到采购单列表查找 ' + query.number)
+}
+
 async function handleSave() {
-  if (savingPurchase.value || !hasProducts.value) return
+  if (savingPurchase.value || choicesUnavailable.value || !hasProducts.value) return
   attempted.value = true
   if (hasErrors.value) {
     await locateError(entry)
@@ -348,7 +381,7 @@ async function handleSave() {
     const payload = purchaseEntryPayload(headerForm, String(supplierId.value || ''), tableData.value, form?.formdata || {})
     const response = await PurchaseNoteAPI.addPurchaseNote(payload)
     if (response.code !== 10000 || !response.data) throw new Error(response.message || '采购草稿保存失败')
-    const savedNumber = payload.purchaseNoteBuyDTO.number
+    pendingReview.value = { number: payload.purchaseNoteBuyDTO.number, receipt: String(response.data) }
     purchaseStore.clearPurchaseOrderData()
     supplierId.value = null
     defaultWarehouse.value = undefined
@@ -359,13 +392,8 @@ async function handleSave() {
     headerForm.supplier = ''
     Object.assign(headerForm, tradeDocumentDefaults('purchase'))
     tableData.value = []
-    try {
-      const failure = await router.push({ path: '/purchase-order-report', query: { number: savedNumber, receipt: String(response.data) } })
-      if (failure) throw failure
-      ElMessage.success('采购草稿已保存，请核对到货信息')
-    } catch {
-      ElMessage.warning('草稿已保存，请到采购单列表中查找 ' + savedNumber + ' 继续核对。')
-    }
+    ElMessage.success('采购草稿已保存，请核对到货信息')
+    if (router.currentRoute.value.path === '/purchase-order') await openReceipt()
   } catch (error) {
     if (form) extrasOpen.value = true
     ElMessage.error(error instanceof Error ? error.message : '采购草稿保存失败')
@@ -373,14 +401,14 @@ async function handleSave() {
   finally { savingPurchase.value = false }
 }
 
-// 在组件挂载后的操作
-usePageRevisit(() => Promise.all([loadSupplierOptions(), loadWarehouseOptions()]))
-onMounted(async () => {
-  await Promise.all([loadSupplierOptions(), loadWarehouseOptions()])
-  restoreDraftFromStore()
-})
-
+// Restore once before any network response. Revisits only revalidate choices.
+restoreDraftFromStore()
+const refreshChoices = () => Promise.all([loadSupplierOptions(), loadWarehouses()])
+usePageRevisit(refreshChoices)
+onMounted(refreshChoices)
+onDeactivated(() => { supplierRequest++ })
 onBeforeUnmount(() => {
+  supplierRequest++
   persistDraft()
 })
 </script>

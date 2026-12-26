@@ -55,7 +55,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onDeactivated, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useHttp } from '@/plugins/http'
 import { usePageRevisit } from '@/composables/usePageRevisit'
@@ -140,16 +140,33 @@ async function load() {
     if (seq === request) loading.value = false
   }
 }
-watch(() => props.orderId, load, { immediate: true })
+let action = 0
+function invalidate() {
+  request++
+  action++
+  opening.value = false
+}
+watch(() => props.orderId, () => {
+  invalidate()
+  void load()
+}, { immediate: true })
+onDeactivated(invalidate)
+onBeforeUnmount(invalidate)
 usePageRevisit(load)
 async function copy(kind: 'sale' | 'purchase' | 'transfer') {
   if (busy.value) return
+  const seq = ++action
+  const id = props.orderId
+  const source = router.currentRoute.value
+  const current = () => seq === action && id === props.orderId && !props.disabled
   opening.value = true
   try {
-    if (await copyApprovedOrder(router, props.orderId, kind)) emit('leave')
-    else await load()
+    const moved = await copyApprovedOrder(router, id, kind, current)
+    if (!current()) return
+    if (moved) emit('leave')
+    else if (router.currentRoute.value === source) await load()
   } finally {
-    opening.value = false
+    if (seq === action) opening.value = false
   }
 }
 async function open(doc: Shipment) {

@@ -2,14 +2,14 @@
   <div ref="entry" class="page-container sales-issue" aria-label="销售单录入">
     <el-alert v-if="orgTreeError" :title="orgTreeError" type="error" :closable="false" show-icon><el-button link @click="loadOrgOptions">重新加载组织</el-button></el-alert>
     <el-alert v-if="sourceOrder" type="info" :closable="false" show-icon
-      :title="'来源订单 ' + sourceOrder.number + ' · 已按可发库存分配仓库。同一商品可以从多个仓发货，未发部分保留在订单中。审核销售单后才扣库存。'" />
+      :title="'来源订单 ' + sourceOrder.number + (tableData.length ? ' · 未发部分保留在订单中，审核销售单后才扣库存。' : ' · 需核实组织、客户和发货仓库后才能开单。')" />
     <!-- 商品表格区域 -->
     <div class="table-section">
       <!-- 表单和按钮行 -->
       <div class="header-row">
         <div class="items-title">
           <h3>开单信息</h3>
-          <el-button v-if="tableData.length || customerId || savedId" :disabled="saving" @click="startNewSale">新开一单</el-button>
+          <el-button v-if="tableData.length || customerId || savedId || sourceOrder" :disabled="saving || choiceLoading" @click="startNewSale">新开一单</el-button>
         </div>
         <el-form
           ref="headerFormRef"
@@ -35,7 +35,7 @@
           <!-- 客户 -->
           <el-form-item label="客户" prop="customer" class="form-item">
             <el-input
-              v-model="headerForm.customer" :disabled="!!sourceOrder"
+              v-model="headerForm.customer" :disabled="!!sourceOrder || posting"
               placeholder="请选择客户"
               readonly
               clearable
@@ -57,6 +57,7 @@
           <el-form-item label="单据日期" prop="documentDate" class="form-item">
             <el-date-picker
               v-model="headerForm.documentDate"
+              :disabled="posting"
               type="date"
               placeholder="请选择日期"
               format="YYYY-MM-DD"
@@ -115,7 +116,8 @@
         <span>也可以在每行单独选择仓库，修改数量或单价后自动重算金额。</span>
       </div>
       <el-alert v-if="choiceError" type="error" :closable="false" :title="choiceError">
-        <el-button link @click="refreshSalesChoices">重新加载客户和仓库</el-button>
+        <el-button link @click="retrySalesChoices">重新加载客户和仓库</el-button>
+        <el-button v-if="sourceOrder && !savedId" link @click="returnToSource">返回来源订单</el-button>
       </el-alert>
       <div v-if="tableData.length" class="table-wrapper">
         <el-table ref="lineTable" :data="tableData" max-height="480" style="width:100%" class="sale-lines">
@@ -233,7 +235,7 @@
     <!-- 底部表单 -->
     <div v-show="tableData.length" ref="documentFormSectionRef" class="document-form-section">
       <h3>收款与其他信息 <small>暂未收款可填 0，审核后记入应收</small></h3>
-      <DocumentForm :key="formRevision" ref="documentFormRef" :fields="salesOrderFields" :amount="documentNetAmount" :settlement-limit="Number(totalSum)" :amount-precision="4" :computed-amounts="true" :optional-fields="optionalFields" />
+      <DocumentForm :key="formRevision" ref="documentFormRef" :fields="salesOrderFields" :amount="documentNetAmount" :settlement-limit="Number(totalSum)" :amount-precision="4" :computed-amounts="true" :optional-fields="optionalFields" :disabled="posting" />
     </div>
 
     <footer v-if="tableData.length" class="sale-checkout">
@@ -256,7 +258,8 @@ import { tradeDocumentDefaults } from '@/utils/tradeDocumentDefaults'
 import DocumentForm from '@/components/documentform/DocumentForm.vue'
 import OrderItemsEmpty from '@/components/workspace/OrderItemsEmpty.vue'
 import OperationPopTable from '@/components/operationpoptable/OperationPopTable.vue'
-import { ref, reactive, computed, onMounted, nextTick, watch } from 'vue'
+import { ref, shallowRef, reactive, computed, onMounted, nextTick, watch } from 'vue'
+import { invalidateOptions } from '@/apis/optionCache'
 import { useRouter } from 'vue-router'
 import { ArrowDown, Plus, Setting } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -278,7 +281,8 @@ import type { SaleDTO } from '@/apis/sales/order/type'
 
 // 客户选择对话框
 const showCustomerDialog = ref(false)
-const sourceOrder = ref<{id:string; number:string}>()
+// The handoff is consumed once. Keep the original order until its choices load or the user discards it.
+const sourceOrder = shallowRef<ReturnType<typeof takeOrder>>()
 const formRevision = ref(0)
 const customerId = ref('')
 
@@ -513,6 +517,7 @@ watch(totalSum, value => {
   if (form) form.actualAmount = Number(value)
 })
 const saving = ref(false)
+const posting = ref(false)
 const savedId = ref('')
 const savedVersion = ref('')
 /**
@@ -634,6 +639,7 @@ async function handleSave() {
       }))
     }
 
+    posting.value = true
     const response = savedId.value ? await saleOrderApi.updateSale(saleData) : await saleOrderApi.addSale(saleData)
 
     if (response.code === 10000) {
@@ -646,10 +652,10 @@ async function handleSave() {
         return
       }
       draftSnapshot.value = currentInput.value
-      if (sourceOrder.value || Number(response.data?.examine) === 1) {
+      if ((sourceOrder.value || Number(response.data?.examine) === 1) && router.currentRoute.value.path === '/sales-order') {
         await openCurrentDraft()
       } else {
-        ElMessage.success('销售草稿已保存，点击“去核对销售单”继续。')
+        ElMessage.success('销售单已保存，可在销售单列表继续核对。')
       }
     } else {
       ElMessage.error(response.message || '保存失败')
@@ -659,7 +665,20 @@ async function handleSave() {
     ElMessage.error(extractApiErrorMessage(error, '保存失败，请重试'))
   }
 
-  } finally { saving.value = false }
+  } finally { posting.value = saving.value = false }
+}
+
+async function returnToSource() {
+  const orderId = sourceOrder.value?.id
+  if (!orderId || savedId.value || saving.value) return
+  if (tableData.value.length) {
+    try {
+      await ElMessageBox.confirm('返回后需重新配货，当前未保存的出库输入将清空。', '返回来源订单',
+        { confirmButtonText: '返回订单', cancelButtonText: '继续编辑' })
+    } catch { return }
+  }
+  const failed = await router.push({ path: '/sales-booking', query: { orderId } })
+  if (!failed && router.currentRoute.value.query.orderId === orderId) await clearSale()
 }
 
 async function startNewSale() {
@@ -669,6 +688,7 @@ async function startNewSale() {
       {confirmButtonText:'新开一单',cancelButtonText:'继续编辑'})
   } catch { return }
   await clearSale()
+  if (choiceError.value || !headerForm.frame) await retrySalesChoices()
 }
 
 async function clearSale() {
@@ -683,16 +703,40 @@ async function clearSale() {
   headerFormRef.value?.clearValidate()
 }
 
-async function refreshSalesChoices(){
-  const source=takeOrder('sale',!!savedId.value || !!headerForm.customer || tableData.value.some(row=>!!row.productName))
-  const frame=source?.frame || headerForm.frame
-  if(!await loadChoices(frame))return
-  if(!headerForm.frame || source)headerForm.frame=choiceFrame.value
-  if(source){
-    const customer=customers.value.find(c=>c.id===source.customer)
-    if(!customer){ ElMessage.warning('客户不可用于当前销售组织，请核实后再操作'); return }
-    sourceOrder.value={id:source.id,number:source.number}
+async function retrySalesChoices() {
+  invalidateOptions()
+  await refreshSalesChoices()
+}
+
+async function refreshSalesChoices() {
+  const incoming = takeOrder('sale', !!sourceOrder.value || !!savedId.value || !!headerForm.customer || tableData.value.length > 0)
+  if (incoming) {
+    sourceOrder.value = incoming
+    invalidateOptions()
+    showProductPopup.value = showCustomerDialog.value = false
+  }
+  const source = sourceOrder.value
+  const frame = source?.frame || headerForm.frame
+  if (!await loadChoices(frame) || source !== sourceOrder.value) return
+  if (frame && choiceFrame.value !== frame) {
+    choiceError.value = '单据所属组织已变化，请重新核实组织后再开单。'
+    return
+  }
+  headerForm.frame = choiceFrame.value
+  if (source) {
+    const customer = customers.value.find(c => c.id === source.customer)
+    if (!customer) {
+      choiceError.value = '来源订单的客户在本组织不可用，请检查客户资料或开单权限。'
+      return
+    }
+    const allocations = tableData.value.length ? tableData.value : source.items
+    if (allocations.some(line => !warehouseNames.value.has(line.warehouse))) {
+      choiceError.value = '原发货仓库已不可用，请重新加载或返回来源订单重新配货。'
+      return
+    }
     handleCustomerSearch(customer)
+    // A revisit must not restore omitted items or overwrite quantities, batches and serial numbers.
+    if (tableData.value.length) return
     const lines=source.items.map(item=>{
       const row:SalesLine={source:item.id, batchEnabled:item.plan.batch, serialEnabled:item.plan.serial, available:Number(item.available),discountPercent:Number(item.discount || 0),
         goodsId:item.goods,productCode:item.number,productName:item.name,unit:item.unit,
@@ -702,12 +746,13 @@ async function refreshSalesChoices(){
       return row
     })
     tableData.value=lines
+    return
   }
-  if(customerId.value && !customers.value.some(c=>c.id===customerId.value))handleClearCustomer()
-  if (!sourceOrder.value) {
-    for (const row of tableData.value) {
-      if (row.warehouse && !warehouseNames.value.has(row.warehouse)) row.warehouse = ''
-    }
+  const current = customers.value.find(c => c.id === customerId.value)
+  if (customerId.value && !current) handleClearCustomer()
+  else if (current) headerForm.customer = current.name
+  for (const row of tableData.value) {
+    if (row.warehouse && !warehouseNames.value.has(row.warehouse)) row.warehouse = ''
   }
 }
 watch(()=>headerForm.frame, (frame)=>{

@@ -43,7 +43,7 @@
             :model-value="defaultWarehouse?.id"
             :options="warehouseOptions"
             filterable
-            :disabled="saving || !!warehouseError"
+            :disabled="saving || loadingWarehouses || !!warehouseError"
             aria-label="统一入库仓库"
             placeholder="选一次，整单沿用"
             @change="(id: string) => applyWarehouse(id)"
@@ -53,7 +53,7 @@
         </el-form-item>
       </el-form>
       <div v-if="warehouseError" class="error" :class="{ 'field-error': attempted }" role="alert">
-        {{ warehouseError }} <el-button link @click="loadWarehouses">重新加载仓库</el-button>
+        {{ warehouseError }} <el-button link @click="retryWarehouses">重新加载仓库</el-button>
       </div>
       <div v-else-if="rows.length && (separateCount || (!defaultWarehouse && rows.some(row => row.warehouseId)))" class="warehouse-hint">
         <template v-if="defaultWarehouse && separateCount">
@@ -172,7 +172,7 @@
             :options="warehouseOptions"
             placeholder="选择仓库"
             filterable
-            :disabled="saving"
+            :disabled="saving || loadingWarehouses || !!warehouseError"
             aria-label="入库仓库"
           >
             <template #label="{ value }">{{ warehouseNames.get(value) || '请重新选仓' }}</template>
@@ -284,13 +284,12 @@ import { numericFields, amountLimit, numericError, amounts, fieldState, locateEr
 import { h, computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { usePurchaseStore } from '@/stores/purchase'
-import { CommonAPI } from '@/apis/common/api'
 import { PurchaseOrderAPI } from '@/apis/purchase/PurchaseBooking/order'
 import { purchaseSelectionRows } from '@/utils/purchaseEntry'
 import OperationPopTable from '@/components/operationpoptable/OperationPopTable.vue'
 import { takeOrder } from '@/views/sales/orderCopy'
 import PurchaseBatchResult from './PurchaseBatchResult.vue'
-import { useOrderWarehouse } from './useOrderWarehouse'
+import { usePurchaseWarehouses } from './usePurchaseWarehouses'
 import type { BatchOrder } from '@/utils/purchaseEntry'
 import SupplyLinks from '@/views/basicdata/SupplyLinks.vue'
 const router = useRouter(),
@@ -311,30 +310,23 @@ const header = reactive({
 const rows = ref<Row[]>(
   cached?.tableData.filter((row) => row.productName).map((row) => ({ ...row })) || []
 )
-const { defaultWarehouse, separateCount, isSeparate, restoreWarehouse, selectDefault, selectLine } =
-  useOrderWarehouse(() => rows.value)
+const { defaultWarehouse, separateCount, isSeparate, restoreWarehouse, selectDefault, selectLine,
+  warehouseNames, warehouseOptions, warehouseError, loadingWarehouses, loadWarehouses, retryWarehouses } =
+  usePurchaseWarehouses('booking', () => rows.value)
 restoreWarehouse(cached?.headerForm.defaultWarehouseId)
 const entry = ref<HTMLElement>()
 const locateError = () => focusError(entry)
 const savedPanel = ref<HTMLElement>()
 const attempted = ref(false)
-const loadingWarehouses = ref(false)
 const productsOpen = ref(false),
   writing = ref(false),
   submitting = ref(false),
-  error = ref(''),
-  warehouseError = ref('')
+  error = ref('')
 const {
   catalog, catalogError, loadingSupply, canManage, supplyRow, activeSupply, validSupplier,
   missingSuppliers, distinctGoods, commonSupplier, supplierOptions, coveredCount, supplierHint,
   loadSupply, applySupplier, selectSupplier, openSupply, choose, linking, saving
 } = usePurchaseSupply(rows, writing, error)
-const warehouses = ref<Array<{ id: string; name: string }>>([])
-// A line's filtered dropdown can still be closing when the order changes its warehouse.
-const warehouseNames = computed(() => new Map(warehouses.value.map(w => [w.id, w.name])))
-const warehouseOptions = computed(() =>
-  warehouses.value.map((w) => ({ value: w.id, label: w.name }))
-)
 const saved = ref<BatchOrder[]>([])
 const savedNumber = ref('')
 function orderNumber(index: number) {
@@ -371,8 +363,8 @@ const warehouseSummary = computed(() => {
   for (const row of rows.value) {
     counts.set(row.warehouseId, (counts.get(row.warehouseId) || 0) + 1)
   }
-  return warehouses.value.filter(w => counts.has(w.id))
-    .map(w => w.name + ' ' + counts.get(w.id) + ' 行').join('、')
+  return Array.from(counts).filter(([id]) => warehouseNames.value.has(id))
+    .map(([id, count]) => warehouseNames.value.get(id) + ' ' + count + ' 行').join('、')
 })
 const batchTotal = computed(() =>
   rows.value.reduce((sum, row) => round(sum + amounts(row).total), 0)
@@ -445,29 +437,6 @@ watch(
   },
   { deep: true }
 )
-async function loadWarehouses() {
-  loadingWarehouses.value = true
-  try {
-    warehouseError.value = ''
-    warehouses.value = (await CommonAPI.getWarehouseNameList('booking')).filter(w => w.id && w.name)
-    if (!warehouses.value.length) {
-      warehouseError.value = '暂无可用仓库，请先在仓库管理中添加仓库。'
-      return
-    }
-    if (defaultWarehouse.value)
-      defaultWarehouse.value = warehouses.value.find(w => w.id === defaultWarehouse.value?.id)
-    for (const row of rows.value) {
-      if (row.warehouseId && !warehouseNames.value.has(row.warehouseId)) {
-        row.warehouseId = null
-        row.warehouse = ''
-      }
-    }
-  } catch (e) {
-    warehouseError.value = e instanceof Error ? e.message : '仓库加载失败'
-  } finally {
-    loadingWarehouses.value = false
-  }
-}
 function addProducts(products: Row[]) {
   const start = rows.value.length
   if (start + products.length > 200) {
@@ -483,8 +452,9 @@ function addProducts(products: Row[]) {
   void loadSupply(rows.value.slice(start), preferred)
 }
 function applyWarehouse(id: string, row?: Row) {
-  const warehouse = warehouses.value.find(w => w.id === id)
-  if (saving.value || !warehouse) return
+  const name = warehouseNames.value.get(id)
+  if (saving.value || !name || loadingWarehouses.value || warehouseError.value) return
+  const warehouse = { id, name }
   if (row) selectLine(row, warehouse)
   else selectDefault(warehouse)
 }

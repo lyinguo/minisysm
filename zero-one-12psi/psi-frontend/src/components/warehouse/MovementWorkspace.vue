@@ -520,9 +520,11 @@ async function remove() {
     busy.value = false
   }
 }
-function takeTransfer() {
+function consumeTransfer() {
   if (counting.value) return
-  const sale = takeOrder('transfer', busy.value || dirty.value || !!id.value)
+  return takeOrder('transfer', busy.value || dirty.value || !!id.value || !!route.query.id)
+}
+function applyTransfer(sale: ReturnType<typeof consumeTransfer>) {
   if (!sale) return
   reset()
   saleOrigin.value = sale.id
@@ -533,24 +535,32 @@ function takeTransfer() {
     batch:'', mfd:null, serialText:'', batchEnabled:item.plan.batch, serialEnabled:item.plan.serial
   }))
 }
-usePageRevisit(takeTransfer)
+usePageRevisit(() => applyTransfer(consumeTransfer()))
 onMounted(async () => {
   reset()
+  const source = router.currentRoute.value
+  // Claim this navigation's handoff before awaiting options. A later visit owns its own copy.
+  const sale = consumeTransfer()
   busy.value = true
   try {
-    warehouses.value = unwrap(await http.get(`${base.value}/options`)).warehouses
-    if (typeof route.query.id === 'string') {
-      retryId.value = route.query.id
-      if (!counting.value && typeof route.query.fromSales === 'string') saleOrigin.value = route.query.fromSales
+    const options = unwrap(await http.get(`${base.value}/options`))
+    if (router.currentRoute.value !== source) return
+    warehouses.value = options.warehouses
+    if (typeof source.query.id === 'string') {
+      retryId.value = source.query.id
+      if (!counting.value && typeof source.query.fromSales === 'string') saleOrigin.value = source.query.fromSales
       await reload(retryId.value)
+    } else {
+      applyTransfer(sale)
     }
   } catch (e) {
+    if (router.currentRoute.value !== source) return
+    applyTransfer(sale)
     fail(e)
   } finally {
     busy.value = false
   }
-  if (!retryId.value) takeTransfer()
-  await loadList()
+  if (router.currentRoute.value === source) await loadList()
 })
 </script>
 

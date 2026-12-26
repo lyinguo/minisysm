@@ -7,17 +7,27 @@ import ElementPlus, { ElTreeSelect, ElSelectV2 } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import SalesOrder from './SalesOrder.vue'
 
-const { takeOrder, addSale } = vi.hoisted(() => ({takeOrder: vi.fn(), addSale: vi.fn()}))
+const { takeOrder, addSale, load } = vi.hoisted(() => ({
+  takeOrder: vi.fn(), addSale: vi.fn(), load: vi.fn().mockResolvedValue(true)
+}))
 
 vi.mock('@/stores/common', () => ({useCommonStore: () => ({
   orgTree: [{id: 'org', name: '测试组织'}], loadOrgTree: async () => undefined
 })}))
 vi.mock('../salesChoices', async () => {
   const { ref } = await import('vue')
-  return {useSalesChoices: () => ({
-    frame: ref('org'), loading: ref(false), error: ref(''), customers: ref([{id: 'buyer', name: '客户甲'}]),
-    warehouseOptions: ref([{value: 'room', label: '东仓'}]), load: async () => true
-  })}
+  return {useSalesChoices: () => {
+    const error = ref('')
+    return {
+      frame: ref('org'), loading: ref(false), error, customers: ref([{id: 'buyer', name: '客户甲'}]),
+      warehouseOptions: ref([{value: 'room', label: '东仓'}]),
+      load: async (frame: string) => {
+        const loaded = await load(frame)
+        error.value = loaded ? '' : '读取失败'
+        return loaded
+      }
+    }
+  }}
 })
 vi.mock('../orderCopy', () => ({takeOrder}))
 vi.mock('@/apis/sales/order', () => ({saleOrderApi: {addSale}}))
@@ -30,6 +40,48 @@ const Form = defineComponent({
 })
 
 describe('direct sales entry', () => {
+  it('keeps the source across a choices failure and never redirects a different tab on delayed save', async () => {
+    const pinia = createPinia()
+    const router = createRouter({history: createMemoryHistory(),
+      routes: ['/sales-order', '/sales-order-report', '/inventory-query'].map(path => ({path, component: {template: '<div />'}}))
+    })
+    await router.push('/sales-order')
+    takeOrder.mockReturnValueOnce({
+      id: 'source-order', number: 'XSDD-2', frame: 'org', customer: 'buyer',
+      items: [{id: 'item', goods: 'p', name: '水杯', number: 'SP-1', unit: '个', price: 20, tax: 0,
+        plan: {}, warehouse: 'room', available: 2}]
+    })
+    let finish!: (value: unknown) => void
+    addSale.mockClear().mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    // A real failed lookup sets an error before reporting false.
+    load.mockResolvedValueOnce(false)
+    const wrapper = mount(SalesOrder, {global: {plugins: [pinia, router, ElementPlus], stubs: {DocumentForm: Form}}})
+    try {
+      await flushPromises()
+      expect(wrapper.text()).toContain('来源订单 XSDD-2')
+      expect(wrapper.find('.order-items-empty').exists()).toBe(false)
+      await wrapper.findAll('button').find(b => b.text() === '重新加载客户和仓库')!.trigger('click')
+      await flushPromises()
+      expect(load).toHaveBeenLastCalledWith('org')
+      expect(wrapper.text()).toContain('水杯')
+      await wrapper.get('.sale-checkout .el-button--primary').trigger('click')
+      await flushPromises()
+      expect(addSale).toHaveBeenCalledWith(expect.objectContaining({
+        source: 'source-order', customer: 'buyer', frame: 'org',
+        items: [expect.objectContaining({source: 'item', warehouse: 'room', nums: 2})]
+      }))
+      await router.push('/inventory-query')
+      finish({code: 10000, data: {id:'sale-id', version:'v2', items:[{id:'saved-line'}]}})
+      await flushPromises()
+      expect(router.currentRoute.value.path).toBe('/inventory-query')
+      expect(wrapper.get('.sale-checkout .el-button--primary').text()).toBe('去核对销售单')
+      await router.push('/sales-order')
+      await wrapper.get('.sale-checkout .el-button--primary').trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.query.sale).toBe('sale-id')
+      expect(addSale).toHaveBeenCalledTimes(1)
+    } finally { wrapper.unmount() }
+  })
   it('hands an approved order to real review and can retry navigation without creating another sale', async () => {
     const pinia = createPinia()
     const router = createRouter({
@@ -43,7 +95,7 @@ describe('direct sales entry', () => {
       items: [{id: 'item', goods: 'p', name: '水杯', number: 'SP-1', unit: '个', price: 20, tax: 0,
         plan: {}, warehouse: 'room', available: 2}]
     })
-    addSale.mockResolvedValueOnce({code: 10000, data: {id: 'draft', version: 'reviewed', items: [{id: 'sale-line'}]}})
+    addSale.mockClear().mockResolvedValueOnce({code: 10000, data: {id: 'draft', version: 'reviewed', items: [{id: 'sale-line'}]}})
     const wrapper = mount(SalesOrder, {global: {plugins: [pinia, router, ElementPlus], stubs: {DocumentForm: Form}}})
     try {
       await flushPromises()

@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import ElementPlus, { ElSelectV2, ElMessageBox } from 'element-plus'
 import MovementWorkspace from './MovementWorkspace.vue'
+import * as orderCopy from '@/views/sales/orderCopy'
 import { validateMovement } from './movementValidation'
 
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
@@ -59,6 +60,22 @@ async function setup() {
 }
 
 describe('调拨与盘点', () => {
+  it('claims a transfer before loading options and ignores the old load after leaving', async () => {
+    const take = vi.spyOn(orderCopy, 'takeOrder')
+    let release!: (result: unknown) => void
+    http.get.mockReturnValueOnce(new Promise(resolve => { release = resolve }))
+    const { wrapper, router } = await setup()
+    try {
+      expect(take).toHaveBeenCalledExactlyOnceWith('transfer', false)
+      router.addRoute({path:'/inventory-query',component:{template:'<div />'}})
+      await router.push('/inventory-query')
+      release(result({warehouses:[]}))
+      await flushPromises()
+      expect(take).toHaveBeenCalledTimes(1)
+      expect(http.get).toHaveBeenCalledTimes(1)
+    } finally { wrapper.unmount() }
+  })
+
   it('guides the user from product choice through warehouse validation to posting',async () => {
     const {wrapper,click,choose} = await setup()
     try {
