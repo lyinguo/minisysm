@@ -10,7 +10,7 @@
     <p v-if="loadError" class="notice error" role="alert">库存加载失败，请点击刷新重试。</p>
     <p v-else class="notice">
       <strong>账面库存</strong> 包含待出库数量。销售可发量只算本组织和公共仓的剩余现货。
-      虚拟待入库仓表示尚无分仓记录，虚拟仓表示原仓资料缺失，均不能直接发货。
+      任一所选仓库的分项库存达到或低于阈值时会预警。虚拟仓只供标记，不能发货。
     </p>
 
     <NormalTable
@@ -26,7 +26,8 @@
           <template #default="{ row }">
             <div class="compact-stock">
               <strong>{{ row.name }} · {{ row.totalStock }} {{ row.unit }}</strong>
-              <StockLocations :warehouses="row.goodsWarehouses" :total="row.totalStock" :unit="row.unit" />
+              <StockLocations :warehouses="row.goodsWarehouses" :total="row.totalStock" :unit="row.unit"
+                              :service="row.service" :low-stock="row.lowStock" />
             </div>
           </template>
         </el-table-column>
@@ -34,10 +35,13 @@
         <el-table-column v-if="!compact" prop="totalStock" label="账面库存" width="110" />
         <el-table-column v-if="!compact" label="仓库分布" min-width="310" align="left">
           <template #default="{ row }">
-            <StockLocations :warehouses="row.goodsWarehouses" :total="row.totalStock" :unit="row.unit" />
+            <StockLocations :warehouses="row.goodsWarehouses" :total="row.totalStock" :unit="row.unit"
+                            :service="row.service" :low-stock="row.lowStock" />
           </template>
         </el-table-column>
-        <el-table-column prop="threshold" label="预警阈值" min-width="120px" />
+        <el-table-column prop="threshold" label="库存预警阈值" min-width="120px">
+          <template #default="{ row }">{{ row.service ? '不适用' : (row.threshold ?? '未设置') }}</template>
+        </el-table-column>
         <el-table-column prop="number" label="商品编号" min-width="160px" />
         <el-table-column prop="spec" label="规格型号" min-width="160px" />
         <el-table-column prop="categoryName" label="商品分类" min-width="120px" />

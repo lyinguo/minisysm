@@ -33,7 +33,13 @@ public class InventoryListDTO {
 
     @ExcelProperty(value = "预警阈值", index = 3)
     @ApiModelProperty(value = "预警阈值", example = "30")
-    private Integer threshold;
+    private BigDecimal threshold;
+
+    @ApiModelProperty(value = "服务项目不参与实物库存预警")
+    private Boolean service;
+
+    @ApiModelProperty(value = "当前仓库范围内是否有库存行达到预警阈值")
+    private Boolean lowStock;
 
     @ExcelProperty(value = "商品编号", index = 4)
     @ApiModelProperty(value = "商品编号", example = "0001")

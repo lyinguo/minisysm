@@ -18,6 +18,7 @@
 
     <div class="stock-range">
       <span>{{ rangeText }}</span>
+      <span>按商品、仓库和辅助属性分别结存。筛选单据类型后，结存仍包含其他出入库。</span>
       <el-button v-if="searchForm.startTime || searchForm.endTime" link type="primary" @click="clearDates">查全部日期</el-button>
     </div>
 
@@ -36,7 +37,7 @@
         width="90px"
       ></el-table-column>
 
-      <!-- 所属组�?-->
+      <!-- 所属组织 -->
       <el-table-column 
         prop="sourceData.frameData.name" 
         label="所属组织"
@@ -44,7 +45,7 @@
         width="90px"
       ></el-table-column>
 
-      <!-- 往来单�?-->
+      <!-- 往来单位 -->
       <el-table-column 
         prop="current.name" 
         label="往来单位"
@@ -76,7 +77,7 @@
         width="160px"
       ></el-table-column>
 
-      <!-- 辅助属�?-->
+      <!-- 辅助属性 -->
       <el-table-column 
         prop="attr" 
         label="辅助属性"
@@ -168,8 +169,8 @@
         </el-table-column>
       </el-table-column>
 
-      <!-- 汇总信�?-->
-      <el-table-column label="汇总" align="center">
+      <!-- 结存信息 -->
+      <el-table-column label="结存" align="center">
         <el-table-column 
           prop="balance.uct" 
           label="成本" 
@@ -219,12 +220,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted, computed } from 'vue'
+import { ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import GoodSearchForm from '@/components/goodSearchConpoent'
 import type { SearchFormData, GoodSearchConfig } from '@/components/goodSearchConpoent'
 import { WarehouseReportAPI } from '@/apis/report/warehouse'
 import { unwrapPage, downloadExportBlob } from '@/utils/reportMappers'
+import { stockValue, formatStockValue as formatNumber } from './stockValues'
 
 function mapDetailRow(item: Record<string, unknown>): TableRow {
   return {
@@ -246,19 +248,19 @@ function mapDetailRow(item: Record<string, unknown>): TableRow {
     warehouseData: { name: String(item.warehouseName ?? '') },
     unit: String(item.unit ?? ''),
     in: {
-      uct: Number(item.inUct) || 0,
-      uns: Number(item.inNums) || 0,
-      bct: Number(item.inBct) || 0
+      uct: stockValue(item.inUct),
+      uns: stockValue(item.inNums),
+      bct: stockValue(item.inBct)
     },
     out: {
-      uct: Number(item.outUct) || 0,
-      uns: Number(item.outNums) || 0,
-      bct: Number(item.outBct) || 0
+      uct: stockValue(item.outUct),
+      uns: stockValue(item.outNums),
+      bct: stockValue(item.outBct)
     },
     balance: {
-      uct: Number(item.balUct) || 0,
-      uns: Number(item.balUns) || 0,
-      bct: Number(item.balBct) || 0
+      uct: stockValue(item.balUct),
+      uns: stockValue(item.balUns),
+      bct: stockValue(item.balBct)
     }
   }
 }
@@ -308,9 +310,9 @@ interface Extension {
 }
 
 interface InOutBalance {
-  uct: number
-  uns: number
-  bct: number
+  uct: number | null
+  uns: number | null
+  bct: number | null
 }
 
 interface TableRow {
@@ -386,28 +388,6 @@ const pagination = reactive({
  * 导出相关数据
  */
 const exportFileName = ref('商品收发明细表')
-const exportDataList = computed(() => {
-  return tableData.value.map((row) => ({
-    '单据类型': row.extension?.type || '',
-    '所属组织': row.sourceData?.frameData?.name || '',
-    '往来单位': row.current?.name || '',
-    '单据时间': row.sourceData?.time || '',
-    '单据编号': row.sourceData?.number || '',
-    '商品名称': row.goodsData?.name || '',
-    '辅助属性': row.attr || '',
-    '仓库': row.warehouseData?.name || '',
-    '单位': row.unit || '',
-    '入库-成本': row.in?.uct || 0,
-    '入库-数量': row.in?.uns || 0,
-    '入库-总成本': row.in?.bct || 0,
-    '出库-成本': row.out?.uct || 0,
-    '出库-数量': row.out?.uns || 0,
-    '出库-总成本': row.out?.bct || 0,
-    '汇总-成本': row.balance?.uct || 0,
-    '汇总-数量': row.balance?.uns || 0,
-    '汇总-总成本': row.balance?.bct || 0
-  }))
-})
 
 const rangeText = ref('')
 function clearDates() {
@@ -508,18 +488,12 @@ function getCurrentDate(): string {
   return `${year}-${month}-${day}`
 }
 
-/**
- * 格式化数字
- */
-function formatNumber(value: number | undefined | null): string {
-  if (value === undefined || value === null) return '-'
-  return value.toFixed(2)
-}
 </script>
 
 <style scoped lang="scss">
 .stock-range {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   align-items: center;
   min-height: 36px;

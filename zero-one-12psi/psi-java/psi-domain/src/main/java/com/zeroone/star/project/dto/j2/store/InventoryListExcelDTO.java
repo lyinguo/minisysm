@@ -37,7 +37,7 @@ public class InventoryListExcelDTO {
 
     @ExcelProperty(value = "预警阈值", index = 4)
     @ApiModelProperty(value = "预警阈值")
-    private Integer threshold;
+    private BigDecimal threshold;
 
     @ExcelProperty(value = "商品编号", index = 5)
     @ApiModelProperty(value = "商品编号")

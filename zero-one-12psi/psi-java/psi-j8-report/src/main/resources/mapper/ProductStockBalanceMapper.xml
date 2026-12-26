@@ -3,8 +3,16 @@
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.zeroone.star.report.mapper.ProductStockBalanceMapper">
 
+    <!-- 成本来自过账流水。无对应成本凭证的旧采购入库只能按当时进价计入，销售价不能代替成本。 -->
+    <sql id="costAmount">
+        SUM(CASE WHEN ri.direction = 1 THEN 1 ELSE -1 END *
+            COALESCE(s.bct, CASE WHEN ri.type IN ('buy', 'bre', 'entry', 'extry', 'swapEnter', 'swapOut')
+                                 THEN ri.price * ri.nums END))
+    </sql>
+
     <sql id="whereCore">
         FROM room_info ri
+        LEFT JOIN summary s ON s.pid = ri.id
         JOIN room r           ON ri.pid = r.id
         JOIN goods g          ON r.goods = g.id
         LEFT JOIN warehouse w ON r.warehouse = w.id
@@ -32,15 +40,15 @@
         g.spec   AS specification,   -- 若字段不是 spec，请改成实际列
         g.unit   AS unit,
         SUM(CASE WHEN ri.direction = 1 THEN ri.nums ELSE -ri.nums END)                       AS totalQuantity,
-        SUM(ri.price * (CASE WHEN ri.direction = 1 THEN ri.nums ELSE -ri.nums END))          AS totalAmount,
+        <include refid="costAmount"/>          AS totalAmount,
         CASE
         WHEN SUM(CASE WHEN ri.direction = 1 THEN ri.nums ELSE -ri.nums END) = 0 THEN 0
-        ELSE SUM(ri.price * (CASE WHEN ri.direction = 1 THEN ri.nums ELSE -ri.nums END))
+        ELSE <include refid="costAmount"/>
         /  SUM(CASE WHEN ri.direction = 1 THEN ri.nums ELSE -ri.nums END)
         END AS avgCost
         <include refid="whereCore"/>
         GROUP BY g.id
-        ORDER BY g.name
+        ORDER BY g.name, g.id
     </select>
 
     <!-- 商品层不分页（导出） -->
@@ -52,15 +60,15 @@
         g.spec   AS specification,
         g.unit   AS unit,
         SUM(CASE WHEN ri.direction = 1 THEN ri.nums ELSE -ri.nums END)                       AS totalQuantity,
-        SUM(ri.price * (CASE WHEN ri.direction = 1 THEN ri.nums ELSE -ri.nums END))          AS totalAmount,
+        <include refid="costAmount"/>          AS totalAmount,
         CASE
         WHEN SUM(CASE WHEN ri.direction = 1 THEN ri.nums ELSE -ri.nums END) = 0 THEN 0
-        ELSE SUM(ri.price * (CASE WHEN ri.direction = 1 THEN ri.nums ELSE -ri.nums END))
+        ELSE <include refid="costAmount"/>
         /  SUM(CASE WHEN ri.direction = 1 THEN ri.nums ELSE -ri.nums END)
         END AS avgCost
         <include refid="whereCore"/>
         GROUP BY g.id
-        ORDER BY g.name
+        ORDER BY g.name, g.id
     </select>
 
     <!-- 明细层（商品 × 仓库） -->
@@ -70,10 +78,10 @@
         r.warehouse AS warehouseId,
         w.name AS warehouseName,
         SUM(CASE WHEN ri.direction = 1 THEN ri.nums ELSE -ri.nums END) AS quantity,
-        SUM(ri.price * (CASE WHEN ri.direction = 1 THEN ri.nums ELSE -ri.nums END)) AS amount,
+        <include refid="costAmount"/> AS amount,
         CASE
         WHEN SUM(CASE WHEN ri.direction = 1 THEN ri.nums ELSE -ri.nums END) = 0 THEN 0
-        ELSE SUM(ri.price * (CASE WHEN ri.direction = 1 THEN ri.nums ELSE -ri.nums END))
+        ELSE <include refid="costAmount"/>
         / SUM(CASE WHEN ri.direction = 1 THEN ri.nums ELSE -ri.nums END)
         END AS cost
         <include refid="whereCore"/>
@@ -82,6 +90,6 @@
             #{gid}
         </foreach>
         GROUP BY r.goods, r.warehouse
-        ORDER BY w.name
+        ORDER BY w.name, r.warehouse
     </select>
 </mapper>

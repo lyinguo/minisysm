@@ -2,7 +2,6 @@ package com.zeroone.star.project.dto.j2.store;
 
 import com.alibaba.excel.annotation.ExcelProperty;
 import com.alibaba.excel.annotation.write.style.ColumnWidth;
-import com.zeroone.star.project.components.easyexcel.LocalDateConverter;
 import io.swagger.annotations.ApiModel;
 import io.swagger.annotations.ApiModelProperty;
 import lombok.Data;
@@ -22,7 +21,7 @@ public class BatchDetailDTO {
     @ApiModelProperty(value = "所属组织", example = "默认组织")
     private String frame;
 
-    @ExcelProperty(value = "操作时间", index = 2, converter = LocalDateConverter.class)
+    @ExcelProperty(value = "操作时间", index = 2)
     @ColumnWidth(20)
     @ApiModelProperty(value = "操作时间", example = "2025-10-13")
     private String time;

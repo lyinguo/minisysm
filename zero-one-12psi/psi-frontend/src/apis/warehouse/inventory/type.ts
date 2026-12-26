@@ -29,6 +29,8 @@ export interface PageDTO<T = any> {
  * 库存列表对象
  */
 export interface InventoryList {
+  service?: boolean
+  lowStock?: boolean
   /**
    * 商品辅助属性信息
    */
@@ -76,7 +78,7 @@ export interface InventoryList {
   /**
    * 预警阈值
    */
-  threshold?: number
+  threshold?: number | null
   /**
    * 库存数量
    */

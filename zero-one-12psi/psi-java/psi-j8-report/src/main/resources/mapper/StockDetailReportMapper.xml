@@ -6,52 +6,52 @@
     <!-- 分页和下载始终使用当前数据源，期初仅包含选定仓库在起始日之前的结存。 -->
     <sql id="movements">
         WITH
-        G AS (
-        SELECT DISTINCT s.goods
-        FROM `summary` s
-        JOIN `goods` g ON g.id = s.goods
-        WHERE 1=1
-        <if test="query.startTime != null">
-            AND s.`time` &gt;= CONCAT(#{query.startTime}, ' 00:00:00')
-        </if>
-        <if test="query.endTime != null">
-            AND s.`time` &lt; DATE_ADD(#{query.endTime}, INTERVAL 1 DAY)
-        </if>
-        <if test="query.mold != null and query.mold.size() &gt; 0">
-            AND s.type IN
-            <foreach collection="query.mold" item="tp" open="(" separator="," close=")">
-                #{tp}
-            </foreach>
-        </if>
-        <if test="query.goods != null and query.goods != ''">
-            AND g.name LIKE CONCAT('%', #{query.goods}, '%')
-        </if>
-        <if test="query.warehouse != null and query.warehouse.size() &gt; 0">
-            AND s.warehouse IN
-            <foreach collection="query.warehouse" item="wid" open="(" separator="," close=")">
-                #{wid}
-            </foreach>
-        </if>
+        <!-- 先按商品、仓库和辅助属性累计所有已过账单据，再筛选单据类型和日期。
+             同一时间按过账顺序计算，避免跨页重新开始和销售单筛选丢失之前的入库。 -->
+        ledger AS (
+            SELECT s.*, COALESCE(s.attr, '') AS attrKey, p.sequence AS posted,
+                SUM(IF(s.direction = 1, s.nums, -s.nums)) OVER running AS qtyAfter,
+                SUM(IF(s.direction = 1, s.bct, -s.bct)) OVER running AS costAfter
+            FROM summary s
+            JOIN goods g ON g.id = s.goods
+            LEFT JOIN psi_stock_posting_order p ON p.movement_id = s.id
+            WHERE 1 = 1
+            <if test="query.endTime != null">
+                AND s.time &lt; DATE_ADD(#{query.endTime}, INTERVAL 1 DAY)
+            </if>
+            <if test="query.goods != null and query.goods != ''">
+                AND g.name LIKE CONCAT('%', #{query.goods}, '%')
+            </if>
+            <if test="query.warehouse != null and query.warehouse.size() &gt; 0">
+                AND s.warehouse IN
+                <foreach collection="query.warehouse" item="wid" open="(" separator="," close=")">#{wid}</foreach>
+            </if>
+            WINDOW running AS (
+                PARTITION BY s.goods, s.warehouse, COALESCE(s.attr, '')
+                ORDER BY s.time, p.sequence, s.id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+            )
         ),
-
-        OPENING AS (
-        SELECT goods,
-               SUM(IF(direction = 1, bct, -bct)) / NULLIF(SUM(IF(direction = 1, nums, -nums)), 0) AS balUct,
-               SUM(IF(direction = 1, nums, -nums)) AS balUns,
-               SUM(IF(direction = 1, bct, -bct)) AS balBct
-        FROM `summary`
-        WHERE goods IN (SELECT goods FROM G)
-        <choose>
-            <when test="query.startTime != null">AND `time` &lt; #{query.startTime}</when>
-            <otherwise>AND 1 = 0</otherwise>
-        </choose>
-        <if test="query.warehouse != null and query.warehouse.size() &gt; 0">
-            AND warehouse IN
-            <foreach collection="query.warehouse" item="wid" open="(" separator="," close=")">
-                #{wid}
-            </foreach>
-        </if>
-        GROUP BY goods
+        visible AS (
+            SELECT * FROM ledger
+            WHERE 1 = 1
+            <if test="query.startTime != null">
+                AND time &gt;= #{query.startTime}
+            </if>
+            <if test="query.mold != null and query.mold.size() &gt; 0">
+                AND type IN
+                <foreach collection="query.mold" item="tp" open="(" separator="," close=")">#{tp}</foreach>
+            </if>
+        ),
+        opening AS (
+            SELECT goods, warehouse, attrKey,
+                SUM(IF(direction = 1, nums, -nums)) AS qty,
+                SUM(IF(direction = 1, bct, -bct)) AS cost
+            FROM ledger
+            <choose>
+                <when test="query.startTime != null">WHERE time &lt; #{query.startTime}</when>
+                <otherwise>WHERE 1 = 0</otherwise>
+            </choose>
+            GROUP BY goods, warehouse, attrKey
         ),
         DETAIL AS (
         SELECT
@@ -73,12 +73,12 @@
         s.`time` AS `time`,
         s.goods AS goodsId,
         g.name AS goodsName,
-        s.attr AS attr,
+        s.attrKey AS attr,
         s.warehouse AS warehouseId,
         w.name AS warehouseName,
         s.batch AS batch,
         s.mfd AS mfd,
-        COALESCE(bi.unit, bri.unit, si.unit, sri.unit, eni.unit, exi.unit, spi.unit, g.unit) AS unit,
+        g.unit AS unit,
         s.price AS price,
         CASE WHEN s.direction=1 THEN s.uct END AS inUct,
         CASE WHEN s.direction=1 THEN s.nums END AS inNums,
@@ -86,56 +86,26 @@
         CASE WHEN s.direction=0 THEN s.uct END AS outUct,
         CASE WHEN s.direction=0 THEN s.nums END AS outNums,
         CASE WHEN s.direction=0 THEN s.bct END AS outBct,
-        CASE WHEN s.balance IS NOT NULL AND TRIM(s.balance) != '' AND JSON_VALID(s.balance) = 1 THEN CAST(JSON_UNQUOTE(JSON_EXTRACT(s.balance,'$.uct')) AS DECIMAL(16,4)) ELSE 0 END AS balUct,
-        CASE WHEN s.balance IS NOT NULL AND TRIM(s.balance) != '' AND JSON_VALID(s.balance) = 1 THEN CAST(JSON_UNQUOTE(JSON_EXTRACT(s.balance,'$.uns')) AS DECIMAL(16,4)) ELSE 0 END AS balUns,
-        CASE WHEN s.balance IS NOT NULL AND TRIM(s.balance) != '' AND JSON_VALID(s.balance) = 1 THEN CAST(JSON_UNQUOTE(JSON_EXTRACT(s.balance,'$.bct')) AS DECIMAL(16,4)) ELSE 0 END AS balBct,
+        CASE WHEN s.qtyAfter = 0 THEN 0 ELSE s.costAfter / s.qtyAfter END AS balUct,
+        s.qtyAfter AS balUns,
+        s.costAfter AS balBct,
         COALESCE(b.supplier, en.supplier, br.supplier, se.customer, sr.customer, ex.customer) AS partnerId,
         COALESCE(sup.name, cus.name) AS partnerName,
         f.name AS frameName,
-        1 AS ord
-        FROM `summary` s
+        1 AS ord, s.posted, s.id AS movementId
+        FROM visible s
         LEFT JOIN `goods` g ON g.id = s.goods
         LEFT JOIN `warehouse` w ON w.id = s.warehouse
         LEFT JOIN `buy` b ON s.type='buy' AND b.id = s.class
-        LEFT JOIN `buy_info` bi ON s.type='buy' AND bi.id = s.info
         LEFT JOIN `bre` br ON s.type='bre' AND br.id = s.class
-        LEFT JOIN `bre_info` bri ON s.type='bre' AND bri.id = s.info
         LEFT JOIN `sell` se ON s.type='sell' AND se.id = s.class
-        LEFT JOIN `sell_info` si ON s.type='sell' AND si.id = s.info
         LEFT JOIN `sre` sr ON s.type='sre' AND sr.id = s.class
-        LEFT JOIN `sre_info` sri ON s.type='sre' AND sri.id = s.info
         LEFT JOIN `entry` en ON s.type='entry' AND en.id = s.class
-        LEFT JOIN `entry_info` eni ON s.type='entry' AND eni.id = s.info
         LEFT JOIN `extry` ex ON s.type='extry' AND ex.id = s.class
-        LEFT JOIN `extry_info` exi ON s.type='extry' AND exi.id = s.info
         LEFT JOIN `swap` sw ON (s.type IN ('swapOut','swapEnter') AND sw.id = s.class)
-        LEFT JOIN `swap_info` spi ON (s.type IN ('swapOut','swapEnter') AND spi.id = s.info)
         LEFT JOIN frame f ON f.id = COALESCE(b.frame, br.frame, se.frame, sr.frame, en.frame, ex.frame, sw.frame)
         LEFT JOIN `supplier` sup ON sup.id = COALESCE(b.supplier, en.supplier, br.supplier)
         LEFT JOIN `customer` cus ON cus.id = COALESCE(se.customer, sr.customer, ex.customer)
-        WHERE 1=1
-        <if test="query.startTime != null">
-            AND s.`time` &gt;= CONCAT(#{query.startTime}, ' 00:00:00')
-        </if>
-        <if test="query.endTime != null">
-            AND s.`time` &lt; DATE_ADD(#{query.endTime}, INTERVAL 1 DAY)
-        </if>
-        <if test="query.mold != null and query.mold.size() &gt; 0">
-            AND s.type IN
-            <foreach collection="query.mold" item="tp" open="(" separator="," close=")">
-                #{tp}
-            </foreach>
-        </if>
-        <if test="query.goods != null and query.goods != ''">
-            AND g.name LIKE CONCAT('%', #{query.goods}, '%')
-        </if>
-        <if test="query.warehouse != null and query.warehouse.size() &gt; 0">
-            AND s.warehouse IN
-            <foreach collection="query.warehouse" item="wid" open="(" separator="," close=")">
-                #{wid}
-            </foreach>
-        </if>
-        AND s.goods IN (SELECT goods FROM G)
         ),
 
         OPENING_ROWS AS (
@@ -144,19 +114,20 @@
         '期初余额' AS typeName,
         NULL AS billId, NULL AS billDetailId, NULL AS number, NULL AS `time`,
         g.goods AS goodsId, gd.name AS goodsName,
-        NULL AS attr, NULL AS warehouseId, NULL AS warehouseName,
+        g.attrKey AS attr, g.warehouse AS warehouseId, w.name AS warehouseName,
         NULL AS batch, NULL AS mfd,
         gd.unit AS unit,
         NULL AS price,
         NULL AS inUct, NULL AS inNums, NULL AS inBct,
         NULL AS outUct, NULL AS outNums, NULL AS outBct,
-        COALESCE(o.balUct,0) AS balUct,
-        COALESCE(o.balUns,0) AS balUns,
-        COALESCE(o.balBct,0) AS balBct,
+        COALESCE(o.cost / NULLIF(o.qty, 0), 0) AS balUct,
+        COALESCE(o.qty,0) AS balUns,
+        COALESCE(o.cost,0) AS balBct,
         NULL AS partnerId, NULL AS partnerName, NULL AS frameName,
-        0 AS ord
-        FROM G g
-        LEFT JOIN OPENING o ON o.goods = g.goods
+        0 AS ord, NULL AS posted, NULL AS movementId
+        FROM (SELECT DISTINCT goods, warehouse, attrKey FROM visible) g
+        LEFT JOIN opening o ON o.goods = g.goods AND o.warehouse &lt;=> g.warehouse AND o.attrKey = g.attrKey
+        LEFT JOIN warehouse w ON w.id = g.warehouse
         LEFT JOIN `goods` gd ON gd.id = g.goods
         )
 
@@ -166,7 +137,7 @@
         UNION ALL
         SELECT * FROM DETAIL
         ) Z
-        ORDER BY Z.goodsName, Z.ord, Z.`time` IS NULL, Z.`time`, Z.number, Z.billDetailId
+        ORDER BY Z.goodsName, Z.goodsId, Z.warehouseId, Z.attr, Z.ord, Z.time, Z.posted, Z.movementId
     </sql>
 
     <select id="pageQuery" resultType="com.zeroone.star.project.vo.j8.report.StockDetailReportVO">

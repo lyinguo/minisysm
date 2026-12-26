@@ -233,7 +233,8 @@ public class InventoryQueryServiceImpl implements IInventoryQueryService {
                 InventoryListExcelDTO exportDTO = new InventoryListExcelDTO();
                 BeanUtils.copyProperties(inventory, exportDTO);
                 BigDecimal total = inventory.getTotalStock() == null ? BigDecimal.ZERO : inventory.getTotalStock();
-                exportDTO.setWarehouseName(total.signum() == 0 ? "虚拟待入库仓" : "虚拟仓 · 待核实");
+                exportDTO.setWarehouseName(Boolean.TRUE.equals(inventory.getService()) ? "服务项目（无实物库存）"
+                        : total.signum() == 0 ? "虚拟待入库仓" : "虚拟仓 · 待核实");
                 exportDTO.setStockNum(total);
                 exportList.add(exportDTO);
             } else {
@@ -295,9 +296,6 @@ public class InventoryQueryServiceImpl implements IInventoryQueryService {
         // 处理数据并设置默认值
         if (inventoryDetailDTOS != null) {
             for (InventoryDetailExcelDTO dto : inventoryDetailDTOS) {
-                // 设置所属组织
-//                dto.setName(userHolder != null && userHolder.getCurrentUser() != null && userHolder.getCurrentUser().getFrameName() != null ? userHolder.getCurrentUser().getFrameName() : "默认组织");
-                dto.setName("默认组织");
                 // 确保其他必要字段不为空
                 if (dto.getType() == null) {
                     dto.setType("");

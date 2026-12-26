@@ -7,7 +7,7 @@
         SELECT
             s.id AS id,
             s.number AS serialNumber,
-            s.state AS state,
+            CAST(s.state AS SIGNED) AS state,
             s.warehouse AS warehouseId,
             s.goods AS goodsId,
             s.batch AS batchId,

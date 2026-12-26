@@ -11,105 +11,57 @@
     -->
     <select id="getBatchDetail" resultType="com.zeroone.star.project.dto.j2.store.BatchDetailDTO"
             parameterType="com.zeroone.star.project.query.j2.store.BatchDetailQuery">
-        SELECT
-        bi.pid AS pid,                   <!-- 批次唯一标识 -->
-        MAX(r.time) AS time,           <!-- 操作时间（取最新） -->
-        <!-- 将英文类型转换为中文显示 -->
+        SELECT bi.pid, f.name AS frame, r.lastTime AS time,
+        COALESCE(b.number, br.number, se.number, sr.number, en.number, ex.number, sw.number) AS number,
+        CASE bi.direction WHEN 0 THEN '减少' WHEN 1 THEN '增加' END AS info,
+        bi.nums,
         CASE bi.type
-        WHEN 'entry' THEN '其他入库单'
-        WHEN 'extry' THEN '其他出库单'
-        WHEN 'swapOut' THEN '调拨单-出'
-        WHEN 'swapEnter' THEN '调拨单-入'
-        WHEN 'buy' THEN '采购单'
-        WHEN 'bre' THEN '采购退货单'
-        WHEN 'sell' THEN '销售单'
-        WHEN 'sre' THEN '销售退货单'
-        ELSE bi.type
-        END AS type,                <!-- 单据类型（中文显示） -->
-        <!-- 根据单据类型动态查询对应的单据编号-->
-        CASE
-        WHEN bi.type = 'entry' THEN (SELECT number FROM entry WHERE id = bi.class)
-        WHEN bi.type = 'extry' THEN (SELECT number FROM extry WHERE id = bi.class)
-        WHEN bi.type = 'swap' THEN (SELECT number FROM swap WHERE id = bi.class)
-        WHEN bi.type = 'swapOut' THEN (SELECT number FROM swap WHERE id = bi.class)
-        WHEN bi.type = 'swapEnter' THEN (SELECT number FROM swap WHERE id = bi.class)
-        WHEN bi.type = 'sell' THEN (SELECT number FROM sell WHERE id = bi.class)
-        WHEN bi.type = 'sre' THEN (SELECT number FROM sre WHERE id = bi.class)
-        WHEN bi.type = 'buy' THEN (SELECT number FROM buy WHERE id = bi.class)
-        WHEN bi.type = 'bre' THEN (SELECT number FROM bre WHERE id = bi.class)
-        ELSE ''
-        END AS number,                  <!-- 单据编号 -->
-        <!-- 方向转换为可读描述 -->
-        CASE bi.direction
-        WHEN 0 THEN '减少'           <!-- 出方向 -->
-        WHEN 1 THEN '增加'           <!-- 入方向 -->
-        ELSE ''
-        END AS info,                    <!-- 操作类型描述 -->
-        bi.nums AS nums                 <!-- 操作数量 -->
-        FROM
-        batch_info bi                <!-- 批次信息表 -->
-        LEFT JOIN
-        record r ON ((bi.type = 'swapOut' OR bi.type = 'swapEnter' OR bi.type = 'swap') AND r.type = 'swap' AND bi.class = r.source) OR
-                      (bi.type NOT IN ('swapOut', 'swapEnter', 'swap') AND bi.type = r.type AND bi.class = r.source)  <!-- 关联操作记录表 -->
-        LEFT JOIN
-        batch b ON bi.pid = b.id     <!-- 关联批次主表，用于仓库筛选 -->
-        WHERE
-        <if test="batchDetailQuery.pid != null and batchDetailQuery.pid.size() > 0">
-            bi.pid IN
-            <foreach collection="batchDetailQuery.pid" item="pidValue" open="(" close=")" separator=",">
-                #{pidValue}
-            </foreach>
-        </if>
-
-        <!-- 单据类型过滤条件 -->
+            WHEN 'buy' THEN '采购单'
+            WHEN 'sell' THEN '销售单'
+            WHEN 'bre' THEN '采购退货单'
+            WHEN 'sre' THEN '销售退货单'
+            WHEN 'swap' THEN '调拨单'
+            WHEN 'swapEnter' THEN '调拨单-入'
+            WHEN 'swapOut' THEN '调拨单-出'
+            WHEN 'entry' THEN '其他入库单'
+            WHEN 'extry' THEN '其他出库单'
+            ELSE bi.type
+        END AS type
+        FROM batch_info bi
+        JOIN batch batchRow ON batchRow.id=bi.pid
+        LEFT JOIN buy b ON bi.type='buy' AND b.id=bi.class
+        LEFT JOIN bre br ON bi.type='bre' AND br.id=bi.class
+        LEFT JOIN sell se ON bi.type='sell' AND se.id=bi.class
+        LEFT JOIN sre sr ON bi.type='sre' AND sr.id=bi.class
+        LEFT JOIN entry en ON bi.type='entry' AND en.id=bi.class
+        LEFT JOIN extry ex ON bi.type='extry' AND ex.id=bi.class
+        LEFT JOIN swap sw ON bi.type IN ('swap','swapEnter','swapOut') AND sw.id=bi.class
+        LEFT JOIN frame f ON f.id=COALESCE(b.frame, br.frame, se.frame, sr.frame, en.frame, ex.frame, sw.frame)
+        <!-- 先确定每张单据的操作时间，再筛选日期，以免选中同一张单的早期操作或合并同数量的多行。 -->
+        LEFT JOIN (
+            SELECT source, type, MAX(time) AS lastTime
+            FROM record
+            GROUP BY source, type
+        ) r ON r.source=bi.class AND r.type=IF(bi.type IN ('swapOut','swapEnter'), 'swap', bi.type)
+        WHERE bi.pid IN
+        <foreach collection="batchDetailQuery.pid" item="pid" open="(" close=")" separator=",">#{pid}</foreach>
         <if test="batchDetailQuery.type != null and batchDetailQuery.type.size() > 0">
             AND bi.type IN
-            <foreach collection="batchDetailQuery.type" item="typeValue" open="(" close=")" separator=",">
-                #{typeValue}
-            </foreach>
+            <foreach collection="batchDetailQuery.type" item="type" open="(" close=")" separator=",">#{type}</foreach>
         </if>
-
-        <!-- 时间范围过滤条件 -->
-        <if test="batchDetailQuery.startTime != null">
-            AND r.time >= STR_TO_DATE(#{batchDetailQuery.startTime}, '%Y-%m-%d')
+        <if test="batchDetailQuery.startTime != null and batchDetailQuery.startTime != ''">
+            AND r.lastTime >= #{batchDetailQuery.startTime}
         </if>
-        <if test="batchDetailQuery.endTime != null">
-            AND r.time &lt;= STR_TO_DATE(#{batchDetailQuery.endTime}, '%Y-%m-%d')
+        <if test="batchDetailQuery.endTime != null and batchDetailQuery.endTime != ''">
+            AND r.lastTime &lt; DATE_ADD(DATE(#{batchDetailQuery.endTime}), INTERVAL 1 DAY)
         </if>
-
-        <!-- 仓库ID过滤条件 -->
         <if test="batchDetailQuery.warehouseIds != null and batchDetailQuery.warehouseIds.size() > 0">
-            AND b.warehouse IN
-            <foreach collection="batchDetailQuery.warehouseIds" item="warehouseId" open="(" close=")" separator=",">
-                #{warehouseId}
-            </foreach>
+            AND batchRow.warehouse IN
+            <foreach collection="batchDetailQuery.warehouseIds" item="wid" open="(" close=")" separator=",">#{wid}</foreach>
         </if>
-        <!-- 单据编号模糊查询条件 -->
         <if test="batchDetailQuery.number != null and batchDetailQuery.number != ''">
-            AND (
-                (bi.type = 'entry' AND (SELECT number FROM entry WHERE id = bi.class) LIKE CONCAT('%', #{batchDetailQuery.number}, '%')) OR
-                (bi.type = 'extry' AND (SELECT number FROM extry WHERE id = bi.class) LIKE CONCAT('%', #{batchDetailQuery.number}, '%')) OR
-                ((bi.type = 'swap' OR bi.type = 'swapOut' OR bi.type = 'swapEnter') AND (SELECT number FROM swap WHERE id = bi.class) LIKE CONCAT('%', #{batchDetailQuery.number}, '%')) OR
-                (bi.type = 'sell' AND (SELECT number FROM sell WHERE id = bi.class) LIKE CONCAT('%', #{batchDetailQuery.number}, '%')) OR
-                (bi.type = 'sre' AND (SELECT number FROM sre WHERE id = bi.class) LIKE CONCAT('%', #{batchDetailQuery.number}, '%')) OR
-                (bi.type = 'buy' AND (SELECT number FROM buy WHERE id = bi.class) LIKE CONCAT('%', #{batchDetailQuery.number}, '%')) OR
-                (bi.type = 'bre' AND (SELECT number FROM bre WHERE id = bi.class) LIKE CONCAT('%', #{batchDetailQuery.number}, '%'))
-            )
+            AND COALESCE(b.number, br.number, se.number, sr.number, en.number, ex.number, sw.number) LIKE CONCAT('%', #{batchDetailQuery.number}, '%')
         </if>
-
-        <!-- 分组条件，确保每一条记录代表一个唯一的批次操作 -->
-        GROUP BY
-        bi.pid,
-        bi.type,
-        bi.class,
-        number,
-        bi.direction,
-        bi.nums
-
-        <!-- 按操作时间倒序排列，最新操作在前 -->
-        ORDER BY
-        time DESC
+        ORDER BY r.lastTime DESC, bi.id DESC
     </select>
-
-
 </mapper>

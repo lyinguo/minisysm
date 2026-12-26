@@ -63,7 +63,7 @@
             </if>
 
             <!-- 仅在有批次号/生产日期/预警筛选时要求 batch 表有记录 -->
-            AND g.batch = 1
+            AND g.batch = 1 AND COALESCE(g.type, 0) != 1
             <if test="(query.batchNumber != null and query.batchNumber != '') or query.productDate != null or (query.batchState != null and query.batchState == 1)">
             AND EXISTS (
                 SELECT 1 FROM batch b

@@ -6,6 +6,7 @@
  * @FilePath: \psi-frontend\src\apis\warehouse\batch\index.ts
  * @Description: 仓库管理-批次查询接口
  */
+import { stringify } from 'qs'
 import { useHttp, type RequestCallback } from '@/plugins/http'
 import type {
   PageDTO,
@@ -18,6 +19,7 @@ import type {
 
 const currBaseUrl = '/j2-store/batch'
 const http = useHttp()
+const paramsSerializer = { serialize: (params: Record<string, unknown>) => stringify(params, { arrayFormat: 'repeat' }) }
 
 // 通用请求处理函数（JSON 接口）
 const handleRequest = async <T>(
@@ -98,6 +100,7 @@ export const getBatchList = async (
 ) => {
   return handleRequest(
     http.get<PageDTO<BatchDTO>>(`${currBaseUrl}/list`, params, {
+      paramsSerializer,
       showLoading: true
     }),
     success,
@@ -118,6 +121,7 @@ export const getBatchDetailList = async (
 ) => {
   return handleRequest(
     http.get<DetailPageDTO<BatchDetailDTO>>(`${currBaseUrl}/detail`, params, {
+      paramsSerializer,
       showLoading: true
     }),
     success,
@@ -138,6 +142,7 @@ export const exportBatchExcel = async (
 ) => {
   return handleBlobExport(
     http.getFile(`${currBaseUrl}/export`, params, {
+      paramsSerializer,
       showLoading: true,
       responseType: 'blob',
       timeout: 600000
@@ -157,6 +162,7 @@ export const exportBatchDetailExcel = async (
 ) => {
   return handleBlobExport(
     http.getFile(`${currBaseUrl}/exportDetail`, params, {
+      paramsSerializer,
       showLoading: true,
       responseType: 'blob',
       timeout: 600000

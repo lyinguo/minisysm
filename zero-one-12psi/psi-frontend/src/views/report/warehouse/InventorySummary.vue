@@ -139,7 +139,7 @@
 
     <!-- 统计信息 -->
     <div class="table-summary">
-      <span>总成本：{{ formatNumber(totalCost) }}</span>
+      <span>本页库存总成本 {{ formatNumber(totalCost) }}</span>
     </div>
   </div>
 </template>
@@ -151,6 +151,7 @@ import GoodSearchForm from '@/components/goodSearchConpoent'
 import type { SearchFormData, GoodSearchConfig } from '@/components/goodSearchConpoent'
 import { WarehouseReportAPI } from '@/apis/report/warehouse'
 import { unwrapPage, downloadExportBlob } from '@/utils/reportMappers'
+import { stockValue, formatStockValue as formatNumber } from './stockValues'
 
 /**
  * 类型定义
@@ -164,9 +165,9 @@ interface GoodsData {
 }
 
 interface WarehouseBalance {
-  uct: number  // 单位成本
-  uns: number  // 数量
-  bct: number  // 总成本
+  uct: number | null  // 单位成本
+  uns: number | null  // 数量
+  bct: number | null  // 总成本
 }
 
 interface TableRow {
@@ -200,7 +201,7 @@ const searchConfig: GoodSearchConfig = {
   showBillDate: false,
   showArrivalDate: false,
   customFields: [
-    { key: 'time', type: 'date', label: '日期' }
+    { key: 'time', type: 'date', label: '截至日期' }
   ]
 }
 
@@ -218,41 +219,17 @@ const pagination = reactive({
  * 导出相关数据
  */
 const exportFileName = ref('商品库存余额表')
-const exportDataList = computed(() => {
-  // 将表格数据转换为导出格式
-  return tableData.value.map(row => {
-    const exportRow: any = {
-      '商品名称': row.goodsData?.name || '',
-      '商品编号': row.goodsData?.number || '',
-      '规格型号': row.goodsData?.spce || '',
-      '单位': row.unit || ''
-    }
-    
-    // 添加各仓库数据
-    tableColumn.value.forEach(col => {
-      const warehouseData = row[`wb_${col.id}`]
-      if (warehouseData) {
-        exportRow[`${col.name}-成本`] = warehouseData.uct || 0
-        exportRow[`${col.name}-数量`] = warehouseData.uns || 0
-        exportRow[`${col.name}-总成本`] = warehouseData.bct || 0
-      }
-    })
-    
-    // 添加汇总数据
-    exportRow['汇总-数量'] = row.balance?.uns || 0
-    exportRow['汇总-成本'] = row.balance?.bct || 0
-    
-    return exportRow
-  })
-})
 
 /**
  * 计算属性：总成本
  */
 const totalCost = computed(() => {
-  return tableData.value.reduce((sum, row) => {
-    return sum + (row.balance?.bct || 0)
-  }, 0)
+  let total = 0
+  for (const row of tableData.value) {
+    if (row.balance.bct == null) return null
+    total += row.balance.bct
+  }
+  return total
 })
 
 /**
@@ -282,9 +259,9 @@ function mapBalanceRow(item: Record<string, unknown>): TableRow {
     },
     unit: String(item.unit ?? ''),
     balance: {
-      uct: Number(item.avgCost) || 0,
-      uns: Number(item.sumQty) || 0,
-      bct: Number(item.sumAmount) || 0
+      uct: stockValue(item.avgCost),
+      uns: stockValue(item.sumQty),
+      bct: stockValue(item.sumAmount)
     }
   }
   const cells = Array.isArray(item.cells) ? item.cells : []
@@ -292,9 +269,9 @@ function mapBalanceRow(item: Record<string, unknown>): TableRow {
     const id = String(cell.warehouseId || cell.warehouseName || '未记录仓库')
     if (!id) return
     row[`wb_${id}`] = {
-      uct: Number(cell.cost) || 0,
-      uns: Number(cell.qty) || 0,
-      bct: Number(cell.amount) || 0
+      uct: stockValue(cell.cost),
+      uns: stockValue(cell.qty),
+      bct: stockValue(cell.amount)
     }
   })
   return row
@@ -402,13 +379,6 @@ function handleReload() {
   ElMessage.success('数据已刷新')
 }
 
-/**
- * 格式化数字
- */
-function formatNumber(value: number | undefined | null): string {
-  if (value === undefined || value === null) return '-'
-  return value.toFixed(2)
-}
 </script>
 
 <style scoped lang="scss">

@@ -6,12 +6,26 @@
         SELECT CAST(id AS CHAR) as id FROM category WHERE pid = #{parentId}
     </select>
 
+    <!-- 列表标识和筛选共用同一个库存预警条件，服务不参与备货。 -->
+    <sql id="lowStock">
+        COALESCE(g.type, 0) != 1 AND EXISTS (
+            SELECT 1 FROM room wr
+            WHERE wr.goods = g.id AND wr.nums &lt;= g.stock
+            <if test="query.warehouseId != null and query.warehouseId.size() > 0">
+                AND wr.warehouse IN
+                <foreach collection="query.warehouseId" item="id" open="(" close=")" separator=",">#{id}</foreach>
+            </if>
+        )
+    </sql>
+
     <!--查询商品的基本信息-->
     <select id="selectInventoryBaseList" resultType="com.zeroone.star.project.dto.j2.store.InventoryListDTO">
         SELECT
             g.id,
             g.name,
-            g.threshold,
+            (COALESCE(g.type, 0) = 1) AS service,
+            CASE WHEN g.type = 1 THEN NULL ELSE g.stock END AS threshold,
+            (<include refid="lowStock"/>) AS lowStock,
             g.stock,
             g.number,
             g.spec,
@@ -38,7 +52,8 @@
         <!--查询条件-->
         <where>
             <!-- Match the selected warehouse before pagination. A missing record is not stock in that warehouse. -->
-            <if test="(query.warehouseId != null and query.warehouseId.size() > 0) or query.stockState == 1 or query.stockState == 2">
+            <if test="query.stockState == 2">AND <include refid="lowStock"/></if>
+            <if test="(query.warehouseId != null and query.warehouseId.size() > 0 and query.stockState != 2) or query.stockState == 1">
                 AND EXISTS (
                     SELECT 1 FROM room selected_room WHERE selected_room.goods = g.id
                     <if test="query.warehouseId != null and query.warehouseId.size() > 0">
@@ -48,7 +63,6 @@
                         </foreach>
                     </if>
                     <if test="query.stockState == 1">AND selected_room.nums != 0</if>
-                    <if test="query.stockState == 2">AND selected_room.nums &lt;= g.stock</if>
                 )
             </if>
             <if test="query.goodsName != null and query.goodsName != ''">

@@ -125,12 +125,12 @@ const searchConfig = reactive<GoodSearchConfig>({
     },
     {
       key: 'startTime',
-      label: '请输入开始日期',
+      label: '操作开始日',
       type: 'date'
     },
     {
       key: 'endTime',
-      label: '请输入结束日期',
+      label: '操作结束日（含当天）',
       type: 'date'
     }
   ],
@@ -264,7 +264,10 @@ function resetTableData() {
 
 // 处理搜索
 function handleSearch(formData: SearchFormData) {
-  // 转换表单数据为搜索参数
+  if (formData.startTime && formData.endTime && formData.startTime > formData.endTime) {
+    ElMessage.warning('操作结束日不能早于开始日')
+    return
+  }
   searchParams.value = {
     number: formData.number,
     type: formData.type,

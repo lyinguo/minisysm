@@ -243,7 +243,7 @@ public class BatchQueryServiceImpl implements IBatchQueryService {
      */
     @SneakyThrows
     public PageDTO<BatchDetailDTO> getBatchDetail(BatchDetailQuery batchDetailQuery) {
-        if (batchDetailQuery.getPid() == null){
+        if (batchDetailQuery.getPid() == null || batchDetailQuery.getPid().isEmpty()){
             throw new Exception("批次pid不能为空");
         }
         // 创建分页对象
@@ -251,12 +251,6 @@ public class BatchQueryServiceImpl implements IBatchQueryService {
         // 调用mapper层获取批次详情列表数据（分页）
         Page<BatchDetailDTO> resultPage = batchInfoMapper.getBatchDetail(page, batchDetailQuery);
         
-        // 为每个批次详情设置所属组织
-        // 从当前用户获取组织名称
-//        UserDTO user = userHolder.getCurrentUser();
-//        resultPage.getRecords().forEach(dto -> dto.setFrame(user != null ? user.getFrameName() : "默认组织"));
-        resultPage.getRecords().forEach(dto -> dto.setFrame("默认组织"));
-
         return PageDTO.create(resultPage);
     }
 
@@ -493,7 +487,8 @@ public class BatchQueryServiceImpl implements IBatchQueryService {
             BatchDetailQuery exportQuery = new BatchDetailQuery();
             exportQuery.setPageIndex(1L);
             exportQuery.setPageSize(10000L);  // 设置一个较大的数字获取所有数据
-            exportQuery.setPid(query.getPid());  // 设置批次ID
+            exportQuery.setPid(query.getPid());
+            exportQuery.setWarehouseIds(query.getWarehouseIds());
 
             // 复制原查询条件的过滤参数
             if (query.getNumber() != null) {
@@ -520,7 +515,11 @@ public class BatchQueryServiceImpl implements IBatchQueryService {
 
             // 使用EasyExcel组件导出数据
             ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
-            easyExcelComponent.export("批次详情", outputStream, BatchDetailDTO.class, dataList);
+            if (dataList.isEmpty()) {
+                com.alibaba.excel.EasyExcel.write(outputStream, BatchDetailDTO.class).sheet("批次详情").doWrite(dataList);
+            } else {
+                easyExcelComponent.export("批次详情", outputStream, BatchDetailDTO.class, dataList);
+            }
 
             log.info("成功导出批次详情Excel，共{}条记录", dataList.size());
             return outputStream;

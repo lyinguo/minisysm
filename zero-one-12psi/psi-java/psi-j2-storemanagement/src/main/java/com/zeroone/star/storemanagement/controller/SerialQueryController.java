@@ -62,24 +62,27 @@ public class SerialQueryController {
             );
             if (result.getRecords() != null) {
                 for (Map<String, Object> row : result.getRecords()) {
-                    Object st = row.get("state");
-                    Integer stateVal = null;
-                    if (st instanceof Number) {
-                        stateVal = ((Number) st).intValue();
-                    } else if (st != null && StringUtils.hasText(String.valueOf(st))) {
-                        try {
-                            stateVal = Integer.parseInt(String.valueOf(st));
-                        } catch (NumberFormatException ignored) {
-                            // ignore
-                        }
-                    }
-                    row.put("stateLabel", STATE_LABEL.getOrDefault(stateVal, "未知"));
+                    Integer normalized = normalizeState(row.get("state"));
+                    row.put("state", normalized);
+                    row.put("stateLabel", STATE_LABEL.getOrDefault(normalized, "未知"));
                 }
             }
             return JsonVO.success(PageDTO.create(result));
         } catch (Exception e) {
             log.error("序列查询失败", e);
             return JsonVO.fail(null);
+        }
+    }
+
+    // Some MySQL drivers decode TINYINT(1) as a Boolean, others return a number.
+    static Integer normalizeState(Object state) {
+        if (state instanceof Boolean) return (Boolean) state ? 1 : 0;
+        if (state instanceof Number) return ((Number) state).intValue();
+        if (state == null) return null;
+        try {
+            return Integer.valueOf(state.toString().trim());
+        } catch (NumberFormatException ignored) {
+            return null;
         }
     }
 }
