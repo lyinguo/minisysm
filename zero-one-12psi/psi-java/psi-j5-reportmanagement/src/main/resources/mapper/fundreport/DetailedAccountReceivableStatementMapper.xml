@@ -1,62 +1,55 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.zeroone.star.reportmanagement.mapper.fundreport.DetailedAccountReceivableStatementMapper">
+    <!-- 原单只计开单时的实收付。后续核销使用收付款单，避免重复累计 bill 分配记录。
+         先算累计额，再筛选日期与分页。欠款按单位当前净额判断。 -->
+    <sql id="ledger">
+        SELECT COALESCE(NULLIF(p.name,''), CONCAT('缺少档案 · ',l.partner_id)) AS customer,
+               l.kind AS type, COALESCE(f.name,l.frame) AS frame,
+               DATE_FORMAT(l.time,'%Y-%m-%d') AS time, l.number AS number,
+               l.charged AS increaseAccountsReceivable, l.settled AS increaseAdvanceReceipts,
+               l.running AS balance, l.note AS data
+        FROM (
+            SELECT d.*,
+                   SUM(charged-settled) OVER (PARTITION BY partner_id ORDER BY time,seq,id ROWS UNBOUNDED PRECEDING) AS running,
+                   SUM(charged-settled) OVER (PARTITION BY partner_id) AS unpaid
+            FROM (
+                SELECT h.customer AS partner_id, h.frame, h.id, h.number, h.time, 0 AS seq,
+                       '销售单' AS kind, COALESCE(h.actual,0) AS charged, COALESCE(h.money,0) AS settled,
+                       CONCAT(IF(p.sale_id IS NULL, '历史单缺入账凭据 · ', ''), COALESCE(h.data,'')) AS note
+                FROM sell h LEFT JOIN psi_sale_posting p ON p.sale_id = h.id
+                WHERE h.examine = 1
+                UNION ALL
+                SELECT h.customer AS partner_id, h.frame, h.id, h.number, h.time, 1 AS seq,
+                       '销售退货单' AS kind, COALESCE(-h.actual,0) AS charged, COALESCE(-h.money,0) AS settled,
+                       CONCAT(IF(p.return_id IS NULL, '历史单缺入账凭据 · ', ''), COALESCE(h.data,'')) AS note
+                FROM sre h LEFT JOIN psi_sale_return_posting p ON p.return_id = h.id
+                WHERE h.examine = 1
+                UNION ALL
+                SELECT h.customer AS partner_id, h.frame, h.id, h.number, h.time, 2 AS seq,
+                       '收款单' AS kind, COALESCE(0,0) AS charged, COALESCE(h.total,0) AS settled,
+                       CONCAT(IF(p.receipt_id IS NULL, '历史单缺入账凭据 · ', ''), COALESCE(h.data,'')) AS note
+                FROM imy h LEFT JOIN psi_receipt_posting p ON p.receipt_id = h.id
+                WHERE h.examine = 1
+            ) d
+        ) l
+        LEFT JOIN customer p ON p.id=l.partner_id
+        LEFT JOIN frame f ON f.id=l.frame
+        <where>
+            <if test="query.customer != null and query.customer != ''">
+                AND l.partner_id = #{query.customer}
+            </if>
+            <if test='query.category == "1"'>AND l.unpaid &gt; 0</if>
+            <if test="query.startTime != null and query.startTime != ''">AND l.time &gt;= #{query.startTime}</if>
+            <if test="query.endTime != null and query.endTime != ''">AND l.time &lt; DATE_ADD(#{query.endTime}, INTERVAL 1 DAY)</if>
+        </where>
+        ORDER BY l.time DESC, l.seq DESC, l.id DESC
+    </sql>
+
     <select id="selectByQuery" resultType="com.zeroone.star.project.dto.j5.fundreport.DetailedAccountReceivableStatementDTO">
-        SELECT
-        c.name AS customer,
-        '收款单' AS type,
-        f.name AS frame,
-        i.time AS time,
-        i.number AS number,
-        0 AS increaseAccountsReceivable,
-        0 AS increaseAdvanceReceipts,
-        c.balance AS balance,
-        i.data AS data
-        FROM imy i
-        JOIN customer c ON i.customer = c.id
-        JOIN frame f ON i.frame = f.id
-        WHERE 1=1
-        <if test="query.customer != null and query.customer != ''">
-            AND i.customer = #{query.customer}
-        </if>
-        <if test="query.category != null and query.category != ''">
-            AND c.category = #{query.category}
-        </if>
-        <if test="query.startTime != null">
-            AND i.time >= #{query.startTime}
-        </if>
-        <if test="query.endTime != null">
-            AND i.time &lt;= #{query.endTime}
-        </if>
+        <include refid="ledger"/>
     </select>
-
     <select id="selectAllByQuery" resultType="com.zeroone.star.project.dto.j5.fundreport.DetailedAccountReceivableStatementDTO">
-        SELECT
-        c.name AS customer,
-        '收款单' AS type,
-        f.name AS frame,
-        i.time AS time,
-        i.number AS number,
-        0 AS increaseAccountsReceivable,
-        0 AS increaseAdvanceReceipts,
-        c.balance AS balance,
-        i.data AS data
-        FROM imy i
-        JOIN customer c ON i.customer = c.id
-        JOIN frame f ON i.frame = f.id
-        WHERE 1=1
-        <if test="query.customer != null and query.customer != ''">
-            AND i.customer = #{query.customer}
-        </if>
-        <if test="query.category != null and query.category != ''">
-            AND c.category = #{query.category}
-        </if>
-        <if test="query.startTime != null">
-            AND i.time >= #{query.startTime}
-        </if>
-        <if test="query.endTime != null">
-            AND i.time &lt;= #{query.endTime}
-        </if>
+        <include refid="ledger"/>
     </select>
-
 </mapper>

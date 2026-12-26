@@ -34,16 +34,16 @@ public class DetailedAccountReceivableStatementDTO {
     @ApiModelProperty(value = "单据编号", example = "QTSRD250924171")
     private String number;
 
-    @ExcelProperty(value = "增加应收款", index = 5)
-    @ApiModelProperty(value = "增加应收款", example = "1000.0")
+    @ExcelProperty(value = "应收发生额", index = 5)
+    @ApiModelProperty(value = "应收发生额", example = "1000.0")
     private BigDecimal increaseAccountsReceivable;
 
-    @ExcelProperty(value = "增加预收款", index = 6)
-    @ApiModelProperty(value = "增加预收款", example = "1000.0")
+    @ExcelProperty(value = "收款 / 退款", index = 6)
+    @ApiModelProperty(value = "收款 / 退款", example = "1000.0")
     private BigDecimal increaseAdvanceReceipts;
 
-    @ExcelProperty(value = "应收款余额", index = 7)
-    @ApiModelProperty(value = "应收款余额", example = "1000,0")
+    @ExcelProperty(value = "累计应收", index = 7)
+    @ApiModelProperty(value = "累计应收", example = "1000,0")
     private BigDecimal balance;
 
     @ExcelProperty(value = "备注", index = 8)

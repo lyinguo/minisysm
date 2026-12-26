@@ -1,185 +1,55 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.zeroone.star.reportmanagement.mapper.fundreport.DetailedAccountPayableStatementMapper">
-
-    <select id="selectDetailedAccountPayableStatement"
-            resultType="com.zeroone.star.project.dto.j5.fundreport.DetailedAccountPayableStatementDTO">
-        -- 供应商汇总行
-        SELECT
-        s.name AS supplier,
-        '' AS documentType,
-        '' AS frame,
-        '' AS dateTime,
-        s.number AS documentNumber,
-        0 AS accountsPayableIncrease,
-        0 AS advancePaymentIncrease,
-        s.balance AS accountsPayableBalance,
-        '' AS remark
-        FROM supplier s
+    <!-- 原单只计开单时的实收付。后续核销使用收付款单，避免重复累计 bill 分配记录。
+         先算累计额，再筛选日期与分页。欠款按单位当前净额判断。 -->
+    <sql id="ledger">
+        SELECT COALESCE(NULLIF(p.name,''), CONCAT('缺少档案 · ',l.partner_id)) AS supplier,
+               l.kind AS documentType, COALESCE(f.name,l.frame) AS frame,
+               DATE_FORMAT(l.time,'%Y-%m-%d') AS dateTime, l.number AS documentNumber,
+               l.charged AS accountsPayableIncrease, l.settled AS advancePaymentIncrease,
+               l.running AS accountsPayableBalance, l.note AS remark
+        FROM (
+            SELECT d.*,
+                   SUM(charged-settled) OVER (PARTITION BY partner_id ORDER BY time,seq,id ROWS UNBOUNDED PRECEDING) AS running,
+                   SUM(charged-settled) OVER (PARTITION BY partner_id) AS unpaid
+            FROM (
+                SELECT h.supplier AS partner_id, h.frame, h.id, h.number, h.time, 0 AS seq,
+                       '采购单' AS kind, COALESCE(h.actual,0) AS charged, COALESCE(h.money,0) AS settled,
+                       CONCAT(IF(p.purchase_id IS NULL, '历史单缺入账凭据 · ', ''), COALESCE(h.data,'')) AS note
+                FROM buy h LEFT JOIN psi_purchase_posting p ON p.purchase_id = h.id
+                WHERE h.examine = 1
+                UNION ALL
+                SELECT h.supplier AS partner_id, h.frame, h.id, h.number, h.time, 1 AS seq,
+                       '采购退货单' AS kind, COALESCE(-h.actual,0) AS charged, COALESCE(-h.money,0) AS settled,
+                       CONCAT(IF(p.return_id IS NULL, '历史单缺入账凭据 · ', ''), COALESCE(h.data,'')) AS note
+                FROM bre h LEFT JOIN psi_purchase_return_posting p ON p.return_id = h.id
+                WHERE h.examine = 1
+                UNION ALL
+                SELECT h.supplier AS partner_id, h.frame, h.id, h.number, h.time, 2 AS seq,
+                       '付款单' AS kind, COALESCE(0,0) AS charged, COALESCE(h.total,0) AS settled,
+                       CONCAT(IF(p.payment_id IS NULL, '历史单缺入账凭据 · ', ''), COALESCE(h.data,'')) AS note
+                FROM omy h LEFT JOIN psi_payment_posting p ON p.payment_id = h.id
+                WHERE h.examine = 1
+            ) d
+        ) l
+        LEFT JOIN supplier p ON p.id=l.partner_id
+        LEFT JOIN frame f ON f.id=l.frame
         <where>
             <if test="query.supplier != null and query.supplier != ''">
-                AND s.name LIKE CONCAT('%', #{query.supplier}, '%')
+                AND l.partner_id = #{query.supplier}
             </if>
-
-            <if test="query.supplierType != null and query.supplierType != '' and query.supplierType != '全部供应商'">
-                AND s.category = #{query.supplierType}
-            </if>
+            <if test='query.supplierType == "1"'>AND l.unpaid &gt; 0</if>
+            <if test="query.startTime != null and query.startTime != ''">AND l.time &gt;= #{query.startTime}</if>
+            <if test="query.endTime != null and query.endTime != ''">AND l.time &lt; DATE_ADD(#{query.endTime}, INTERVAL 1 DAY)</if>
         </where>
+        ORDER BY l.time DESC, l.seq DESC, l.id DESC
+    </sql>
 
-        UNION ALL
-
-        -- 期初余额行
-        SELECT
-        '' AS supplier,
-        '期初余额' AS documentType,
-        '' AS frame,
-        '' AS dateTime,
-        '' AS documentNumber,
-        0 AS accountsPayableIncrease,
-        0 AS advancePaymentIncrease,
-        0 AS accountsPayableBalance,
-        '' AS remark
-        FROM supplier s
-        <where>
-            <if test="query.supplier != null and query.supplier != ''">
-                AND s.name LIKE CONCAT('%', #{query.supplier}, '%')
-            </if>
-
-            <if test="query.supplierType != null and query.supplierType != '' and query.supplierType != '全部供应商'">
-                AND s.category = #{query.supplierType}
-            </if>
-        </where>
-
-        UNION ALL
-
-        -- 付款单明细行
-        SELECT
-        '' AS supplier,
-        '付款单' AS documentType,
-        f.name AS frame,
-        DATE_FORMAT(o.time, '%Y-%m-%d') AS dateTime,
-        o.number AS documentNumber,
-        0 AS accountsPayableIncrease,
-        o.total AS advancePaymentIncrease,
-        s.balance AS accountsPayableBalance,
-        COALESCE(o.data, '') AS remark
-        FROM supplier s
-        INNER JOIN omy o ON s.id = o.supplier
-        LEFT JOIN frame f ON o.frame = f.id
-        <where>
-            <if test="query.supplier != null and query.supplier != ''">
-                AND s.name LIKE CONCAT('%', #{query.supplier}, '%')
-            </if>
-
-            <if test="query.supplierType != null and query.supplierType != '' and query.supplierType != '全部供应商'">
-                AND s.category = #{query.supplierType}
-            </if>
-
-            <if test="query.startTime != null and query.startTime != ''">
-                AND DATE(o.time) >= #{query.startTime}
-            </if>
-
-            <if test="query.endTime != null and query.endTime != ''">
-                AND DATE(o.time) &lt;= #{query.endTime}
-            </if>
-        </where>
-
-        ORDER BY
-        CASE WHEN supplier != '' THEN 1 ELSE 2 END,
-        CASE WHEN documentType = '期初余额' THEN 1
-        WHEN documentType = '付款单' THEN 2
-        ELSE 3 END,
-        dateTime DESC
+    <select id="selectDetailedAccountPayableStatement" resultType="com.zeroone.star.project.dto.j5.fundreport.DetailedAccountPayableStatementDTO">
+        <include refid="ledger"/>
     </select>
-
-    <select id="selectAllForExport"
-            resultType="com.zeroone.star.project.dto.j5.fundreport.DetailedAccountPayableStatementDTO">
-        -- 供应商汇总行
-        SELECT
-        s.name AS supplier,
-        '' AS documentType,
-        '' AS frame,
-        '' AS dateTime,
-        s.number AS documentNumber,
-        0 AS accountsPayableIncrease,
-        0 AS advancePaymentIncrease,
-        s.balance AS accountsPayableBalance,
-        '' AS remark
-        FROM supplier s
-        <where>
-            <if test="query.supplier != null and query.supplier != ''">
-                AND s.name LIKE CONCAT('%', #{query.supplier}, '%')
-            </if>
-
-            <if test="query.supplierType != null and query.supplierType != '' and query.supplierType != '全部供应商'">
-                AND s.category = #{query.supplierType}
-            </if>
-        </where>
-
-        UNION ALL
-
-        -- 期初余额行
-        SELECT
-        '' AS supplier,
-        '期初余额' AS documentType,
-        '' AS frame,
-        '' AS dateTime,
-        '' AS documentNumber,
-        0 AS accountsPayableIncrease,
-        0 AS advancePaymentIncrease,
-        0 AS accountsPayableBalance,
-        '' AS remark
-        FROM supplier s
-        <where>
-            <if test="query.supplier != null and query.supplier != ''">
-                AND s.name LIKE CONCAT('%', #{query.supplier}, '%')
-            </if>
-
-            <if test="query.supplierType != null and query.supplierType != '' and query.supplierType != '全部供应商'">
-                AND s.category = #{query.supplierType}
-            </if>
-        </where>
-
-        UNION ALL
-
-        -- 付款单明细行
-        SELECT
-        '' AS supplier,
-        '付款单' AS documentType,
-        f.name AS frame,
-        DATE_FORMAT(o.time, '%Y-%m-%d') AS dateTime,
-        o.number AS documentNumber,
-        0 AS accountsPayableIncrease,
-        o.total AS advancePaymentIncrease,
-        s.balance AS accountsPayableBalance,
-        COALESCE(o.data, '') AS remark
-        FROM supplier s
-        INNER JOIN omy o ON s.id = o.supplier
-        LEFT JOIN frame f ON o.frame = f.id
-        <where>
-            <if test="query.supplier != null and query.supplier != ''">
-                AND s.name LIKE CONCAT('%', #{query.supplier}, '%')
-            </if>
-
-            <if test="query.supplierType != null and query.supplierType != '' and query.supplierType != '全部供应商'">
-                AND s.category = #{query.supplierType}
-            </if>
-
-            <if test="query.startTime != null and query.startTime != ''">
-                AND DATE(o.time) >= #{query.startTime}
-            </if>
-
-            <if test="query.endTime != null and query.endTime != ''">
-                AND DATE(o.time) &lt;= #{query.endTime}
-            </if>
-        </where>
-
-        ORDER BY
-        CASE WHEN supplier != '' THEN 1 ELSE 2 END,
-        CASE WHEN documentType = '期初余额' THEN 1
-        WHEN documentType = '付款单' THEN 2
-        ELSE 3 END,
-        dateTime DESC
+    <select id="selectAllForExport" resultType="com.zeroone.star.project.dto.j5.fundreport.DetailedAccountPayableStatementDTO">
+        <include refid="ledger"/>
     </select>
-
 </mapper>

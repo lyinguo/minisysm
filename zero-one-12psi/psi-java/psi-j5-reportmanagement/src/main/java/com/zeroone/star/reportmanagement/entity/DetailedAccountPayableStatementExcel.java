@@ -39,15 +39,15 @@ public class DetailedAccountPayableStatementExcel {
     @ColumnWidth(25)
     private String documentNumber;
 
-    @ExcelProperty("增加应付款")
+    @ExcelProperty("应付发生额")
     @ColumnWidth(15)
     private BigDecimal accountsPayableIncrease;
 
-    @ExcelProperty("增加预付款")
+    @ExcelProperty("付款 / 退款")
     @ColumnWidth(15)
     private BigDecimal advancePaymentIncrease;
 
-    @ExcelProperty("应付款余额")
+    @ExcelProperty("累计应付")
     @ColumnWidth(15)
     private BigDecimal accountsPayableBalance;
 

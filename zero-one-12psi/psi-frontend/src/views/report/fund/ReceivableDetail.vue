@@ -16,18 +16,17 @@
       </div>
     </div>
 
-    <el-divider></el-divider>
+    <p class="ledger-note">仅列已审核单据。退货为负数，余额按单位从首张单据累计，含筛选日期之前的交易。缺凭据的历史记录请先核对。</p>
 
     <el-table
       :data="tableData"
       :tree-props="{ children: 'node' }"
       row-key="key"
-      height="calc(100% - 90px)"
+      height="calc(100% - 120px)"
       border
       v-loading="loading"
     >
-      <!-- 空列 -->
-      <el-table-column align="center" width="44px"></el-table-column>
+
 
       <!-- 客户 -->
       <el-table-column 
@@ -44,8 +43,6 @@
         align="center" 
         width="120px"
       ></el-table-column>
-
-      <!-- 所属组�?-->
       <el-table-column 
         prop="frameData.name" 
         label="所属组织"
@@ -68,11 +65,9 @@
         align="center" 
         width="180px"
       ></el-table-column>
-
-      <!-- 增加应收�?-->
       <el-table-column 
         prop="cw" 
-        label="增加应收款"
+        label="应收发生额"
         align="center" 
         width="100px"
       >
@@ -80,11 +75,9 @@
           {{ formatNumber(row.cw) }}
         </template>
       </el-table-column>
-
-      <!-- 增加预收�?-->
       <el-table-column 
         prop="pia" 
-        label="增加预收款"
+        label="收款 / 退款"
         align="center" 
         width="100px"
       >
@@ -92,11 +85,9 @@
           {{ formatNumber(row.pia) }}
         </template>
       </el-table-column>
-
-      <!-- 应收款余�?-->
       <el-table-column 
         prop="balance" 
-        label="应收款余额"
+        label="累计应收"
         align="center" 
         width="100px"
       >
@@ -130,7 +121,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted, computed } from 'vue'
+import { ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import GoodSearchForm from '@/components/goodSearchConpoent'
 import type { SearchFormData, GoodSearchConfig } from '@/components/goodSearchConpoent'
@@ -146,7 +137,7 @@ import { unwrapPage, downloadExportBlob } from '@/utils/reportMappers'
 
 function mapReceivableRow(item: Record<string, unknown>, index: number): TableRow {
   return {
-    key: String(item.number ?? index),
+    key: String(index),
     name: String(item.customer ?? ''),
     bill: String(item.type ?? ''),
     frameData: { name: String(item.frame ?? '') },
@@ -165,7 +156,7 @@ function buildSearchParams(): Partial<DetailedAccountReceivableStatementUsingGet
   if (form.customer) params.customer = String(form.customer)
   if (form.startTime) params.startTime = String(form.startTime)
   if (form.endTime) params.endTime = String(form.endTime)
-  if (form.type !== undefined && form.type !== null && form.type !== '') {
+  if (String(form.type) === '1') {
     params.category = String(form.type)
   }
   return params
@@ -213,7 +204,7 @@ const searchConfig: GoodSearchConfig = {
     {
       key: 'type',
       type: 'select',
-      label: '数据类型',
+      label: '往来范围',
       options: [
         { label: '全部客户', value: 0 },
         { label: '欠款客户', value: 1 }
@@ -245,38 +236,13 @@ const pagination = reactive({
  * 导出相关数据
  */
 const exportFileName = ref('应收款明细表')
-const exportDataList = computed(() => {
-  const flattenData = (rows: TableRow[], level = 0): any[] => {
-    const result: any[] = []
-    rows.forEach(row => {
-      result.push({
-        '客户': level > 0 ? `${'  '.repeat(level)}${row.name}` : row.name,
-        '单据类型': row.bill || '',
-        '所属组织': row.frameData?.name || '',
-        '单据时间': row.time || '',
-        '单据编号': row.number || '',
-        '增加应收款': row.cw || 0,
-        '增加预收款': row.pia || 0,
-        '应收款余额': row.balance || 0,
-        '备注': row.data || ''
-      })
-      if (row.node && row.node.length > 0) {
-        result.push(...flattenData(row.node, level + 1))
-      }
-    })
-    return result
-  }
-  return flattenData(tableData.value)
-})
-
-/**
- * 初始化
- */
 onMounted(() => {
   loadData(1)
 })
 
+let revision = 0
 async function loadData(page?: number) {
+  const current = ++revision
   if (page !== undefined) {
     pagination.pageIndex = page
   }
@@ -290,6 +256,7 @@ async function loadData(page?: number) {
       ...buildSearchParams()
     }
     const res = await detailedAccountReceivableStatementUsingGet({ params })
+    if (current !== revision) return
     const { rows, total } = unwrapPage(
       res as { code?: number; data?: { rows?: unknown[]; total?: number }; message?: string }
     )
@@ -298,12 +265,13 @@ async function loadData(page?: number) {
     )
     pagination.total = total
   } catch (error: unknown) {
+    if (current !== revision) return
     console.error('加载数据失败:', error)
     tableData.value = []
     pagination.total = 0
     ElMessage.error(error instanceof Error ? error.message : '加载应收款明细失败')
   } finally {
-    loading.value = false
+    if (current === revision) loading.value = false
   }
 }
 
@@ -354,7 +322,6 @@ async function handleExport() {
  */
 function handleReload() {
   loadData(1)
-  ElMessage.success('数据已刷新')
 }
 
 /**
@@ -372,12 +339,13 @@ function getCurrentDate(): string {
  * 格式化数字
  */
 function formatNumber(value: number | undefined | null): string {
-  if (value === undefined || value === null || value === 0) return '-'
+  if (value === undefined || value === null) return '-'
   return value.toFixed(2)
 }
 </script>
 
 <style scoped lang="scss">
+.ledger-note { color: #526579; font-size: 13px; margin: 10px 0; line-height: 1.5; }
 .receivable-detail {
   height: 100%;
   display: flex;

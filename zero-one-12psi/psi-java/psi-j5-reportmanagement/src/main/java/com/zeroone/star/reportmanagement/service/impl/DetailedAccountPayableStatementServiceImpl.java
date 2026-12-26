@@ -25,11 +25,29 @@ public class DetailedAccountPayableStatementServiceImpl implements DetailedAccou
     @Resource
     private DetailedAccountPayableStatementMapper mapper;
 
+    @Resource
+    private com.zeroone.star.reportmanagement.service.StatementPartner partners;
+
+    private void resolvePartner(DetailedAccountPayableStatementQuery query) {
+        String key = query.getSupplier();
+        if (key == null || key.trim().isEmpty()) return;
+        String id = partners.resolve(key, false)
+                .orElseThrow(() -> new IllegalArgumentException("存在同名往来单位，请使用单位 ID 查询"));
+        if (id.isEmpty()) {
+            // 未找到单位时限制为空结果，不可退回全部往来单位。
+            query.setSupplier(key.trim());
+        } else {
+            query.setSupplier(id);
+        }
+    }
+
     @Override
     public PageDTO<DetailedAccountPayableStatementDTO> listDetailedAccountPayableStatement(DetailedAccountPayableStatementQuery query) {
         // 参数校验
         validateQueryParams(query);
+        resolvePartner(query);
         Page<DetailedAccountPayableStatementDTO> page = new Page<>(query.getPageIndex(), query.getPageSize());
+        page.setOptimizeCountSql(false);
         mapper.selectDetailedAccountPayableStatement(page, query);
         return PageDTO.create(page);
     }
@@ -38,6 +56,7 @@ public class DetailedAccountPayableStatementServiceImpl implements DetailedAccou
     public List<DetailedAccountPayableStatementDTO> listAllForExport(DetailedAccountPayableStatementQuery query) {
         // 参数校验
         validateQueryParams(query);
+        resolvePartner(query);
         return mapper.selectAllForExport(query);
     }
 

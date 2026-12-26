@@ -20,27 +20,39 @@ public class DetailedAccountReceivableStatementServiceImpl extends ServiceImpl<D
     @Resource
     DetailedAccountReceivableStatementMapper detailedAccountReceivableStatementMapper;
 
+    @Resource
+    private com.zeroone.star.reportmanagement.service.StatementPartner partners;
+
+    private void resolvePartner(DetailedAccountReceivableStatementQuery query) {
+        String key = query.getCustomer();
+        if (key == null || key.trim().isEmpty()) return;
+        String id = partners.resolve(key, true)
+                .orElseThrow(() -> new IllegalArgumentException("存在同名往来单位，请使用单位 ID 查询"));
+        if (id.isEmpty()) {
+            // 未找到单位时限制为空结果，不可退回全部往来单位。
+            query.setCustomer(key.trim());
+        } else {
+            query.setCustomer(id);
+        }
+    }
+
     @Override
     public PageDTO<DetailedAccountReceivableStatementDTO> listDetailedAccountReceivableStatement(DetailedAccountReceivableStatementQuery query) {
         // 参数校验
         if (query == null) {
             throw new IllegalArgumentException("查询参数不能为空");
         }
-        log.info("查询现金银行报表，参数：{}", query);
-        // 构建分页查询对象
+        resolvePartner(query);
         Page<DetailedAccountReceivableStatementDTO> page = new Page<>(query.getPageIndex(), query.getPageSize());
+        page.setOptimizeCountSql(false);
         // 分页查询
         Page<DetailedAccountReceivableStatementDTO> resultPage  = detailedAccountReceivableStatementMapper.selectByQuery(page,query);
-        log.info("分页信息 - 当前页: {}, 每页大小: {}, 总记录数: {}",
-                resultPage.getCurrent(),
-                resultPage.getSize(),
-                resultPage.getTotal());
-        log.info("查询结果: {}", resultPage.getRecords());
         return PageDTO.create(resultPage);
     }
 
     @Override
     public List<DetailedAccountReceivableStatementDTO> listAllDetailedAccountReceivableStatement(DetailedAccountReceivableStatementQuery query) {
+        resolvePartner(query);
         return detailedAccountReceivableStatementMapper.selectAllByQuery(query);
     }
 }
