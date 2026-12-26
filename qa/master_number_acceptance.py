@@ -77,6 +77,11 @@ def check_product_lookup(page, suite, name, code, where, identifier, payload):
     dialog = page.locator('.el-dialog:visible')
     expect(dialog.locator('code')).to_have_text(code)
     expect(dialog.get_by_placeholder('可选，填写包装上的条码')).to_have_value('00' + name)
+    expect(rows.first).to_contain_text('实物商品')
+    kind = dialog.locator('.form-item').filter(has_text='商品类型').locator('.el-select').first
+    kind.click()
+    page.locator('.el-select-dropdown__item:visible').get_by_text('服务项目', exact=True).click()
+    expect(dialog.locator('.kind-help')).to_contain_text('不占库存')
     dialog.get_by_placeholder('请输入商品名称').fill(name + 'B')
     with page.expect_response('**/goods/update') as saved:
         dialog.get_by_role('button', name='保存', exact=True).click()
@@ -84,6 +89,18 @@ def check_product_lookup(page, suite, name, code, where, identifier, payload):
     assert result['code'] == 10000, result.get('message')
     assert sql(suite.state, 'SELECT number FROM goods' + where.replace(literal(name), literal(name+'B'))) == code
     expect(rows.first).to_contain_text(name+'B')
+    expect(rows.first).to_contain_text('服务项目')
+    assert saved.value.request.post_data_json['type'] == 1
+    assert sql(suite.state, 'SELECT type FROM goods WHERE id=' + literal(identifier)) == '1'
+    detail = suite.request('GET', '/goods/query-detail?id=' + identifier, service='basic')['data']
+    assert detail['type'] == 1 and detail['code'] == '00' + name
+    filtered = suite.request('GET', '/goods/query-list?pageIndex=1&pageSize=10&type=0&number=' + code, service='basic')
+    assert filtered['code'] == 10000 and int(filtered['data']['total']) == 0
+    assert not filtered['data'].get('rows')
+    services = suite.request('GET', '/goods/query-list?pageIndex=1&pageSize=10&type=1&number=' + code, service='basic')
+    assert services['code'] == 10000 and int(services['data']['total']) == 1
+    assert [row['id'] for row in services['data']['rows']] == [identifier]
+    print('PASS stock to service edit, API type filter and retained barcode')
     for term in [code[2:10], code[-6:]]:
         query.fill(term)
         with page.expect_response('**/goods/query-list*number=' + term + '*') as listing:

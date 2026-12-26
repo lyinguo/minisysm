@@ -76,8 +76,8 @@
                   size="large"
                   class="form-select"
                 >
-                  <el-option label="常规商品" value="常规商品" />
-                  <el-option label="特殊商品" value="特殊商品" />
+                  <el-option label="实物商品" value="0" />
+                  <el-option label="服务项目" value="1" />
                 </el-select>
                 <el-input
                   v-model="searchForm.remark"
@@ -233,6 +233,8 @@
               <label class="required">库存阈值</label>
               <el-input
                 v-model.number="productForm.stockThreshold"
+                :disabled="productForm.type === 1"
+                min="0" step="0.0001"
                 placeholder="请输入库存阈值"
                 type="number"
               />
@@ -240,9 +242,10 @@
             <div class="form-item">
               <label>商品类型</label>
               <el-select v-model="productForm.type" placeholder="请选择商品类型">
-                <el-option label="常规商品" value="常规商品" />
-                <el-option label="特殊商品" value="特殊商品" />
+                <el-option label="实物商品" :value="0" />
+                <el-option label="服务项目" :value="1" />
               </el-select>
+              <small class="kind-help">{{ productForm.type === 1 ? '安装、维修等服务不占库存，也不安排发货。' : '实物收货后入库，销售时按仓库可用量配货。' }}</small>
             </div>
           </div>
           <div class="form-item full-width">
@@ -449,7 +452,7 @@
           <!-- 序列商品和批次商品配置 -->
           <div class="config-item">
             <span>批次商品</span>
-            <el-switch v-model="productForm.config.batchProduct" style="float: right" />
+            <el-switch v-model="productForm.config.batchProduct" :disabled="productForm.type === 1" style="float: right" />
           </div>
           <div class="config-item" v-if="productForm.config.batchProduct">
             <span>有效期</span>
@@ -660,7 +663,7 @@ import {
   type MyTableOperationsBtn
 } from '@/components/normaltable/type'
 import SupplyLinks from '../SupplyLinks.vue'
-import { ProductAPI } from '@/apis/basicdata/product'
+import { ProductAPI, productKind } from '@/apis/basicdata/product'
 import ImportTemplatePicker from '@/views/sysmanage/import/ImportTemplatePicker.vue'
 import { exportRecords } from '@/utils/masterWorkbook'
 import type { ProductQuery, AddProductRequest } from '@/apis/basicdata/product'
@@ -761,7 +764,7 @@ const productForm = reactive({
   barcode: '',
   location: '',
   stockThreshold: 30,
-  type: '常规商品',
+  type: 0,
   remark: '',
   attributes: {
     sn: [], // SN码
@@ -829,7 +832,8 @@ interface Product {
   model: string
   category: string
   brand: string
-  type: string
+  type: number
+  typeLabel?: string
   unit: string
   barcode: string
   remark: string
@@ -869,7 +873,7 @@ const tabdatacolumns: MyTableColumn[] = [
   { prop: 'model', label: '商品型号', width: 120 },
   { prop: 'category', label: '商品类别', width: 100 },
   { prop: 'brand', label: '商品品牌', width: 100 },
-  { prop: 'type', label: '商品类型', width: 100 },
+  { prop: 'typeLabel', label: '商品类型', width: 110 },
   { prop: 'unit', label: '商品单位', width: 80 },
   { prop: 'barcode', label: '商品条码', width: 150 },
   { prop: 'remark', label: '备注' },
@@ -1023,7 +1027,7 @@ const handleExportData = () => {
 
   exportRecords(selectedProducts.value.map(p => ({
     商品名称: p.name ?? '', 商品编号: p.code ?? p.number ?? '', 商品型号: p.model ?? p.spec ?? '',
-    商品类别: p.category ?? '', 商品品牌: p.brand ?? ''
+    商品类别: p.category ?? '', 商品品牌: p.brand ?? '', 商品类型: p.typeLabel ?? ''
   })), '商品数据.xlsx')
 }
 
@@ -1075,7 +1079,7 @@ const resetProductForm = () => {
   productForm.barcode = ''
   productForm.location = ''
   productForm.stockThreshold = 30
-  productForm.type = '常规商品'
+  productForm.type = 0
   productForm.remark = ''
 
   // 重置辅助属性
@@ -1177,14 +1181,14 @@ const handleSave = async () => {
     !productForm.unit ||
     productForm.purchasePrice === null ||
     productForm.salesPrice === null ||
-    productForm.stockThreshold === null
+    (productForm.type === 0 && (productForm.stockThreshold == null || String(productForm.stockThreshold).trim() === ''))
   ) {
     ElMessage.warning('请填写所有必填项')
     return
   }
 
   if (
-    productForm.config.validPeriod &&
+    productForm.type === 0 && productForm.config.validPeriod &&
     (productForm.config.shelfLife === null || productForm.config.warningThreshold === null)
   ) {
     ElMessage.warning('请填写保质期和预警阈值')
@@ -1205,13 +1209,13 @@ const handleSave = async () => {
       salesPrice: Number(productForm.salesPrice), // 确保是数字类型
       barcode: productForm.barcode || undefined,
       location: productForm.location || undefined,
-      stockThreshold: Number(productForm.stockThreshold), // 确保是数字类型
+      stockThreshold: productForm.type === 1 ? 0 : Number(productForm.stockThreshold), // 确保是数字类型
       type: productForm.type,
       remark: productForm.remark || undefined,
       py: productForm.name || undefined, // 拼音字段，使用名称作为基础
       spec: productForm.model || '', // 规格字段
-      batchProduct: !!productForm.config.batchProduct, // 确保是布尔类型
-      validPeriod: !!productForm.config.validPeriod, // 确保是布尔类型
+      batchProduct: productForm.type === 0 && !!productForm.config.batchProduct, // 确保是布尔类型
+      validPeriod: productForm.type === 0 && productForm.config.batchProduct && !!productForm.config.validPeriod, // 确保是布尔类型
       shelfLife: productForm.config.shelfLife ? Number(productForm.config.shelfLife) : 0,
       warningThreshold: productForm.config.warningThreshold
         ? Number(productForm.config.warningThreshold)
@@ -1240,6 +1244,7 @@ const handleSave = async () => {
     } else {
       // 编辑商品 - 构建Product对象
       const updateData: ApiProduct = {
+        ...(original.value?.id === productForm.id ? original.value : {}),
         id: productForm.id,
         name: requestData.name,
         number: requestData.code || '',
@@ -1251,9 +1256,13 @@ const handleSave = async () => {
         buy: requestData.purchasePrice == null ? undefined : Number(requestData.purchasePrice),
         sell: requestData.salesPrice == null ? undefined : Number(requestData.salesPrice),
         code: requestData.barcode,
+        barcode: requestData.barcode ?? '',
         location: requestData.location,
         stock: requestData.stockThreshold,
-        type: typeof requestData.type === 'string' ? Number(requestData.type) : requestData.type,
+        type: productKind(requestData.type),
+        batch: requestData.batchProduct ? 1 : 0,
+        validity: requestData.validPeriod ? Number(requestData.shelfLife) : 0,
+        protect: Number(requestData.warningThreshold),
         data: requestData.remark
       }
       await ProductAPI.updateProduct(updateData)
@@ -1271,6 +1280,7 @@ const handleSave = async () => {
 }
 
 // 查看商品详情
+const original = ref<ApiProduct>()
 const handleView = async (product: Product) => {
   try {
     // 调用API获取商品详情
@@ -1285,6 +1295,7 @@ const handleView = async (product: Product) => {
     // 填充表单数据，确保字段类型正确
     editingNumber.value = false
     activeTab.value = 'basic'
+    original.value = detailData
     productForm.id = detailData.id
     productForm.name = String(detailData.name || '')
     productForm.code = String(detailData.number || '')
@@ -1296,15 +1307,15 @@ const handleView = async (product: Product) => {
     productForm.salesPrice = Number(detailData.sell) || 0
     productForm.barcode = String(detailData.barcode || '')
     productForm.location = String(detailData.location || '')
-    productForm.stockThreshold = Number(detailData.stock || detailData.threshold) || 30
-    productForm.type = String(detailData.type || '常规商品')
+    productForm.stockThreshold = Number(detailData.stock ?? 0)
+    productForm.type = productKind(detailData.type)
     productForm.remark = String(detailData.data || detailData.memo || '')
 
     // 解析配置信息，确保类型正确
     productForm.config.batchProduct = Boolean(detailData.batch)
     productForm.config.validPeriod = Boolean(detailData.validity)
     productForm.config.shelfLife = Number(detailData.validity) || 0
-    productForm.config.warningThreshold = Number(detailData.protect || detailData.threshold) || 0
+    productForm.config.warningThreshold = Number(detailData.protect ?? 0)
 
     // 解析详情信息，确保数据结构正确
     const imgs = detailData.imgs || ''
@@ -1404,6 +1415,14 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.kind-help {
+  display: block;
+  margin-top: 5px;
+  color: var(--el-text-color-regular);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .created-product {
   display: flex;
   align-items: center;

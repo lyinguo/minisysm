@@ -2,6 +2,7 @@ package com.zeroone.star.basic_information.controller;
 
 import com.alibaba.excel.EasyExcel;
 import com.zeroone.star.basic_information.entity.Goods;
+import com.zeroone.star.basic_information.service.GoodsKindGuard;
 import com.zeroone.star.basic_information.service.IAttributeService;
 import com.zeroone.star.basic_information.service.ICategoryService;
 import com.zeroone.star.basic_information.service.IGoodsService;
@@ -45,6 +46,9 @@ public class GoodsController implements GoodsApis {
 
     @Resource
     IGoodsService goodsService;
+
+    @Resource
+    private GoodsKindGuard kindGuard;
 
     @Resource
     ICategoryService categoryService;
@@ -93,6 +97,7 @@ public class GoodsController implements GoodsApis {
         goods.setNumber(numberGuard.forCreate("goods", goods.getNumber()));
         numberGuard.assertAvailable("goods", goods.getNumber(), null);
         Goods entity = msGoodsMapper.addDtoToGoods(goods);
+        GoodsKindGuard.validate(entity);
         entity.setId(java.util.UUID.randomUUID().toString().replace("-", ""));
 
         boolean saved = goodsService.save(entity);
@@ -115,6 +120,7 @@ public class GoodsController implements GoodsApis {
 
         // 转换DTO为实体
         Goods entity = msGoodsMapper.goodsDtoToGoods(goods);
+        kindGuard.checkEdit(existGoods, entity);
 
         // 执行更新
         boolean success = goodsService.updateById(entity);

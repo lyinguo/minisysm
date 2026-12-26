@@ -21,6 +21,7 @@ export interface Product {
   location?: string
   stock?: number
   type?: number
+  typeLabel?: string
   data?: string
   imgs?: string
   details?: string
@@ -112,8 +113,16 @@ export interface UploadFileRequest {
   file: File
 }
 
+export function productKind(value: unknown): 0 | 1 {
+  if (value === 1 || value === '1') return 1
+  if (value == null || value === 0 || value === '0') return 0
+  throw new Error('请选择实物商品或服务项目')
+}
+
 function mapGoodsRow(row: any): Product {
+  const type = productKind(row.type)
   return {
+    ...row,
     id: String(row.id ?? ''),
     name: row.name ?? '',
     py: row.py ?? '',
@@ -134,7 +143,8 @@ function mapGoodsRow(row: any): Product {
     barcode: row.code ?? '',
     location: row.location ?? '',
     stock: Number(row.stock) || 0,
-    type: row.type ?? 0,
+    type,
+    typeLabel: type === 1 ? '服务项目' : '实物商品',
     data: row.data ?? '',
     remark: row.data ?? '',
     memo: row.data ?? '',
@@ -169,11 +179,12 @@ function formatProductPayload(data: any, editing = false): Record<string, any> {
     code: data.barcode ?? (editing ? data.code : '') ?? '',
     location: data.location ?? '',
     stock: num(data.stock ?? data.stockThreshold, 0),
-    type: num(data.type, 0),
+    type: productKind(data.type),
     batch: num(data.batch ?? (data.batchProduct ? 1 : 0), 0),
     validity: num(data.validity ?? (data.validPeriod ? data.shelfLife : 0), 0),
     protect: num(data.protect ?? data.warningThreshold, 0),
-    threshold: num(data.threshold ?? data.stockThreshold, 0),
+    ...(data.threshold == null ? {} : { threshold: num(data.threshold) }),
+    ...Object.fromEntries(['units', 'strategy', 'serial', 'more', 'details'].filter(k => data[k] != null).map(k => [k, data[k]])),
     data: data.data ?? data.remark ?? data.memo ?? '',
     imgs: data.imgs ?? data.img ?? '[]',
     enabled: num(data.enabled, 1)
@@ -201,7 +212,7 @@ export class ProductAPI {
     if (query.model?.trim()) params.spec = query.model.trim()
     if (query.brand?.trim()) params.brand = query.brand.trim()
     if (query.category) params.category = String(query.category)
-    if (query.type !== undefined && query.type !== '') params.type = query.type
+    if (query.type !== undefined && query.type !== '') params.type = productKind(query.type)
     try {
       const body = await this.http.get('/goods/query-list', params)
       const result = this.ok<PageResult<any>>(body)

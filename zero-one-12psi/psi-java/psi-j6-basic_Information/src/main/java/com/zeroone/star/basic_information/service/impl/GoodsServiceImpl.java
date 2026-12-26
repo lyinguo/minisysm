@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.zeroone.star.basic_information.entity.Category;
 import com.zeroone.star.basic_information.entity.Goods;
+import com.zeroone.star.basic_information.service.GoodsKindGuard;
 import com.zeroone.star.basic_information.mapper.CategoryMapper;
 import com.zeroone.star.basic_information.mapper.GoodsMapper;
 import com.zeroone.star.basic_information.service.IGoodsService;
@@ -199,6 +200,7 @@ public class GoodsServiceImpl extends ServiceImpl<GoodsMapper, Goods> implements
                     numberGuard.assertAvailable("goods", excelData.getNumber(), null);
                     // 把Excel数据转换成数据库实体
                     Goods dbEntity = msGoodsMapper.toEntity(excelData);
+                    GoodsKindGuard.validate(dbEntity);
                     // 生成ID（使用时间戳+随机数）
                     dbEntity.setId(java.util.UUID.randomUUID().toString().replace("-", ""));
                     // 设置拼音（简单处理，可以用拼音库优化）
