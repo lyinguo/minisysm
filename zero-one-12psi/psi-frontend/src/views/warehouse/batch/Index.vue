@@ -6,21 +6,20 @@
     <div class="layout">
       <SearchPopover @search="handleSearch" />
       <el-button-group>
-        <el-button @click="handleExport">导出</el-button>
-        <el-button @click="handleReload">刷新</el-button>
+        <el-button :disabled="loading || !tablePageData.total" @click="handleExport">导出</el-button>
+        <el-button :loading="loading" @click="handleReload">刷新</el-button>
       </el-button-group>
     </div>
-    <el-divider />
+    <p v-if="loadError" role="alert">批次加载失败，请点击刷新重试。</p>
 
     <NormalTable
       v-loading="loading"
       :tabdata="tablePageData"
-      :taboperbtns="tableOperBtns"
+      :empty-text="loading ? '正在查询批次' : loadError ? '批次查询失败' : '没有符合条件的批次'"
       :istabexpand="false"
       :istabmultiple="false"
       :tabattr="tableAttr"
-      @page-change="handlePageChange"
-      @taboper-click="handleTableOperClick"
+      @update:tabdata="handlePageChange"
     >
       <template #columns>
         <el-table-column prop="name" label="商品名称" width="220px" fixed="left" />
@@ -47,29 +46,10 @@
           </template>
         </el-table-column>
       </template>
-
-      <template #customercell="{ prop, row }">
-        <template v-if="tableColumn.some((col) => col.key === prop)">
-          <template v-if="row.children && row.children.length > 0">
-            <span>-</span>
-          </template>
-          <template v-else>
-            {{ row[prop] ?? '-' }}
-          </template>
-        </template>
-        <template v-else-if="prop === 'name' && row.level === 'attr'">
-          <span style="color: #909399">└─ {{ row.name }}</span>
-        </template>
-        <template v-else-if="prop === 'name' && row.level === 'batch'">
-          <span style="color: #606266">{{ row.batchNumber || row.name }}</span>
-        </template>
-        <template v-else>
-          {{ row[prop] ?? '-' }}
-        </template>
-      </template>
     </NormalTable>
 
     <DetailDialog
+      v-if="batchDetailDialog.batchData"
       v-model:visible="batchDetailDialog.visible"
       :batch-data="batchDetailDialog.batchData"
       @closed="handleDetailDialogClose"
@@ -78,11 +58,10 @@
 </template>
 
 <script lang="ts" setup>
-import { usePageRevisit } from '@/composables/usePageRevisit'
-import { ref, reactive, onMounted } from 'vue'
+import { useStockPage } from '../inventory/useStockPage'
+import { computed, reactive, onMounted, onDeactivated } from 'vue'
 import { ElMessage } from 'element-plus'
 import NormalTable from '@/components/normaltable/NormalTable.vue'
-import type { MyTableOperationsBtn, PageDTO } from '@/components/normaltable/type'
 import SearchPopover from './SearchPopover.vue'
 import DetailDialog from './DetailDialog.vue'
 import { getBatchList, exportBatchExcel } from '@/apis/warehouse/batch/index'
@@ -90,7 +69,6 @@ import type {
   BatchDTO,
   BatchNumberDTO,
   BatchAttrDTO,
-  BatchDocumentDTO,
   BatchListRequest,
   WarehouseStockDTO
 } from '@/apis/warehouse/batch/type'
@@ -100,21 +78,18 @@ interface TableColumn {
   name: string
 }
 
-const tableColumn = ref<TableColumn[]>([])
-
 const batchDetailDialog = reactive({
   visible: false,
   batchData: null as any
 })
 
-const tablePageData = reactive<PageDTO<any>>({
-  rows: [],
-  total: 0,
-  pageIndex: 1,
-  pageSize: 30
+const {
+  page: tablePageData, loading, loadError, applied, search: handleSearch,
+  refresh: handleReload, changePage: handlePageChange
+} = useStockPage<BatchListRequest, BatchDTO>(30, async (params) => {
+  const data = await getBatchList(params)
+  return { total: data.total, rows: processBatchData(data.rows || []) }
 })
-
-const searchFrom = ref<BatchListRequest>({})
 
 const tableAttr = reactive({
   'row-key': 'key',
@@ -123,23 +98,10 @@ const tableAttr = reactive({
   'cell-style': { textAlign: 'center' }
 })
 
-const tableOperBtns = ref<MyTableOperationsBtn[]>([
-  { text: '详情', evtname: 'detail', attr: { size: 'small', type: 'primary' } }
-])
-
 function applyWarehouseColumns(row: Record<string, any>, warehouses?: WarehouseStockDTO[]) {
   warehouses?.forEach((wh) => {
     if (wh.warehouseId) {
       row[wh.warehouseId] = wh.stockNum
-    }
-  })
-}
-
-function mapBatchDocumentsToWarehouse(batchRow: Record<string, any>, documents?: BatchDocumentDTO[]) {
-  documents?.forEach((doc) => {
-    // 批次明细按仓库名称展示在动态列上较难映射，保留总库存即可
-    if (doc.nums != null && batchRow.totalStock == null) {
-      batchRow.totalStock = doc.nums
     }
   })
 }
@@ -154,7 +116,7 @@ function buildBatchRow(item: BatchDTO, batch: BatchNumberDTO, attrName = '') {
     goodsId: item.id,
     batchNumber: batch.batchNumber,
     name: attrName ? `${attrName} / ${batch.batchNumber}` : batch.batchNumber,
-    totalStock: batch.totalStock,
+    totalStock: batch.totalStock ?? batch.batchDocuments?.reduce((sum, doc) => sum + Number(doc.nums ?? 0), 0),
     number: item.number,
     spec: item.spec,
     brand: item.brand,
@@ -168,7 +130,6 @@ function buildBatchRow(item: BatchDTO, batch: BatchNumberDTO, attrName = '') {
     batchDocuments: batch.batchDocuments || [],
     batchIds: collectBatchIdsFromNumber(batch)
   }
-  mapBatchDocumentsToWarehouse(batchRow, batch.batchDocuments)
   return batchRow
 }
 
@@ -210,6 +171,8 @@ const processBatchData = (data: BatchDTO[]) => {
         const attrRow: Record<string, any> = {
           key: `attr_${item.id}_${attr.attrName}`,
           level: 'attr',
+          goodsId: item.id,
+          batchIds: [...new Set(attr.batches?.flatMap(collectBatchIdsFromNumber))],
           name: attr.attrName,
           totalStock: attr.attrStock,
           number: item.number,
@@ -256,6 +219,7 @@ function showBatchDetail(row: any) {
 
   batchDetailDialog.batchData = {
     batchIds,
+    warehouseIds: applied.value?.warehouseIds || [],
     goodsId: row.goodsId || row.id,
     name: row.name,
     number: row.number,
@@ -279,60 +243,9 @@ function handleDetailDialogClose() {
   batchDetailDialog.batchData = null
 }
 
-const loading = ref(false)
-let requestVersion = 0
-async function fetchBatchData(): Promise<void> {
-  const version = ++requestVersion
-  loading.value = true
-  try {
-    const params: BatchListRequest = {
-      pageIndex: tablePageData.pageIndex,
-      pageSize: tablePageData.pageSize,
-      ...searchFrom.value
-    }
-
-    Object.keys(params).forEach((key) => {
-      const paramKey = key as keyof BatchListRequest
-      const value = params[paramKey]
-      if (
-        value === '' ||
-        value === null ||
-        value === undefined ||
-        (Array.isArray(value) && value.length === 0)
-      ) {
-        delete params[paramKey]
-      }
-    })
-
-    await getBatchList(
-      params,
-      (data) => {
-        if (version !== requestVersion) return
-        tablePageData.rows = processBatchData(data.rows || [])
-        tablePageData.total = data.total || 0
-        extractWarehouseColumns(data.rows || [])
-      },
-      (error) => {
-        if (version !== requestVersion) return
-        tablePageData.rows = []
-        tablePageData.total = 0
-        ElMessage.warning((error as any)?.message || '获取批次数据失败')
-      }
-    )
-  } catch (error) {
-    if (version !== requestVersion) return
-    tablePageData.rows = []
-    tablePageData.total = 0
-    ElMessage.error('服务器响应超时!')
-    console.error('Error fetching batch data:', error)
-  } finally {
-    if (version === requestVersion) loading.value = false
-  }
-}
-
-function extractWarehouseColumns(data: BatchDTO[]) {
+const tableColumn = computed(() => {
   const warehouseMap = new Map<string, TableColumn>()
-  data.forEach((item) => {
+  tablePageData.rows?.forEach((item) => {
     item.goodsWarehouses?.forEach((wh) => {
       if (wh.warehouseId && wh.warehouseName) {
         warehouseMap.set(wh.warehouseId, {
@@ -342,24 +255,8 @@ function extractWarehouseColumns(data: BatchDTO[]) {
       }
     })
   })
-  tableColumn.value = Array.from(warehouseMap.values())
-}
-
-function handleSearch(params: BatchListRequest) {
-  searchFrom.value = { ...params }
-  tablePageData.pageIndex = params.pageIndex || 1
-  if (params.pageSize) tablePageData.pageSize = params.pageSize
-  fetchBatchData()
-}
-
-function handlePageChange(data: PageDTO<any>): void {
-  Object.assign(tablePageData, data)
-  fetchBatchData()
-}
-
-function handleTableOperClick(_index: number, row: any, evtname: string): void {
-  if (evtname === 'detail') showBatchDetail(row)
-}
+  return Array.from(warehouseMap.values())
+})
 
 function downloadBlob(blobData: Blob, title: string) {
   const filename = `${title}_${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.xlsx`
@@ -378,23 +275,9 @@ function downloadBlob(blobData: Blob, title: string) {
 }
 
 function handleExport(): void {
-  const exportParams: BatchListRequest = { ...searchFrom.value }
-  Object.keys(exportParams).forEach((key) => {
-    const paramKey = key as keyof BatchListRequest
-    const value = exportParams[paramKey]
-    if (
-      value === '' ||
-      value === null ||
-      value === undefined ||
-      (Array.isArray(value) && value.length === 0)
-    ) {
-      delete exportParams[paramKey]
-    }
-  })
-
   ElMessage.info('正在导出数据...')
   exportBatchExcel(
-    exportParams,
+    { ...applied.value },
     (blob) => downloadBlob(blob, '批次列表'),
     (error) => {
       ElMessage.error(
@@ -404,20 +287,17 @@ function handleExport(): void {
   )
 }
 
-function handleReload(): void {
-  fetchBatchData()
-  ElMessage.success('页面刷新成功!')
-}
-
-usePageRevisit(fetchBatchData)
-onMounted(() => {
-  fetchBatchData()
-})
+onMounted(() => handleSearch({}))
+onDeactivated(handleDetailDialogClose)
 </script>
 
 <style scoped>
+[role="alert"] { color: var(--el-color-danger); }
 .layout {
   display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
   justify-content: space-between;
   align-items: center;
 }

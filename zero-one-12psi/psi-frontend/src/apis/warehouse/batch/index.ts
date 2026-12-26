@@ -11,7 +11,6 @@ import { useHttp, type RequestCallback } from '@/plugins/http'
 import type {
   PageDTO,
   BatchDTO,
-  DetailPageDTO,
   BatchDetailDTO,
   BatchListRequest,
   BatchDetailRequest
@@ -21,23 +20,19 @@ const currBaseUrl = '/j2-store/batch'
 const http = useHttp()
 const paramsSerializer = { serialize: (params: Record<string, unknown>) => stringify(params, { arrayFormat: 'repeat' }) }
 
-// 通用请求处理函数（JSON 接口）
-const handleRequest = async <T>(
-  request: Promise<any>,
-  success: RequestCallback,
-  fail: RequestCallback
-) => {
-  try {
-    const res = await request
-    if (res.data) {
-      success(res.data)
-    } else {
-      fail(res)
-    }
-  } catch (err) {
-    fail(err)
-  }
+async function readPage<T>(path: string, params: BatchListRequest | BatchDetailRequest) {
+  const result = await http.get<PageDTO<T>>(currBaseUrl + path, params, {
+    paramsSerializer, showLoading: true
+  })
+  if (result.code !== 10000 || !result.data) throw new Error(result.message || '批次查询失败')
+  return result.data
 }
+
+export const getBatchList = (params: BatchListRequest) =>
+  readPage<BatchDTO>('/list', params)
+
+export const getBatchDetailList = (params: BatchDetailRequest) =>
+  readPage<BatchDetailDTO>('/detail', params)
 
 /** 文件导出：getFile 返回 AxiosResponse，blob 在 response.data */
 const handleBlobExport = async (
@@ -85,48 +80,6 @@ const handleBlobExport = async (
   } catch (err) {
     fail(err)
   }
-}
-
-/**
- * @description 获取批次列表（条件+分页）
- * @param params 批次查询参数
- * @param success 成功回调
- * @param fail 失败回调
- */
-export const getBatchList = async (
-  params: BatchListRequest,
-  success: RequestCallback,
-  fail: RequestCallback
-) => {
-  return handleRequest(
-    http.get<PageDTO<BatchDTO>>(`${currBaseUrl}/list`, params, {
-      paramsSerializer,
-      showLoading: true
-    }),
-    success,
-    fail
-  )
-}
-
-/**
- * @description 获取指定批次详情数据
- * @param params 批次详情查询参数
- * @param success 成功回调
- * @param fail 失败回调
- */
-export const getBatchDetailList = async (
-  params: BatchDetailRequest,
-  success: RequestCallback,
-  fail: RequestCallback
-) => {
-  return handleRequest(
-    http.get<DetailPageDTO<BatchDetailDTO>>(`${currBaseUrl}/detail`, params, {
-      paramsSerializer,
-      showLoading: true
-    }),
-    success,
-    fail
-  )
 }
 
 /**

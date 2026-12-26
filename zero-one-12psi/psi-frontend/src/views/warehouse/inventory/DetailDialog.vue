@@ -11,19 +11,7 @@
         <strong>{{ goodsData.name }}</strong>
         <StockLocations :service="goodsData.service" :warehouses="goodsData.goodsWarehouses" :total="goodsData.totalStock" :unit="goodsData.unit" />
       </div>
-      <form class="history-filters" @submit.prevent="handleSearch">
-        <el-input v-model="filters.documentNumber" clearable aria-label="单据编号" placeholder="输入单据编号" />
-        <el-select v-model="filters.documentTypes" aria-label="单据类型" placeholder="全部单据类型"
-                   multiple collapse-tags collapse-tags-tooltip clearable>
-          <el-option v-for="type in documentTypes" :key="type.value" v-bind="type" />
-        </el-select>
-        <el-date-picker v-model="filters.startDate" value-format="YYYY-MM-DD" type="date" placeholder="开始日期" />
-        <el-date-picker v-model="filters.endDate" value-format="YYYY-MM-DD" type="date" placeholder="结束日期" />
-        <div class="history-actions">
-          <el-button type="primary" native-type="submit">查询</el-button>
-          <el-button @click="reset">重置</el-button>
-        </div>
-      </form>
+      <LedgerFilters v-model="filters" @search="handleSearch" @reset="reset" />
       <NormalTable
         v-loading="loading"
         height="clamp(220px, 42vh, 380px)"
@@ -46,8 +34,9 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, computed, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { computed, watch } from 'vue'
+import LedgerFilters from './LedgerFilters.vue'
+import { useLedgerFilters } from './useLedgerFilters'
 import { useStockPage } from './useStockPage'
 import StockLocations from './StockLocations.vue'
 import NormalTable from '@/components/normaltable/NormalTable.vue'
@@ -79,19 +68,7 @@ const dialog = computed({
   set: (value: boolean) => emit('update:visible', value)
 })
 
-const documentTypes = [
-  { label: '采购单', value: 'buy' },
-  { label: '采购退货单', value: 'bre' },
-  { label: '销售单', value: 'sell' },
-  { label: '销售退货单', value: 'sre' },
-  { label: '调拨单', value: 'swap' },
-  { label: '其他入库（含盘盈）', value: 'entry' },
-  { label: '其他出库（含盘亏）', value: 'extry' }
-]
-function emptyFilters() {
-  return { documentNumber: '', documentTypes: [] as string[], startDate: '', endDate: '' }
-}
-const filters = reactive(emptyFilters())
+const { filters, resetFilters, readFilters } = useLedgerFilters()
 
 // 表格列定义 - 根据新的接口结构调整
 const columns: MyTableColumn[] = [
@@ -161,26 +138,19 @@ watch([dialog, () => props.goodsData], ([open]) => {
 }, { immediate: true })
 
 function reset() {
-  Object.assign(filters, emptyFilters())
+  resetFilters()
   handleSearch()
 }
 
 function handleSearch() {
   if (!dialog.value || !props.goodsData.id) return
-  if (filters.startDate && filters.endDate && filters.startDate > filters.endDate) {
-    ElMessage.warning('开始日期不能晚于结束日期')
-    return
-  }
-  // InventoryDetailMapper compares ledger codes, and records a transfer on both sides.
-  const codes = filters.documentTypes.flatMap(type => type === 'swap' ? ['swap', 'swapOut', 'swapEnter'] : [type])
+  const query = readFilters()
+  if (!query) return
   void search({
     goodsId: props.goodsData.id,
     attrName: props.goodsData.attrName,
     warehouseIds: props.goodsData.warehouseIds,
-    documentNumber: filters.documentNumber?.trim() || undefined,
-    documentTypes: codes.length ? codes : undefined,
-    startDate: filters.startDate || undefined,
-    endDate: filters.endDate || undefined
+    ...query
   })
 }
 
@@ -198,24 +168,11 @@ defineExpose({
   refresh,
   getTableData: () => tableData,
   getSearchParams: () => applied.value,
-  getFormData: () => filters
+  getFormData: () => filters.value
 })
 </script>
 
 <style lang="scss" scoped>
-.history-filters {
-  display: grid;
-  grid-template-columns: minmax(130px, 1.15fr) minmax(140px, 1fr) 140px 140px auto;
-  gap: 8px;
-  margin-bottom: 14px;
-}
-.history-filters :deep(.el-date-editor) { width: 100%; }
-.history-actions { display: flex; }
-@media (max-width: 850px) {
-  .history-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .history-actions { grid-column: 1 / -1; }
-}
-
 .detail-summary {
   display: flex;
   align-items: center;
