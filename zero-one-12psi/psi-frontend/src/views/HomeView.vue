@@ -159,6 +159,7 @@
                     <component :is="useRenderIcon(i.icon)" />
                   </el-icon>
                   <span>{{ i.text }}</span>
+                  <small v-if="tradePurpose(i.href)" class="trade-purpose">{{ tradePurpose(i.href) }}</small>
                 </div>
                 <el-button
                   v-if="i.hasReport && isNavigableMenuPath(reportPath(i))"
@@ -287,7 +288,7 @@ import type { Menu } from '@/apis/login/type'
 import { useRenderIcon } from '@/components/ReIcon/src/hooks'
 import TradeScope from '@/components/workspace/TradeScope.vue'
 import WorkspacePages from '@/components/workspace/WorkspacePages.vue'
-import { documentTask, pageLabel, reportPath } from '@/utils/documentTasks'
+import { documentTask, pageLabel, reportPath, tradePurpose } from '@/utils/documentTasks'
 import { sidebarGroups, usageGuide } from '@/utils/workspaceNavigation'
 import { resetWorkspace } from '@/stores/resetWorkspace'
 import { pendingReads } from '@/plugins/http'
@@ -733,6 +734,7 @@ async function handleLogout() {
   min-width: 0;
   flex: 1;
 }
+.trade-purpose { flex: none; margin-left: 7px; font-size: 12px; opacity: .8; }
 .menu-item-left > span,
 .sub-menu-title-left > span {
   overflow: hidden;

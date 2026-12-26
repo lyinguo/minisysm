@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { navigationEntries, sidebarGroups, usageGuide } from './workspaceNavigation'
 import routes from '@/router/main'
 import { relatedAction } from './workflowGuide'
-import { documentTask, matchingEntries, pageLabel } from './documentTasks'
+import { documentTask, matchingEntries, pageLabel, tradePurpose } from './documentTasks'
 import { actionsFor, deskLinks } from './workspaceActions'
 import type { Menu } from '@/apis/login/type'
 
@@ -22,6 +22,13 @@ describe('workspace navigation', () => {
     const entries = choices.map(item => ({ path: item.path, group: item.area, label: item.title }))
     expect(matchingEntries(entries, '货到了').map(item => item.path)).toEqual(['/purchase-booking-report'])
     expect(actionsFor(new Set())).toEqual([])
+  })
+  it('distinguishes planned orders from actual stock movements without changing routes', () => {
+    const paths = ['/purchase-booking', '/purchase-order', '/sales-booking', '/sales-order']
+    expect(paths.map(tradePurpose)).toEqual(['订货', '入库', '接单', '出库'])
+    expect(tradePurpose('/purchase-order-report')).toBe('')
+    expect(tradePurpose()).toBe('')
+    expect(tradePurpose('/custom')).toBe('')
   })
   it('merges duplicate sibling headings without changing the grants or merging named destinations', () => {
     const a = { id: 'a', text: '销售明细', icon: '', href: '/detail' }
@@ -65,7 +72,8 @@ describe('workspace navigation', () => {
     const item = { id: '1', icon: '', href: '/sales-order', text: '销售单', hasReport: true, reportHref: '/report/sales/detail' }
     const results = navigationEntries([item], () => true)
     expect(results.map(e => e.path)).toEqual(['/sales-order', '/report/sales/detail'])
-    expect(matchingEntries(results, '出库')).toEqual([])
+    expect(matchingEntries(results, '出库').map(e => e.path)).toEqual(['/sales-order'])
+    expect(matchingEntries(results, '审核出库')).toEqual([])
     expect(matchingEntries(navigationEntries([{ ...item, hasReport:false }], () => true), '查单')).toEqual([])
   })
   it('guides every live business route without treating a document as a statistics page', () => {

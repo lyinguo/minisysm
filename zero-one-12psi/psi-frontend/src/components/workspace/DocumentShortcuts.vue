@@ -44,33 +44,47 @@ function choose(key: string) {
     void router.push(key)
   }
 }
-const actions = computed(() => actionsFor(paths.value))
-const documents = computed(() => props.entries.flatMap(entry => {
-  const task = documentTask(entry.path)
-  return task ? [{ ...task, path: entry.path }] : []
-}))
+// 同一地址只保留一个入口。优先保留常驻按钮，其次把原单处理合并到查单入口。
+const catalog = computed(() => {
+  const daily = new Set(primary.value.map(item => item.key))
+  const actions = new Map(actionsFor(paths.value).map(item => [item.path, item]))
+  const registers = []
+  for (const path of paths.value) {
+    const task = documentTask(path)
+    if (!task) continue
+    const action = actions.get(path)
+    registers.push({
+      ...task, path,
+      label: action?.title || task.purpose,
+      hint: action?.hint || task.purpose
+    })
+    actions.delete(path)
+  }
+  return { actions: [...actions.values()].filter(item => !daily.has(item.path)), registers }
+})
 const groups = computed(() => areas.filter(area =>
-  actions.value.some(item => item.area === area) || documents.value.some(item => item.group === area)))
+  catalog.value.actions.some(item => item.area === area) ||
+  catalog.value.registers.some(item => item.group === area)))
 const chosen = ref<Area>()
 const active = computed(() => groups.value.find(group => group === chosen.value) || groups.value[0])
-const current = computed(() => actions.value.filter(item => item.area === active.value))
-const registers = computed(() => documents.value.filter(item => item.group === active.value))
+const current = computed(() => catalog.value.actions.filter(item => item.area === active.value))
+const registers = computed(() => catalog.value.registers.filter(item => item.group === active.value))
 </script>
 
 <template>
-  <section v-if="groups.length" class="document-shortcuts" aria-label="办理业务">
+  <section v-if="primary.length || groups.length" class="document-shortcuts" aria-label="办理业务">
     <div v-if="primary.length" class="daily">
       <button v-for="entry in primary" :key="entry.key" type="button"
         :aria-expanded="entry.key.startsWith('/') ? undefined : trade === entry.key"
         @click="choose(entry.key)">
         <el-icon><component :is="entry.icon" /></el-icon>{{ entry.label }}
       </button>
-      <button type="button" :aria-expanded="expanded" aria-controls="business-catalog"
+      <button v-if="groups.length" type="button" :aria-expanded="expanded" aria-controls="business-catalog"
         @click="trade = undefined; expanded = !expanded">
         <el-icon><Grid /></el-icon>{{ expanded ? '收起业务' : '更多业务' }}
       </button>
     </div>
-    <section v-if="trade" :key="trade" class="scenarios" aria-live="polite">
+    <section v-if="trade && scenarios.length" :key="trade" class="scenarios" aria-live="polite">
       <header><h2>{{ trade === 'purchase' ? '这批货到哪一步了？' : '客户现在要提货吗？' }}</h2></header>
       <div class="start-actions">
         <button v-for="item in scenarios" :key="item.path" type="button" @click="router.push(item.path)">
@@ -83,7 +97,7 @@ const registers = computed(() => documents.value.filter(item => item.group === a
         <GettingStarted :trade="trade" />
       </details>
     </section>
-    <div v-if="expanded || !primary.length" id="business-catalog">
+    <div v-if="groups.length && (expanded || !primary.length)" id="business-catalog">
       <header>
         <h2>按业务查找</h2>
         <div v-if="groups.length > 1" role="group" aria-label="选择业务">
@@ -99,8 +113,8 @@ const registers = computed(() => documents.value.filter(item => item.group === a
       </div>
       <div v-if="registers.length" class="shortcuts">
         <b>继续处理已有单据</b>
-        <button v-for="item in registers" :key="item.path" type="button" :title="item.purpose"
-          @click="router.push(item.path)">{{ item.name }}</button>
+        <button v-for="item in registers" :key="item.path" type="button" :title="item.hint"
+          @click="router.push(item.path)">{{ item.name }} · {{ item.label }}</button>
       </div>
     </div>
   </section>
@@ -126,7 +140,7 @@ const registers = computed(() => documents.value.filter(item => item.group === a
   border-radius: 8px;
   font-weight: 600;
 }
-.daily button:not(:last-child) { background: #f2f8f8; }
+.daily button:not([aria-controls]) { background: #f2f8f8; }
 .daily button:is(:hover, :focus-visible, [aria-expanded=true]) { background: #def1ed; color: #095f58; }
 .daily .el-icon { font-size: 19px; }
 #business-catalog, .scenarios { padding: 12px; }

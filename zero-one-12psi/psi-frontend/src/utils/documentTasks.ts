@@ -28,6 +28,15 @@ const tasks: Record<string, DocumentTask> = {
   '/other-expense-report': { group: '资金', name: '其它支出单', purpose: '其他支出明细', keywords: '非采购支出' }
 }
 
+const purposes = new Map([
+  ['/purchase-booking', '订货'], ['/purchase-order', '入库'],
+  ['/sales-booking', '接单'], ['/sales-order', '出库']
+])
+
+export function tradePurpose(path?: string) {
+  return purposes.get(path || '') || ''
+}
+
 export function documentTask(path: string): DocumentTask | undefined {
   return Object.prototype.hasOwnProperty.call(tasks, path) ? tasks[path] : undefined
 }
@@ -49,7 +58,7 @@ export function matchingEntries<T extends { label: string; group: string; path: 
   return entries.filter(entry => {
     const task = documentTask(entry.path)
     const extra = task ? [task.name + '报表', task.purpose, task.keywords, '已保存 单据处理 查单 列表 草稿'] : []
-    const text = [entry.group, entry.label, actionWords(entry.path), ...extra].join(' ').toLowerCase()
+    const text = [entry.group, entry.label, tradePurpose(entry.path), actionWords(entry.path), ...extra].join(' ').toLowerCase()
     return words.every(word => text.includes(word))
   })
 }
