@@ -38,45 +38,10 @@
           </div>
         </div>
 
-        <!-- 右侧操作按钮组 -->
-        <div class="action-buttons-container">
-          <!-- 未审核状态：显示保存和刷新 -->
-          <ButtonGroup v-if="!isAudited" align="right" gap="0px">
-            <BusinessButton action-type="save" custom-text="保存草稿" :loading="savingPurchase" :disabled="savingPurchase" @action="handleSave" />
-            <BusinessButton action-type="refresh" @action="handleRefresh" />
-          </ButtonGroup>
-
-          <!-- 已审核状态：显示生成、核对/反核对、反审核和刷新 -->
-          <ButtonGroup v-else align="right" gap="0px">
-            <BusinessButton action-type="generate" @action="handleGenerate" />
-            <BusinessButton v-if="!isChecked" action-type="check" @action="handleCheck" />
-            <BusinessButton v-else action-type="uncheck" @action="handleUncheck" />
-            <BusinessButton action-type="unaudit" @action="handleUnaudit" />
-            <BusinessButton action-type="refresh" @action="handleRefresh" />
-          </ButtonGroup>
-        </div>
       </div>
 
-      <!-- AG-Grid 表格
-      <ag-grid-vue
-        class="ag-theme-alpine"
-        style="height: 500px; width: 100%;"
-        :columnDefs="grid.column"
-        :rowData="rowData"
-        :defaultColDef="grid.coldef"
-        :gridOptions="grid.options"
-        :getRowNodeId="grid.getRowNodeId"
-        :components="grid.components"
-        :context="grid.context"
-        @grid-ready="onGridReady"
-        @setter="onSetterClick"
-        @schemeChange="onSchemeChange"
-        @quickEnter="onQuickEnter"
-        @openProductPopup="handleOpenProductPopup"
-      ></ag-grid-vue>
-       -->
-      <!-- 表格（固定高度，内部滚动，不挤占下面状态栏） -->
-      <div class="table-wrapper">
+      <OrderItemsEmpty v-if="!hasProducts" :disabled="savingPurchase" @add="openProductPopup(0)" />
+      <div v-else class="table-wrapper">
         <el-table :data="tableData" border highlight-current-row style="width: 100%">
           <!-- 第一列：设置按钮 + 序号 -->
           <el-table-column label="设置" width="70" align="center">
@@ -93,38 +58,14 @@
           <!-- 第二列：操作 -->
           <el-table-column label="操作" width="100" align="center">
             <template #default="scope">
-              <el-button
-                v-if="!scope.row.productName"
-                type="text"
-                size="small"
-                @click="openProductPopup(scope.$index)"
-              >
-                <el-icon><Edit /></el-icon>
+              <el-button v-if="!scope.row.productName" type="primary" link @click="openProductPopup(scope.$index)">
+                添加商品
               </el-button>
-              <el-button v-else type="text" size="small" @click="deleteRow(scope.$index)">
-                <el-icon><Delete /></el-icon>
-              </el-button>
+              <el-button v-else type="danger" link @click="deleteRow(scope.$index)">移除</el-button>
             </template>
           </el-table-column>
 
-          <!-- 商品名称（表头带常规/扫码开关） -->
-          <el-table-column v-if="visibleColumns.productName" label="商品名称" align="center" min-width="200">
-            <template #header>
-              <div class="flex-center">
-                <span>商品名称</span>
-                <el-switch
-                  v-model="scanMode"
-                  size="small"
-                  inline-prompt
-                  active-text="扫码"
-                  inactive-text="常规"
-                  style="margin-left: 6px"
-                />
-              </div>
-            </template>
-            <template #default="{ row }">{{ row.productName }}</template>
-          </el-table-column>
-
+          <el-table-column v-if="visibleColumns.productName" prop="productName" label="商品名称" align="center" min-width="180" />
           <el-table-column
             v-if="visibleColumns.productCode"
             prop="productCode"
@@ -216,6 +157,9 @@
 
           <!-- 税率(%) -->
           <el-table-column label="税率(%)" align="center" min-width="125">
+            <template #header>
+              税率(%) <el-button type="primary" link @click="showTaxBatch = true">统一设置</el-button>
+            </template>
             <template #default="{ row }">
               <div
                 contenteditable="true"
@@ -279,19 +223,19 @@
         </template>
       </el-dialog>
 
-      <!-- 状态栏 -->
-      <div class="grid-status">
-        <span class="status-item">总条数: {{ totalCount }}</span>
-        <span class="status-item">总合计: {{ totalSum }}</span>
-      </div>
-
-      <!-- 已审核标记 -->
-      <div v-if="isAudited" class="audit-stamp">已审核</div>
     </div>
 
     <!-- 底部表单 -->
-    <DocumentForm ref="documentFormRef" :fields="purchaseOrderFields" :amount="documentNetAmount" :amount-precision="4" :computed-amounts="true" :optional-fields="['relatedPerson', 'logistics', ...((Number(documentFormRef?.formdata.paidAmount) || 0) > 0 ? [] : ['settlementAccount'])]" />
-    <el-alert type="info" :closable="false" show-icon title="需要附件时，先保存采购草稿。保存后会进入采购单报表，打开该单详情，在“采购单附件”上传；上传后立即保存。" />
+    <DocumentForm v-show="hasProducts" ref="documentFormRef" :fields="purchaseOrderFields" :amount="documentNetAmount" :amount-precision="4" :computed-amounts="true" :optional-fields="['relatedPerson', 'logistics', ...((Number(documentFormRef?.formdata.paidAmount) || 0) > 0 ? [] : ['settlementAccount'])]" />
+    <footer v-if="hasProducts" class="entry-next">
+      <div>
+        <strong>{{ totalCount }} 行商品 · 价税合计 {{ totalSum }} 元</strong>
+        <span role="status">{{ nextStep }}</span>
+      </div>
+      <el-button type="primary" :loading="savingPurchase" :disabled="!!missingStep || savingPurchase" @click="handleSave">
+        保存草稿并去核对
+      </el-button>
+    </footer>
 
     <!-- 商品选择弹窗（用于 el-table） -->
     <OperationPopTable
@@ -300,19 +244,6 @@
       @close="showProductPopup = false"
     />
 
-    <!-- 生成单据弹窗 -->
-    <el-dialog
-      v-model="showGeneratePopup"
-      title="生成单据"
-      width="300px"
-      :close-on-click-modal="false"
-    >
-      <div class="generate-options">
-        <el-button class="generate-option-btn" @click="handleGeneratePurchaseReturn">
-          采购退货单
-        </el-button>
-      </div>
-    </el-dialog>
   </div>
 </template>
 
@@ -321,9 +252,8 @@ import { usePageRevisit } from '@/composables/usePageRevisit'
 import { tradeDocumentDefaults } from '@/utils/tradeDocumentDefaults'
 import { purchaseSelectionRows, purchaseEntryPayload } from '@/utils/purchaseEntry'
 import DocumentForm from '@/components/documentform/DocumentForm.vue'
+import OrderItemsEmpty from '@/components/workspace/OrderItemsEmpty.vue'
 import OperationPopTable from '@/components/operationpoptable/OperationPopTable.vue'
-import ButtonGroup from '@/components/mybutton/ButtonGroup.vue'
-import BusinessButton from '@/components/mybutton/BusinessButton.vue'
 import { ref, reactive, computed, onMounted, onBeforeUnmount, getCurrentInstance, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { AgGridVue } from 'ag-grid-vue3'
@@ -331,7 +261,7 @@ import { ModuleRegistry, AllCommunityModule } from 'ag-grid-community'
 import 'ag-grid-community/styles/ag-grid.css'
 import 'ag-grid-community/styles/ag-theme-alpine.css'
 import type { GridReadyEvent, GridApi, ColDef, GridOptions } from 'ag-grid-community'
-import { Check, Refresh, Search, Setting, Edit, Delete } from '@element-plus/icons-vue'
+import { Setting } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { usePurchaseStore } from '@/stores/purchase'
 import { PurchaseNoteAPI } from '@/apis/purchase/purchaseOrder'
@@ -445,8 +375,8 @@ function persistDraft() {
       documentNumber: headerForm.documentNumber
     },
     tableData: rows.length > 0 ? rows : tableData.value,
-    isAudited: isAudited.value,
-    isChecked: isChecked.value
+    isAudited: false,
+    isChecked: false
   })
 }
 
@@ -479,9 +409,8 @@ function restoreDraftFromStore() {
       key: item.key ?? null,
       goodsId: item.goodsId ?? null
     }))
+    if (tableData.value.at(-1)?.productName) tableData.value.push(emptyLine())
   }
-  isAudited.value = savedData.isAudited || false
-  isChecked.value = savedData.isChecked || false
 }
 
 // DocumentForm 引用
@@ -556,8 +485,8 @@ function onEditableBlur(row: any, field: EditableField, e: Event) {
   recalculate(row)
 }
 // 表格数据定义（需要在 computed 之前定义）
-const tableData = ref([
-  {
+function emptyLine() {
+  return {
     productName: '',
     productCode: '',
     spec: '',
@@ -575,7 +504,9 @@ const tableData = ref([
     key: null,
     goodsId: null
   }
-])
+}
+const tableData = ref([emptyLine()])
+const hasProducts = computed(() => tableData.value.some(row => row.productName))
 
 // 总条数和总合计（状态栏数据）
 const totalCount = computed(
@@ -620,8 +551,6 @@ watch(
   { immediate: true }
 )
 
-// ====== 常规/扫码 开关（放在“商品名称”表头）======
-const scanMode = ref(false)
 
 
 // ====== 批量设置：税率 ======
@@ -682,7 +611,7 @@ function handleTableProductConfirm(selected: any[]) {
   const additions = purchaseSelectionRows(selected, original)
   tableData.value.splice(currentRowIndex.value, 1, ...additions as any[])
   additions.forEach(recalculate)
-  if (tableData.value.at(-1)?.productName) tableData.value.push({ productName: '', productCode: '', spec: '', attr: '', unit: '', warehouse: '', warehouseId: null, price: '', quantity: '', amount: '', taxRate: '', taxAmount: '', total: '', remark: '', key: null, goodsId: null })
+  if (tableData.value.at(-1)?.productName) tableData.value.push(emptyLine())
   showProductPopup.value = false
   currentRowIndex.value = null
   persistDraft()
@@ -702,7 +631,8 @@ function openProductPopup(index: number) {
 // 删除行
 function deleteRow(index: number) {
   tableData.value.splice(index, 1)
-  ElMessage.success('已删除该行')
+  persistDraft()
+  ElMessage.success('已移除该行')
 }
 
 // 注册 AG-Grid 社区模块
@@ -756,15 +686,6 @@ const form = reactive({
 // 商品弹窗控制
 const showProductPopup = ref(false)
 const currentRowIndex = ref<number | null>(null)
-
-// 审核状态管理
-const isAudited = ref(false)
-
-// 核对状态管理
-const isChecked = ref(false)
-
-// 生成弹窗控制
-const showGeneratePopup = ref(false)
 
 // 生成唯一ID的辅助函数
 const getUniqid = () => {
@@ -1107,9 +1028,6 @@ const onGridReady = (params: GridReadyEvent) => {
       headerForm.documentNumber = savedData.headerForm.documentNumber
     }
 
-    // 恢复审核和核对状态
-    isAudited.value = savedData.isAudited || false
-    isChecked.value = savedData.isChecked || false
 
     // 恢复表格数据
     if (
@@ -1387,6 +1305,14 @@ const handleProductConfirm = (selectedProducts: any[]) => {
  * 保存按钮处理函数
  */
 const savingPurchase = ref(false)
+const missingStep = computed(() => {
+  if (!supplierId.value) return '请选择供应商。'
+  if (!headerForm.documentDate) return '请填写单据日期。'
+  const index = tableData.value.findIndex(row => row.productName && !row.warehouseId)
+  if (index >= 0) return '请选择第 ' + (index + 1) + ' 行的入库仓库。'
+  return ''
+})
+const nextStep = computed(() => missingStep.value || '保存后可上传附件、核对数量，审核后才会入库。')
 async function handleSave() {
   if (savingPurchase.value || !documentFormRef.value) return
   savingPurchase.value = true
@@ -1398,193 +1324,20 @@ async function handleSave() {
     purchaseStore.clearPurchaseOrderData()
     purchaseStore.reset()
     supplierId.value = null
+    batchWarehouseId.value = null
     headerForm.supplier = ''
     Object.assign(headerForm, tradeDocumentDefaults('purchase'))
-    tableData.value = [{ productName: '', productCode: '', spec: '', attr: '', unit: '', warehouse: '', warehouseId: null, price: '', quantity: '', amount: '', taxRate: '', taxAmount: '', total: '', remark: '', key: null, goodsId: null }]
+    tableData.value = [emptyLine()]
     Object.assign(documentFormRef.value.formdata, { actualAmount: 0, paidAmount: 0, documentFee: 0, documentAttachment: [], remarks: '', settlementAccount: '', relatedPerson: '', logistics: { key: 'auto', name: '自动识别', number: '' } })
-    ElMessage.success('采购草稿已保存，可在列表继续查看和修改')
-    await router.push({ path: '/purchase-order-report', query: { number: savedNumber } })
+    try {
+      const failure = await router.push({ path: '/purchase-order-report', query: { number: savedNumber, receipt: String(response.data) } })
+      if (failure) throw failure
+      ElMessage.success('采购草稿已保存，请核对到货信息')
+    } catch {
+      ElMessage.warning('草稿已保存，请到采购单列表中查找 ' + savedNumber + ' 继续核对。')
+    }
   } catch (error) { ElMessage.error(error instanceof Error ? error.message : '采购草稿保存失败') }
   finally { savingPurchase.value = false }
-}
-
-/**
- * 刷新按钮处理函数
- */
-function handleRefresh() {
-  console.log('刷新数据')
-
-  // 从 store 恢复数据
-  const savedData = purchaseStore.getPurchaseOrderData
-
-  if (savedData && grid.options.api) {
-    // 恢复表头数据
-    if (savedData.headerForm.supplier) {
-      headerForm.supplier = savedData.headerForm.supplier
-      form.supplier = savedData.headerForm.supplier
-    }
-    if (savedData.headerForm.documentDate) {
-      headerForm.documentDate = savedData.headerForm.documentDate
-    }
-    if (savedData.headerForm.documentNumber) {
-      headerForm.documentNumber = savedData.headerForm.documentNumber
-    }
-
-    // 清空现有表格数据
-    const rowsToRemove: any[] = []
-    grid.options.api.forEachNode((node: any) => {
-      if (node.data) {
-        rowsToRemove.push(node.data)
-      }
-    })
-    if (rowsToRemove.length > 0) {
-      grid.options.api.applyTransaction({ remove: rowsToRemove })
-    }
-
-    // 恢复表格数据
-    if (savedData.tableData && savedData.tableData.length > 0) {
-      const restoredRows = savedData.tableData.map((item: any) => ({
-        ...item,
-        uniqid: item.uniqid || getUniqid()
-      }))
-      grid.options.api.applyTransaction({ add: restoredRows })
-
-      // 重新计算网格数据
-      handleGrid()
-
-      ElMessage.success(`已恢复 ${restoredRows.length} 条数据`)
-    } else {
-      // 如果没有保存的数据，添加一行空白
-      addGridRow(grid.options.api)
-      ElMessage.success('已刷新为空白数据')
-    }
-
-    // 恢复审核和核对状态
-    isAudited.value = savedData.isAudited || false
-    isChecked.value = savedData.isChecked || false
-  } else {
-    // 如果没有保存的数据，清空表格并添加一行空白
-    if (grid.options.api) {
-      const rowsToRemove: any[] = []
-      grid.options.api.forEachNode((node: any) => {
-        if (node.data) {
-          rowsToRemove.push(node.data)
-        }
-      })
-      if (rowsToRemove.length > 0) {
-        grid.options.api.applyTransaction({ remove: rowsToRemove })
-      }
-      addGridRow(grid.options.api)
-    }
-    ElMessage.success('数据已刷新')
-  }
-}
-
-/**
- * 生成按钮处理函数
- */
-function handleGenerate() {
-  console.log('打开生成弹窗')
-  showGeneratePopup.value = true
-}
-
-/**
- * 反审核按钮处理函数
- */
-function handleUnaudit() {
-  console.log('反审核')
-  // 恢复到未审核状态
-  isAudited.value = false
-  // 同时重置核对状态
-  isChecked.value = false
-  ElMessage.success('已反审核，恢复到未审核状态')
-}
-
-/**
- * 核对按钮处理函数
- */
-function handleCheck() {
-  console.log('核对数据')
-  // 这里可以添加核对逻辑，比如：
-  // 1. 检查表格数据完整性
-  // 2. 校验金额计算是否正确
-  // 3. 核对底部表单的各项金额
-
-  // 设置为已核对状态
-  isChecked.value = true
-  ElMessage.success('数据核对完成')
-}
-
-/**
- * 反核对按钮处理函数
- */
-function handleUncheck() {
-  console.log('反核对数据')
-  // 取消核对状态
-  isChecked.value = false
-  ElMessage.success('已取消核对')
-}
-
-/**
- * 生成采购退货单处理函数
- */
-function handleGeneratePurchaseReturn() {
-  console.log('🚀 [handleGeneratePurchaseReturn] 生成采购退货单')
-
-  // 先保存当前页面的完整数据到 Store（用于返回时恢复）
-  const allTableData: any[] = []
-  if (grid.options.api) {
-    grid.options.api.forEachNode((node: any) => {
-      if (node.data) {
-        // 保存所有数据，包括空行
-        allTableData.push(node.data)
-      }
-    })
-  }
-
-  purchaseStore.savePurchaseOrderData({
-    headerForm: {
-      supplier: form.supplier || headerForm.supplier,
-      documentDate: headerForm.documentDate,
-      documentNumber: headerForm.documentNumber
-    },
-    tableData: allTableData,
-    isAudited: isAudited.value,
-    isChecked: isChecked.value
-  })
-  console.log('💾 已保存当前页面数据到 Store，共', allTableData.length, '条')
-
-  // 获取有效的表格数据用于传输
-  const validTableData = allTableData.filter((item) => item.key != null)
-  console.log('📊 有效数据条数:', validTableData.length)
-
-  // 关闭弹窗
-  showGeneratePopup.value = false
-
-  // 使用 Pinia Store 存储传输数据
-  purchaseStore.setTransferData({
-    tableData: validTableData,
-    supplier: form.supplier || headerForm.supplier,
-    documentDate: headerForm.documentDate,
-    documentNumber: headerForm.documentNumber,
-    from: 'purchase-order'
-  })
-
-  // 跳转到采购退货单页面
-  router.push({
-    path: '/purchase-return',
-    query: {
-      from: 'purchase-order',
-      dataTransfer: 'true'
-    }
-  })
-
-  // 显示提示信息
-  if (validTableData.length === 0) {
-    ElMessage.info('正在跳转到采购退货单页面（无商品数据）')
-  } else {
-    ElMessage.success(`正在跳转到采购退货单页面，共 ${validTableData.length} 条数据`)
-  }
 }
 
 // 在组件挂载后的操作
@@ -1608,41 +1361,8 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-:deep(.el-button) {
-  color: #333; /* 图标和文字黑色 */
-}
-
-:deep(.el-button:hover) {
-  color: #000; /* 悬浮时稍微深一点 */
-  background-color: #f5f5f5;
-}
-
-:deep(.el-icon svg) {
-  width: 16px;
-  height: 16px;
-  fill: currentColor; /* 继承字体颜色 */
-}
-
-/* 特别让危险删除按钮也保持黑白 */
-:deep(.el-button.is-text.el-button--danger) {
-  color: #333;
-}
-:deep(.el-button.is-text.el-button--danger:hover) {
-  color: #000;
-  background-color: #f5f5f5;
-}
-:deep(.el-button.is-text) {
-  border: none;
-  box-shadow: none;
-  padding: 4px;
-  color: #444;
-}
-
-:deep(.el-button.is-text:hover) {
-  background-color: #eee;
-}
 .table-wrapper {
-  height: 500px; /* 固定表格区域高度，可按你页面布局调整，比如 400~500px */
+  max-height: 500px;
   overflow-y: auto; /* 超出时出现纵向滚动条 */
   border: 1px solid #ebeef5; /* 与 el-table 边框融合 */
   border-radius: 4px;
@@ -1676,19 +1396,25 @@ onBeforeUnmount(() => {
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
 }
 
-.grid-status {
-  margin-top: 15px;
-  padding: 10px;
-  background-color: #f5f7fa;
-  border-radius: 4px;
+.entry-next {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
   display: flex;
-  gap: 20px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  border-top: 1px solid var(--el-border-color-light);
+  border-radius: 0 0 8px 8px;
+  background: var(--el-bg-color);
 }
-
-.status-item {
-  font-size: 14px;
-  color: #606266;
-  font-weight: 500;
+.entry-next span {
+  display: block;
+  margin-top: 4px;
+  color: var(--el-text-color-regular);
+  font-size: 13px;
 }
 
 /* 表单和按钮行 */
@@ -1747,123 +1473,6 @@ onBeforeUnmount(() => {
   width: 180px;
 }
 
-/* 操作按钮容器 - 在表格上方 */
-.action-buttons-container {
-  display: flex;
-  justify-content: flex-end;
-  padding: 0;
-}
-
-/* 按钮组样式 - 使按钮连在一起 */
-.action-buttons-container :deep(.button-group) {
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-  border-radius: 4px;
-  overflow: hidden;
-}
-
-/* 按钮样式 */
-.action-buttons-container :deep(.el-button) {
-  margin: 0 !important;
-  border-radius: 0 !important;
-  transition: all 0.3s ease;
-}
-
-/* 按钮之间的分隔线 */
-.action-buttons-container :deep(.el-button + .el-button) {
-  border-left: 1px solid rgba(255, 255, 255, 0.3);
-}
-
-/* 第一个按钮左侧圆角 */
-.action-buttons-container :deep(.el-button:first-child) {
-  border-top-left-radius: 4px !important;
-  border-bottom-left-radius: 4px !important;
-}
-
-/* 最后一个按钮右侧圆角 */
-.action-buttons-container :deep(.el-button:last-child) {
-  border-top-right-radius: 4px !important;
-  border-bottom-right-radius: 4px !important;
-}
-
-/* 按钮悬浮效果 */
-.action-buttons-container :deep(.el-button:hover) {
-  background-color: #66b1ff;
-  border-color: #66b1ff;
-  z-index: 1;
-}
-
-/* 按钮激活效果 */
-.action-buttons-container :deep(.el-button:active) {
-  background-color: #3a8ee6;
-  border-color: #3a8ee6;
-}
-
-/* 已审核标记样式 */
-.audit-stamp {
-  position: absolute;
-  bottom: 80px;
-  right: 40px;
-  padding: 12px 32px;
-  font-size: 28px;
-  font-weight: bold;
-  color: #e74c3c;
-  border: 4px solid #e74c3c;
-  border-radius: 8px;
-  background-color: rgba(255, 255, 255, 0.95);
-  transform: rotate(-15deg);
-  box-shadow: 0 4px 12px rgba(231, 76, 60, 0.3);
-  pointer-events: none;
-  z-index: 10;
-  letter-spacing: 4px;
-  font-family: 'Microsoft YaHei', 'SimHei', sans-serif;
-  animation: stamp-appear 0.4s ease-out;
-}
-
-@keyframes stamp-appear {
-  0% {
-    opacity: 0;
-    transform: rotate(-15deg) scale(0.5);
-  }
-  50% {
-    transform: rotate(-15deg) scale(1.1);
-  }
-  100% {
-    opacity: 1;
-    transform: rotate(-15deg) scale(1);
-  }
-}
-
-/* 生成弹窗样式 */
-.generate-options {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 10px 0;
-}
-
-.generate-option-btn {
-  width: 100%;
-  height: 50px;
-  font-size: 16px;
-  font-weight: 500;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  border: none;
-  color: white;
-  transition: all 0.3s ease;
-  box-shadow: 0 4px 15px rgba(102, 126, 234, 0.3);
-}
-
-.generate-option-btn:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 6px 20px rgba(102, 126, 234, 0.4);
-  background: linear-gradient(135deg, #764ba2 0%, #667eea 100%);
-}
-
-.generate-option-btn:active {
-  transform: translateY(0);
-  box-shadow: 0 2px 10px rgba(102, 126, 234, 0.3);
-}
-
 /* AG-Grid 主题样式 */
 .ag-theme-alpine {
   --ag-header-height: 40px;
@@ -1874,7 +1483,7 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 1280px) {
-  .header-row, .header-form, .action-buttons-container { flex-wrap: wrap; gap: 10px; min-width: 0; }
+  .header-row, .header-form { flex-wrap: wrap; gap: 10px; min-width: 0; }
   .header-form { flex-basis: 100%; }
 }
 @media (max-width: 720px) {
@@ -1882,8 +1491,7 @@ onBeforeUnmount(() => {
   .header-form { display: grid; grid-template-columns: minmax(0, 1fr); }
   .form-item { min-width: 0; display: grid; grid-template-columns: 64px minmax(0,1fr); }
   .form-item > :not(label) { width: 100% !important; min-width: 0; }
-  .action-buttons-container { width: 100%; justify-content: flex-start; }
-  .action-buttons-container :deep(.button-group) { flex-wrap: wrap; }
+  .entry-next .el-button { width: 100%; }
 }
 
 </style>

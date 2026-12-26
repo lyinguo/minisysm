@@ -21,6 +21,23 @@ describe('purchase document queries', () => {
     api.getList.mockReset().mockResolvedValue(page())
     vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} })
   })
+  it('shows the next task by row state and only allows deletion of editable drafts', async () => {
+    const result = page('draft', 4)
+    const first = result.data.rows[0]!
+    result.data.rows.push(
+      {...first, id: 'checked', checkStatus: 1},
+      {...first, id: 'posted', checkStatus: 1, examine: 1},
+      {...first, id: 'settled', checkStatus: 1, examine: 1, nucleus: 2}
+    )
+    api.getList.mockResolvedValueOnce(result)
+    const wrapper = render()
+    try {
+      await flushPromises()
+      expect(wrapper.findAll('.op-row').map(item => item.findAll('button').map(button => button.text()))).toEqual([
+        ['去核对', '删除'], ['去审核入库'], ['查看入库与付款'], ['已结清 · 详情']
+      ])
+    } finally { wrapper.unmount() }
+  })
   it('queries the just-saved number and follows route changes in an existing list', async () => {
     const route = reactive({ path: '/purchase-order-report', query: { number: 'NEW-SAVED' } })
     const wrapper = render(route)

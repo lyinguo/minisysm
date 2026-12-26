@@ -11,6 +11,7 @@ vi.mock('@/components/documentform/DocumentForm.vue',()=>({default:{name:'Docume
 vi.mock('@/components/goodSearchConpoent/Customer.vue',()=>({default:{template:'<div />'}}))
 vi.mock('@/components/goodSearchConpoent/Warehouse.vue',()=>({default:{template:'<div />'}}))
 vi.mock('@/components/operationpoptable/OperationPopTable.vue',()=>({default:{template:'<div />'}}))
+import {useUserStore} from '@/stores/user'
 import Detail from './SalesOrderDetailDialog.vue'
 const Form=defineComponent({setup(_,{expose}){const formdata=reactive<Record<string,any>>({});expose({formdata});return {formdata}},template:'<input aria-label="qa-remarks" v-model="formdata.remarks" />'})
 function document(checked=0,approved=0){return {version:'a'.repeat(64),header:{id:'sale-a',frame:'frame-a',number:'QA-SALE-REVIEW',time:'2026-11-15 12:00:00',customer:'customer-a',customerName:'QA customer',total:200,actual:226,money:0,cost:0,file:'[]',check:checked,examine:approved},items:[{id:'line-a',goods:'goods-a',goodsName:'QA goods',warehouse:'warehouse-a',warehouseName:'QA warehouse',unit:'unit',price:100,nums:2,discount:1,total:200,tax:.13,tat:26,tpt:226,serial:'[]'}]}}
@@ -29,4 +30,53 @@ describe('reviewed sales detail actions',()=>{
  it('keeps source read failures retryable without navigating to an empty return editor',async()=>{api.getGenerateReturnData.mockResolvedValue({code:403,message:'no return source grant'});const wrapper=await open(1,1);try{api.getDocument.mockClear();await button(wrapper,'查看可退明细');expect(wrapper.findAll('button').some(b=>b.text()==='关闭预览')).toBe(false);expect(api.getDocument).not.toHaveBeenCalled();expect(wrapper.emitted('changed')).toBeUndefined()}finally{wrapper.unmount()}})
  it('ignores a late source response after the source detail closes',async()=>{let complete!:(v:any)=>void;api.getGenerateReturnData.mockImplementation(()=>new Promise(resolve=>{complete=resolve}));const wrapper=await open(1,1);try{await button(wrapper,'查看可退明细');await wrapper.setProps({visible:false});complete({code:10000,data:{source:'sale-a',sourceNumber:'CLOSED-SOURCE',sourceVersion:'a'.repeat(64),items:[]}});await flushPromises();expect(wrapper.text()).not.toContain('CLOSED-SOURCE')}finally{wrapper.unmount()}})
 
+
+ it('requires explicit review, posting and receipt navigation for an open sale', async () => {
+   const wrapper = await open()
+   try {
+     expect(wrapper.get('.review-step').text()).toContain('草稿待核对')
+     expect(wrapper.findAll('button').some(b => b.text() === '审核')).toBe(false)
+     api.getDocument.mockResolvedValueOnce({code: 10000, data: document(1)})
+     await button(wrapper, '核对')
+     expect(api.examineSales).not.toHaveBeenCalled()
+     expect(wrapper.get('.review-step .el-button--primary').text()).toBe('审核')
+     const doc = document(1, 1)
+     api.getDocument.mockResolvedValueOnce({code: 10000, data: {...doc, header: {...doc.header, nucleus: 1, money: 25}}})
+     await button(wrapper, '审核')
+     expect(wrapper.text()).toContain('已部分收款')
+     expect(wrapper.findAll('button').some(b => b.text() === '去收款')).toBe(false)
+     useUserStore().menus = [{id: 'receipt', text: '收款单', icon: '', href: '/receipt-order'}]
+     await flushPromises()
+     expect(wrapper.vm.$router.currentRoute.value.path).toBe('/')
+     await button(wrapper, '去收款')
+     expect(wrapper.vm.$router.currentRoute.value.path).toBe('/receipt-order')
+     expect(wrapper.vm.$router.currentRoute.value.query).toEqual({sale: 'sale-a'})
+   } finally { wrapper.unmount() }
+ })
+ it.each([2, undefined])('suppresses collection for fully settled or unknown state %s', async nucleus => {
+   const doc = document(1, 1)
+   api.getDocument.mockResolvedValueOnce({code: 10000, data: {...doc, header: {...doc.header, nucleus}}})
+   const wrapper = await open(1, 1)
+   try {
+     useUserStore().menus = [{id: 'receipt', text: '收款单', icon: '', href: '/receipt-order'}]
+     await flushPromises()
+     expect(wrapper.findAll('button').some(b => b.text() === '去收款')).toBe(false)
+     expect(wrapper.text()).toContain(nucleus === 2 ? '本单已结清' : '请核对应收记录')
+   } finally { wrapper.unmount() }
+ })
+
+ it('keeps the saved document open for review after an edit without submitting it', async () => {
+   const wrapper = await open()
+   try {
+     await wrapper.find('input[aria-label="qa-remarks"]').setValue('updated')
+     expect(wrapper.get('.review-step .el-button--primary').text()).toBe('保存修改')
+     api.updateSale.mockResolvedValueOnce({code: 10000})
+     await button(wrapper, '保存修改')
+     expect(api.updateSale).toHaveBeenCalledTimes(1)
+     expect(api.checkSales).not.toHaveBeenCalled()
+     expect(wrapper.emitted('changed')).toHaveLength(1)
+     expect(wrapper.emitted('update:visible')).toBeUndefined()
+     expect(wrapper.get('.review-step .el-button--primary').text()).toBe('核对')
+   } finally { wrapper.unmount() }
+ })
 })

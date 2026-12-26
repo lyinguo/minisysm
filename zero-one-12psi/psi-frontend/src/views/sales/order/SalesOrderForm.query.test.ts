@@ -6,7 +6,6 @@ import zhCn from 'element-plus/es/locale/lang/zh-cn'
 const api = vi.hoisted(() => ({ getSaleList: vi.fn(),checkSales:vi.fn(),examineSales:vi.fn() }))
 vi.mock('@/apis/sales/order', () => ({ saleOrderApi: api }))
 vi.mock('./SalesOrderDetailDialog.vue', () => ({ default: { template: '<div />' } }))
-vi.mock('@/components/operationbuttons/OperationButtons.vue', () => ({ default: { template: '<div />' } }))
 import SalesOrderForm from './SalesOrderForm.vue'
 
 function page(name = '真实销售客户', total = 12) {
@@ -22,6 +21,23 @@ describe('sales document queries', () => {
     api.examineSales.mockReset().mockResolvedValue({code:10000})
     api.getSaleList.mockReset().mockResolvedValue(page())
     vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} })
+  })
+  it('shows the next task by row state and only allows deletion of editable drafts', async () => {
+    const result = page('draft', 4)
+    const first = result.data.rows[0]!
+    result.data.rows.push(
+      {...first, id: 'checked', check: 1},
+      {...first, id: 'posted', check: 1, examine: 1},
+      {...first, id: 'settled', check: 1, examine: 1, nucleus: 2}
+    )
+    api.getSaleList.mockResolvedValueOnce(result)
+    const wrapper = render()
+    try {
+      await flushPromises()
+      expect(wrapper.findAll('.op-row').map(item => item.findAll('button').map(button => button.text()))).toEqual([
+        ['去核对', '删除'], ['去审核出库'], ['查看出库与收款'], ['已结清 · 详情']
+      ])
+    } finally { wrapper.unmount() }
   })
   it('uses server totals and displays page two without slicing it again', async () => {
     const wrapper = render()

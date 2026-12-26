@@ -9,7 +9,7 @@
       <div ref="headerFormSectionRef" class="header-row">
         <div class="items-title">
           <h3>开单信息</h3>
-          <el-button :disabled="saving" @click="startNewSale">新开一单</el-button>
+          <el-button v-if="tableData.length || customerId || savedId" :disabled="saving" @click="startNewSale">新开一单</el-button>
         </div>
         <el-form
           ref="headerFormRef"
@@ -20,9 +20,9 @@
           @submit.prevent
         >
           <!-- 所属组织 -->
-          <el-form-item label="所属组织" prop="frame" class="form-item">
+          <el-form-item label="本单所属组织" prop="frame" class="form-item">
             <el-tree-select
-              v-model="headerForm.frame" :disabled="!!sourceOrder"
+              v-model="headerForm.frame" :disabled="!!sourceOrder || saving || !userStore.getUser?.roles?.includes('ROLE_ADMIN')"
               :data="orgTreeOptions"
               :props="orgTreeProps"
               placeholder="请选择所属组织"
@@ -231,13 +231,12 @@
       <DocumentForm :key="formRevision" ref="documentFormRef" :fields="purchaseOrderFields" :amount="documentNetAmount" :amount-precision="4" :computed-amounts="true" :optional-fields="optionalFields" />
     </div>
 
-    <footer v-if="!isAudited" class="sale-checkout">
+    <footer v-if="!isAudited && tableData.length" class="sale-checkout">
       <div class="summary">
-        <strong v-if="tableData.length">{{ totalCount }} 行商品 · 价税合计 {{ totalSum }} 元</strong>
-        <strong v-else>还未添加商品</strong>
+        <strong>{{ totalCount }} 行商品 · 价税合计 {{ totalSum }} 元</strong>
         <span role="status">{{ nextStep }}</span>
       </div>
-      <el-button v-if="!customerId && tableData.length && !sourceOrder" :disabled="choiceLoading || saving" @click="showCustomerDialog = true">选择客户</el-button>
+      <el-button v-if="!customerId && !sourceOrder" :disabled="choiceLoading || saving" @click="showCustomerDialog = true">选择客户</el-button>
       <el-button v-if="savedId && !changedSinceSave" type="primary" @click="openCurrentDraft">去核对销售单</el-button>
       <el-button v-else type="primary" :disabled="!!missingStep || saving" :loading="saving" @click="handleSave">{{
         sourceOrder ? '保存草稿并去核对' : savedId ? '保存修改' : '保存草稿'
@@ -576,8 +575,8 @@ function deleteRow(index: number) {
 }
 const missingStep = computed(() => {
   if (choiceLoading.value) return '正在加载客户和仓库…'
-  if (!headerForm.frame || headerForm.frame !== choiceFrame.value) return '请选择所属组织。'
-  if (!customerId.value) return tableData.value.length ? '商品已添加，请选择客户。' : '请选择客户，再添加要发货的商品。'
+  if (!headerForm.frame || headerForm.frame !== choiceFrame.value) return '请核对本单所属组织。'
+  if (!customerId.value) return '商品已添加，请选择客户。'
   if (!tableData.value.length) return '点击“添加商品”，可一次选择多种商品。'
   const missing = tableData.value.filter(row => !warehouseOptions.value.some(w => w.value === row.warehouse))
   if (missing.length) return '还有 ' + missing.length + ' 行需要选择发货仓库。'

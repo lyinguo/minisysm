@@ -10,18 +10,23 @@
   >
     <el-alert v-if="loadError" type="error" :closable="false" show-icon><template #title>{{ loadError }}</template><el-button @click="loadDocument">重新加载</el-button></el-alert>
     <el-alert v-if="saveError" type="error" :title="saveError" :closable="false" show-icon><el-button @click="loadDocument">重新加载单据</el-button></el-alert>
-    <div v-if="currentDocument && !loading && !loadError" class="receipt-progress">
-      <template v-if="isApproved">
+    <DocumentReviewStep v-if="currentDocument && !loading && !loadError" purchase
+      :approved="isApproved" :checked="isChecked" :dirty="hasUnsavedChanges" :busy="saving || attachmentBusy"
+      @save="handleSave" @check="toggleCheck" @audit="toggleApprove">
+      <template #posted>
         <el-alert v-if="currentDocument.header.paymentRestriction" type="warning" :closable="false" :title="currentDocument.header.paymentRestriction" />
         <strong v-if="currentDocument.header.postingConfirmed">已入库 · {{ outstanding > 0 ? '本单待付 ' + outstanding.toFixed(4) + ' 元' : outstanding === 0 ? '本单已结清' : '请核对核销金额' }}</strong>
-        <el-button v-if="canPay" type="primary" :disabled="saving || attachmentBusy" @click="toPayment()">按本单付款</el-button>
-        <el-button v-for="line in payments" :key="line.source" type="primary" link :disabled="saving || attachmentBusy" @click="toPayment(line.source)">
-          查看付款单 {{ line.sourceNumber }} · {{ Number(line.money).toFixed(4) }} 元
-        </el-button>
-        <span v-if="payments.length">如需撤销入库，请先到付款单反审核。</span>
+        <strong v-else>已审核 · 请先核实入库记录</strong>
+        <template v-if="paymentAccess">
+          <el-button v-if="canPay" type="primary" :disabled="saving || attachmentBusy" @click="toPayment()">按本单付款</el-button>
+          <el-button v-for="line in payments" :key="line.source" type="primary" link :disabled="saving || attachmentBusy" @click="toPayment(line.source)">
+            查看付款单 {{ line.sourceNumber }} · {{ Number(line.money).toFixed(4) }} 元
+          </el-button>
+        </template>
+        <span v-else-if="canPay">请联系财务按本单付款。</span>
+        <span v-if="payments.length">如需撤销入库，请先反审核关联付款单。</span>
       </template>
-      <span v-else>{{ isChecked ? '已核对。确认到货无误，点击“审核”入库并登记应付。' : '待入库。请核实商品、仓库、数量和金额，然后点击“核对”。' }}</span>
-    </div>
+    </DocumentReviewStep>
     <!-- 顶部工具栏 -->
     <div class="toolbar">
       <div class="left">
@@ -63,33 +68,9 @@
         </el-form-item>
       </div>
 
-      <div class="right">
-        <!-- 审核通过时：显示 生成 + 反审核 -->
-        <template v-if="isApproved">
-          <el-dropdown>
-            <el-button type="primary">
-              生成
-              <el-icon class="el-icon--right"><ArrowDown /></el-icon>
-            </el-button>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item @click="generateTo('purchaseReturn')">采购退货单</el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
-
-          <el-button class="ml8" :loading="saving" :disabled="loading || saving || attachmentBusy || !!loadError || !currentDocument || currentDocument.header.postingConfirmed === false || !!payments.length" @click="toggleApprove">反审核</el-button>
-        </template>
-
-        <!-- 未审核时：显示 保存 + 审核（隐藏"生成"） -->
-        <template v-else>
-          <el-button type="primary" :loading="saving" :disabled="readOnly" @click="handleSave">保存修改</el-button>
-          <el-button class="ml8" :loading="saving" :disabled="loading || saving || attachmentBusy || !isChecked || !!loadError || !currentDocument" @click="toggleApprove">审核</el-button>
-        </template>
-        <!-- 无论是否审核，都显示这个"核对 / 反核对" -->
-        <el-button class="ml8" :loading="saving" :disabled="loading || saving || attachmentBusy || isApproved || !!loadError || !currentDocument" @click="toggleCheck">
-          {{ isChecked ? '反核对' : '核对' }}
-        </el-button>
+      <div v-if="currentDocument && !loading && !loadError && isApproved" class="right">
+        <el-button :loading="returnSourceLoading" :disabled="saving || attachmentBusy || currentDocument.header.postingConfirmed === false" @click="generateTo('purchaseReturn')">查看可退明细</el-button>
+        <el-button :loading="saving" :disabled="saving || attachmentBusy || currentDocument.header.postingConfirmed === false || !!payments.length" @click="toggleApprove">反审核</el-button>
       </div>
     </div>
 
@@ -114,41 +95,23 @@
           </el-table-column>
 
           <!-- 第二列：操作 -->
-          <el-table-column label="操作" width="100" align="center">
+          <el-table-column v-if="!isApproved && !isChecked" label="操作" width="100" align="center">
             <template #default="scope">
               <el-button
                 v-if="!scope.row.productName"
                 :disabled="readOnly"
-                type="text"
-                size="small"
+                type="primary" link
                 @click="openProductPopup(scope.$index)"
               >
-                <el-icon><Edit /></el-icon>
+                添加商品
               </el-button>
               <el-button v-else type="text" size="small" :disabled="readOnly" @click="deleteRow(scope.$index)">
-                <el-icon><Delete /></el-icon>
+                移除
               </el-button>
             </template>
           </el-table-column>
 
-          <!-- 商品名称（表头带常规/扫码开关） -->
-          <el-table-column v-if="visibleColumns.productName" label="商品名称" align="center" min-width="200">
-            <template #header>
-              <div class="flex-center">
-                <span>商品名称</span>
-                <el-switch
-                  v-model="scanMode"
-                  size="small"
-                  inline-prompt
-                  active-text="扫码"
-                  inactive-text="常规"
-                  style="margin-left: 6px"
-                />
-              </div>
-            </template>
-            <template #default="{ row }">{{ row.productName }}</template>
-          </el-table-column>
-
+          <el-table-column v-if="visibleColumns.productName" prop="productName" label="商品名称" align="center" min-width="180" />
           <el-table-column
             v-if="visibleColumns.productCode"
             prop="productCode"
@@ -166,7 +129,7 @@
               <div class="flex-center">
                 <span>仓库</span>
                 <!-- 批量选择按钮：打开批量仓库选择弹层 -->
-                <el-popover
+                <el-popover v-if="!readOnly"
                   placement="bottom"
                   trigger="click"
                   :show-arrow="false"
@@ -176,17 +139,15 @@
                 >
                   <Warehouse @confirm="handleBatchWarehouseSelect" />
                   <template #reference>
-                    <el-button type="text" size="small">
-                      <el-icon><Refresh /></el-icon>
-                    </el-button>
+                    <el-button type="primary" link>统一设置</el-button>
                   </template>
                 </el-popover>
               </div>
             </template>
 
             <template #default="scope">
-              <!-- 每行单独选择仓库 -->
-              <el-popover
+              <span v-if="readOnly">{{ scope.row.warehouseName || scope.row.warehouse }}</span>
+              <el-popover v-else
                 placement="bottom"
                 trigger="click"
                 width="400"
@@ -251,8 +212,8 @@
             <template #header>
               <div class="flex-center">
                 <span>税率(%)</span>
-                <el-button type="text" size="small" @click="showTaxBatch = true">
-                  <el-icon><Refresh /></el-icon>
+                <el-button v-if="!readOnly" type="primary" link @click="showTaxBatch = true">
+                  统一设置
                 </el-button>
               </div>
             </template>
@@ -345,7 +306,6 @@
     <template #footer>
       <div class="dialog-footer">
         <el-button :disabled="saving || attachmentBusy" @click="innerVisible = false">关闭</el-button>
-        <el-button type="primary" :loading="saving" :disabled="readOnly" @click="handleSave">保存修改</el-button>
       </div>
     </template>
   </el-dialog>
@@ -355,8 +315,11 @@
 <script setup lang="ts">
 import { ref, computed, reactive, watch, onMounted, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
+import DocumentReviewStep from '@/components/trade/DocumentReviewStep.vue'
+import { useUserStore } from '@/stores/user'
+import { navigationEntries } from '@/utils/workspaceNavigation'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Search, ArrowDown, Setting, Edit, Delete, Refresh } from '@element-plus/icons-vue'
+import { Search, Setting } from '@element-plus/icons-vue'
 import Supplier from '@/components/goodSearchConpoent/Supplier.vue'
 import PurchaseReturnSourceDialog from '../return/PurchaseReturnSourceDialog.vue'
 import { purchaseReturnSourceApi } from '@/apis/purchase/returnSource'
@@ -388,7 +351,6 @@ const props = withDefaults(defineProps<Props>(), {
 
 const emit = defineEmits<{
   'update:visible': [value: boolean]
-  save: [data?: any]
   changed: []
 }>()
 
@@ -444,14 +406,14 @@ const handleSupplierSearch = (params: any) => {
 const isApproved = ref(false)
 const toggleApprove = async () => {
   if (loading.value || saving.value || attachmentBusy.value || !currentDocument.value || loadError.value) return
-  if (hasUnsavedChanges.value) { saveError.value='请先保存未提交的修改，再重新打开核对后审核'; return }
+  if (hasUnsavedChanges.value) { saveError.value='请先保存修改，再核对并审核'; return }
   const reviewed=currentDocument.value
   const audited = !isApproved.value
   if (audited && !isChecked.value) { ElMessage.warning('请先保存并核对采购单'); return }
   try {
     await ElMessageBox.confirm(audited ? '审核后将实际入库、扣减本单付款并登记应付，是否继续？' : '反审核将撤销本单入库、付款和应付；库存已被使用或存在后续关联时会拒绝。是否继续？', audited ? '审核采购单' : '反审核采购单', { type: 'warning' })
   } catch { return }
-  if (saving.value || attachmentBusy.value || currentDocument.value!==reviewed) return
+  if (!props.visible || saving.value || attachmentBusy.value || currentDocument.value !== reviewed || String(props.record?.id) !== String(reviewed.header.id)) return
   if (hasUnsavedChanges.value) { saveError.value='确认期间内容发生变化，请先保存后重新核对'; return }
   saving.value = true; saveError.value = ''
   try {
@@ -466,13 +428,13 @@ const toggleApprove = async () => {
 const isChecked = ref(false)
 const toggleCheck = async () => {
   if (loading.value || saving.value || attachmentBusy.value || isApproved.value || !currentDocument.value || loadError.value) return
-  if (hasUnsavedChanges.value) { saveError.value='请先保存未提交的修改，再重新打开核对'; return }
+  if (hasUnsavedChanges.value) { saveError.value='请先保存修改，再核对'; return }
   const reviewed=currentDocument.value
   const checked = !isChecked.value
   try {
-    await ElMessageBox.confirm(checked ? '将核对当前已读取版本的采购单；单据已变化时会拒绝，请确认是否继续？' : '反核对后可以继续编辑采购草稿，是否继续？', checked ? '核对采购单' : '反核对采购单', { type: 'warning' })
+    await ElMessageBox.confirm(checked ? '确认商品、到货数量和付款金额无误？核对后还需审核才会入库。' : '反核对后可以继续编辑采购草稿，是否继续？', checked ? '核对采购单' : '反核对采购单', { type: 'warning' })
   } catch { return }
-  if (saving.value || attachmentBusy.value || currentDocument.value!==reviewed) return
+  if (!props.visible || saving.value || attachmentBusy.value || currentDocument.value !== reviewed || String(props.record?.id) !== String(reviewed.header.id)) return
   if (hasUnsavedChanges.value) { saveError.value='确认期间内容发生变化，请先保存后重新核对'; return }
   saving.value = true; saveError.value = ''
   try {
@@ -490,6 +452,8 @@ const readOnly = computed(() => loading.value || saving.value || attachmentBusy.
 const returnSourceOpen = ref(false), returnSourceLoading = ref(false), returnSourceError = ref('')
 const returnSource = ref<PurchaseReturnSource | null>(null)
 const router = useRouter()
+const user = useUserStore()
+const paymentAccess = computed(() => navigationEntries(user.menus, path => path === '/payment-order').length > 0)
 const payments = computed(() => (currentDocument.value?.settlements || []).filter(line => line.type === 'omy'))
 const outstanding = computed(() => {
   const doc = currentDocument.value
@@ -501,7 +465,7 @@ const canPay = computed(() => currentDocument.value?.header.postingConfirmed ===
   !currentDocument.value.header.paymentRestriction && outstanding.value > 0)
 async function toPayment(payment?: string) {
   const doc = currentDocument.value
-  if (!doc || !isApproved.value || saving.value || loading.value || attachmentBusy.value) return
+  if (!doc || !paymentAccess.value || !isApproved.value || saving.value || loading.value || attachmentBusy.value) return
   if (!payment && !canPay.value) return
   const query = payment ? { payment } : { purchase: String(doc.header.id) }
   try {
@@ -577,8 +541,6 @@ watch(
   { immediate: true }
 )
 
-// 常规/扫码开关
-const scanMode = ref(false)
 
 // 批量设置税率
 const showTaxBatch = ref(false)
@@ -614,11 +576,11 @@ function handleWarehouseConfirm(selected: any) {
   row.warehouse = String(selected.id || selected.warehouseId || selected.key || '')
   row.warehouseName = selected.name || selected.warehouseName || ''
   rowPopoverVisible.value[currentWarehouseIndex.value] = false
-  ElMessage.success(`已选择仓库：${row.warehouse}`)
+  ElMessage.success(`已选择仓库：${row.warehouseName || row.warehouse}`)
 }
 
 function handleBatchWarehouseSelect(selected: any) {
-  if (!selected) return
+  if (!selected || readOnly.value) return
   const selectedName = selected.name || selected.warehouseName || ''
   tableData.value.forEach((r) => {
     if (r.productName && !readOnly.value) { r.warehouse = String(selected.id || selected.warehouseId || selected.key || ''); r.warehouseName = selectedName }
@@ -782,7 +744,10 @@ async function loadDocument() {
     header.documentNumber = source.number || ''
     isApproved.value = Number(source.examine) === 1
     isChecked.value = Number(source.check) === 1
-    tableData.value = [...purchaseEditorRows(response.data), { productName: '', goodsId: '', warehouse: '', price: '', quantity: '', taxRate: '' }]
+    tableData.value = purchaseEditorRows(response.data)
+    if (!isApproved.value && !isChecked.value) {
+      tableData.value.push({ productName: '', goodsId: '', warehouse: '', price: '', quantity: '', taxRate: '' })
+    }
     rowPopoverVisible.value = tableData.value.map(() => false)
     await nextTick()
     let files: any[] = []
@@ -812,9 +777,8 @@ async function handleSave() {
     const response = await PurchaseNoteAPI.revise(payload)
     if (response.code !== 10000) throw new Error(response.message || '采购单保存失败')
     if (!await loadDocument()) throw new Error('保存请求已提交，但读取结果失败，请重新加载单据核对')
-    ElMessage.success('采购单修改已保存')
-    emit('save', payload)
-    innerVisible.value = false
+    ElMessage.success('修改已保存，请核对采购单')
+    emit('changed')
   } catch (error) { saveError.value = extractErrorMessage(error); ElMessage.error(saveError.value) }
   finally { saving.value = false }
 }
@@ -831,27 +795,6 @@ const formatNumber = (n: number | undefined | null) => {
 </script>
 
 <style scoped>
-.receipt-progress {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-  padding: 12px 16px;
-  margin-bottom: 10px;
-  background: var(--el-color-primary-light-9);
-  color: var(--el-text-color-regular);
-  border-radius: 8px;
-}
-/* ===== 按钮图标黑白化风格 ===== */
-:deep(.el-button) {
-  color: #333; /* 图标和文字黑色 */
-}
-
-:deep(.el-button:hover) {
-  color: #000; /* 悬浮时稍微深一点 */
-  background-color: #f5f5f5;
-}
-
 :deep(.el-icon svg) {
   width: 16px;
   height: 16px;
@@ -871,12 +814,15 @@ const formatNumber = (n: number | undefined | null) => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
   padding: 12px 0;
   flex-shrink: 0;
   border-bottom: 1px solid #ebeef5;
 }
 .toolbar .left {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
 }
@@ -950,38 +896,6 @@ const formatNumber = (n: number | undefined | null) => {
 
 .status-item {
   margin-right: 20px;
-}
-
-/* 审核印章 */
-.approved-stamp {
-  position: absolute;
-  bottom: 80px;
-  right: 40px;
-  padding: 12px 32px;
-  font-size: 28px;
-  font-weight: bold;
-  color: #e74c3c;
-  border: 4px solid #e74c3c;
-  border-radius: 8px;
-  background-color: rgba(255, 255, 255, 0.95);
-  transform: rotate(-15deg);
-  box-shadow: 0 4px 12px rgba(231, 76, 60, 0.3);
-  pointer-events: none;
-  z-index: 10;
-  letter-spacing: 4px;
-  font-family: 'Microsoft YaHei', 'SimHei', sans-serif;
-  animation: stamp-appear 0.4s ease-out;
-}
-
-/* 动画 */
-.fade-zoom-enter-active,
-.fade-zoom-leave-active {
-  transition: all 0.3s ease;
-}
-.fade-zoom-enter-from,
-.fade-zoom-leave-to {
-  transform: scale(0.8);
-  opacity: 0;
 }
 
 :deep(.el-button.is-text) {

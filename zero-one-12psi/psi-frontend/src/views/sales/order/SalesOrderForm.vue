@@ -26,16 +26,8 @@
                 <li @click="onBatchCheck(1)">反核对</li>
               </ul>
             </el-popover>
-            <el-button @click="onBatchDelete" type="info">删除</el-button>
+            <el-button v-if="selected.every(row => row.auditStatus === '未审核' && row.checkStatus === '未核对')" @click="onBatchDelete" type="danger" plain>删除</el-button>
           </template>
-          <OperationButtons
-            :show-add="false"
-            :show-batch="true"
-            :show-refresh="false"
-            :table-columns="columns"
-            @batch="onBatch"
-            @import-data="onImportData"
-          />
           <el-button :loading="refreshing" type="primary" @click="onRefresh">刷新</el-button>
         </div>
       </div>
@@ -424,29 +416,17 @@
           />
 
           <!-- 操作列 -->
-          <el-table-column fixed="right" label="相关操作" width="170" align="center">
-            <template #default="scope">
+          <el-table-column fixed="right" label="下一步" width="160" align="center">
+            <template #default="{ row }">
               <div class="op-row">
-                <el-button size="small" class="op-btn op-gray" @click="openDetail(scope.row)">
-                  详情
+                <el-button type="primary" link @click="openDetail(row)">
+                  {{ row.auditStatus === '已审核'
+                    ? (row.writeoffStatus === '已核销' ? '已结清 · 详情' : '查看出库与收款')
+                    : (row.checkStatus === '已核对' ? '去审核出库' : '去核对') }}
                 </el-button>
-                <el-button size="small" class="op-btn op-gray" @click="onDelete(scope.row)">
+                <el-button v-if="row.auditStatus === '未审核' && row.checkStatus === '未核对'" type="danger" link @click="onDelete(row)">
                   删除
                 </el-button>
-                <el-dropdown trigger="click">
-                  <el-button size="small" class="op-btn op-gray op-more">
-                    <el-icon><ArrowDown /></el-icon>
-                  </el-button>
-                  <template #dropdown>
-                    <el-dropdown-menu class="info-dropdown">
-                      <el-dropdown-item>单据号：{{ scope.row.billNo }}</el-dropdown-item>
-                      <el-dropdown-item>客户：{{ scope.row.customer }}</el-dropdown-item>
-                      <el-dropdown-item
-                        >金额：{{ formatNumber(scope.row.billAmount) }}</el-dropdown-item
-                      >
-                    </el-dropdown-menu>
-                  </template>
-                </el-dropdown>
               </div>
             </template>
           </el-table-column>
@@ -479,7 +459,6 @@
     <SalesOrderDetailDialog
       v-model:visible="detailVisible"
       :record="currentRow"
-      @save="handleDetailSave"
         @changed="loadSaleList"
     />
   </div>
@@ -495,7 +474,6 @@ import SalesOrderDetailDialog from './SalesOrderDetailDialog.vue'
 
 import DocumentListSearch from '@/components/trade/DocumentListSearch.vue'
 import { extractErrorMessage } from '@/apis/utils/jsonResponse'
-import OperationButtons from '@/components/operationbuttons/OperationButtons.vue'
 
 // 导入销售单API
 import { saleOrderApi } from '@/apis/sales/order'
@@ -661,28 +639,6 @@ function getInvoiceStatusText(status: number): string {
   return statusMap[status] || '未知'
 }
 
-// 给 OperationButtons 用的列描述（不是表格必须按这个渲染）
-const columns = [
-  { prop: 'org', label: '所属组织', width: 120 },
-  { prop: 'customer', label: '客户', width: 120 },
-  { prop: 'billTime', label: '单据时间', width: 130 },
-  { prop: 'billNo', label: '单据编号', width: 200 },
-  { prop: 'billAmount', label: '单据金额', width: 130 },
-  { prop: 'realAmount', label: '实际金额', width: 130 },
-  { prop: 'receiptAmount', label: '单据收款', width: 130 },
-  { prop: 'writeoffAmount', label: '核销金额', width: 130 },
-  { prop: 'feeAmount', label: '单据费用', width: 130 },
-  { prop: 'relatedPerson', label: '关联人员', width: 120 },
-  { prop: 'auditStatus', label: '审核状态', width: 100 },
-  { prop: 'writeoffStatus', label: '核销状态', width: 120 },
-  { prop: 'feeStatus', label: '费用状态', width: 120 },
-  { prop: 'invoiceStatus', label: '发票状态', width: 120 },
-  { prop: 'checkStatus', label: '核对状态', width: 100 },
-  { prop: 'maker', label: '制单人', width: 100 },
-  { prop: 'remark', label: '备注信息', width: 160 }
-]
-
-/* 搜索部分（你已经把类型中 customer 改成 string | null 了，就保持一致） */
 type SearchFormData = {
   customer?: string | null
   number?: string
@@ -763,41 +719,6 @@ const onRefresh = async () => {
   }
 }
 
-/* 批量 */
-const onBatch = () => {
-  ElMessage.info('打开批量操作窗口（示例）')
-}
-
-/* 导入（保持原逻辑） */
-const onImportData = (rows: any[]) => {
-  const mapped: RowData[] = rows.map((r, i) => ({
-    id: r.id ?? 'import-' + Date.now() + '-' + i,
-    org: r.org ?? '默认组织',
-    customer: r.customer ?? r.客户 ?? '导入客户' + (i + 1),
-    billTime: r.billTime ?? r.单据时间 ?? new Date().toISOString().slice(0, 10),
-    billNo: r.billNo ?? r.单据编号 ?? 'XSD' + Date.now() + i,
-    billAmount: Number(r.billAmount ?? r.单据金额 ?? 0),
-    realAmount: Number(r.realAmount ?? r.实际金额 ?? r.billAmount ?? 0),
-    receiptAmount: Number(r.receiptAmount ?? r.单据收款 ?? 0),
-    writeoffAmount: Number(r.writeoffAmount ?? r.核销金额 ?? 0),
-    feeAmount: Number(r.feeAmount ?? r.单据费用 ?? 0),
-    relatedPerson: r.relatedPerson ?? r.关联人员 ?? '',
-    auditStatus: r.auditStatus ?? r.审核状态 ?? '未审核',
-    writeoffStatus: r.writeoffStatus ?? r.核销状态 ?? '未核销',
-    feeStatus: r.feeStatus ?? r.费用状态 ?? '无需结算',
-    invoiceStatus: r.invoiceStatus ?? r.发票状态 ?? '未开具',
-    checkStatus: r.checkStatus ?? r.核对状态 ?? '未核对',
-    maker: r.maker ?? r.制单人 ?? '导入',
-    remark: r.remark ?? r.备注信息 ?? '',
-    writeoffDetails: [],
-    feeDetails: [],
-    invoiceDetails: []
-  }))
-  tableData.value = [...tableData.value, ...mapped]
-  originalAllData.value = JSON.parse(JSON.stringify(tableData.value))
-  ElMessage.success(`已导入 ${mapped.length} 条记录`)
-}
-
 /* 详情 */
 const detailVisible = ref(false)
 const currentRow = ref<Partial<RowData> | null>(null)
@@ -817,11 +738,6 @@ useDocumentList(detailVisible, loadSaleList, () => {
   tableRef.value?.clearSelection?.()
   currentRow.value = null
 }, 'sale')
-const handleDetailSave = async () => {
-  detailVisible.value = false
-  await loadSaleList()
-}
-
 /* 删除 */
 const onDelete = async (row: RowData) => {
   try {
@@ -1067,27 +983,6 @@ const formatNumber = (n: number | undefined | null) => {
   align-items: center;
   justify-content: center;
 }
-.op-btn {
-  height: 28px;
-  line-height: 26px;
-  background: #fff;
-  color: #606266;
-  border: 1px solid #dcdfe6;
-  border-radius: 0;
-  padding: 0 10px;
-  transition: all 0.15s ease;
-}
-.op-row > * + * {
-  margin-left: -1px;
-}
-.op-row :deep(.el-dropdown .el-button) {
-  border-radius: 0 !important;
-}
-.op-row .op-btn:hover {
-  border-color: #409eff;
-  color: #409eff;
-}
-
 /* 状态 + 小按钮 */
 .status-with-trigger {
   display: inline-flex;

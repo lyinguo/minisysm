@@ -280,7 +280,8 @@ def ui_posting(page,s,order,number,sale,second):
     assert sale in page.url
     dialog=page.locator('.sb-detail-dialog:visible')
     expect(dialog).to_contain_text('来源订单 '+number)
-    expect(dialog.get_by_role('button',name='审核',exact=True)).to_be_disabled()
+    expect(dialog.get_by_role('button',name='审核',exact=True)).to_have_count(0)
+    expect(dialog.get_by_role('button',name='核对',exact=True)).to_be_enabled()
     def action(label,endpoint):
         dialog.get_by_role('button',name=label,exact=True).first.click()
         confirm=page.locator('.el-message-box:visible')
@@ -319,6 +320,16 @@ def ui_posting(page,s,order,number,sale,second):
     reopen_from_order('去审核出库')
     expect(dialog.get_by_role('button',name='反核对',exact=True)).to_be_visible()
     action('审核','examine')
+    check(2,3,55)
+    dialog.get_by_role('button',name='去收款',exact=True).click()
+    page.wait_for_url('**/receipt-order?sale='+sale)
+    receipt=page.locator('.el-dialog:visible').filter(has_text='来源销售单 '+bill)
+    expect(receipt).to_contain_text('实际收款合计：0.0000')
+    expect(receipt.locator('.el-form-item').filter(has_text='客户').first).to_contain_text(
+        sql(s.state,'SELECT name FROM customer WHERE id='+literal(s.customer)))
+    receipt.get_by_role('button',name='返回销售单',exact=True).click()
+    expect(dialog).to_contain_text('来源订单 '+number)
+    assert sale in page.url
     check(2,3,55)
     expect(dialog.get_by_role('button',name='反审核',exact=True)).to_be_visible()
     dialog.get_by_role('button',name='返回销售订单').click()
@@ -512,7 +523,7 @@ def direct_sale_ui(page,s,customer,goods,warehouse,second):
         locator.press('Tab')
     def assert_fit(locator):
         assert locator.evaluate('el => el.scrollWidth <= el.clientWidth+2')
-    expect(save).to_be_disabled()
+    expect(save).to_have_count(0)
     expect(entry.locator('.table-wrapper')).to_have_count(0)
     add()
     rows=search(goods)
@@ -629,6 +640,9 @@ def ui(page,s,allocation_only=False,direct_only=False):
         path=urlsplit(req.url).path
         if not req.url.startswith(ROOT+'/'):
             return route.abort()
+        if path.startswith('/api/fund/receipt'):
+            assert req.method == 'GET'
+            return route.fulfill(json=s.request(req.method,req.url[len(ROOT+'/api'):],service='fund'))
         if path.startswith('/api/j2-store/'):
             return route.fulfill(json=s.request(req.method,req.url[len(ROOT+'/api/j2-store'):],
                                     req.post_data_json if req.post_data else None,'store'))
