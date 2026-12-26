@@ -60,7 +60,7 @@ public class UnitArrearsReportController implements UnitArrearsReportApi {
         // 定义输出流
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         // 生成Excel
-        excel.export("采购订单汇总表", out, UnitArrearsReportDTO.class, rows);
+        excel.export("往来单位欠款表", out, UnitArrearsReportDTO.class, rows);
         // 响应给前端
         HttpHeaders headers = new HttpHeaders();
         String filename = "rep-" + DateTime.now().toString("yyyyMMddHHmmssS") + ".xlsx";

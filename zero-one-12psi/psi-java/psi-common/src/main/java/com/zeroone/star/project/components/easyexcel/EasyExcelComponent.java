@@ -63,9 +63,8 @@ public class EasyExcelComponent {
     public <T> void export(String sheetName, OutputStream os, Class<T> clazz, List<T> dataList) throws IOException {
         ExcelWriterBuilder builder = EasyExcel.write(os, clazz);
         ExcelWriter writer = builder.build();
-        //计算总页数
-        int sheetCount = dataList.size() / MAX_COUNT_PER_SHEET;
-        sheetCount = dataList.size() % MAX_COUNT_PER_SHEET == 0 ? sheetCount : sheetCount + 1;
+        // 没有匹配记录时也写一张带表头的工作表，避免生成无法打开的空工作簿。
+        int sheetCount = dataList.isEmpty() ? 1 : (dataList.size() - 1) / MAX_COUNT_PER_SHEET + 1;
         //循环构建分页
         for (int i = 0; i < sheetCount; i++) {
             //创建一个页签
