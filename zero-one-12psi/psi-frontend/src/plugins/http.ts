@@ -92,6 +92,8 @@ export default {
       config?._sessionVersion !== undefined && config._sessionVersion !== store.sessionVersion
     const sessionChanged = () => new Error('会话已切换，请重新加载当前页面')
     const isRefreshRequest = (url?: string) => !!url?.includes('/login/refresh-token')
+    const usedOlderToken = (config?: AxiosResponse['config']) =>
+      !!config?.headers?.Authorization && config.headers.Authorization !== 'Bearer ' + store.getToken
     function redirectToLogin(message: string) {
       if (sessionExpired) return
       sessionExpired = true
@@ -120,6 +122,7 @@ export default {
       if (previousSession(config)) throw sessionChanged()
       const version = store.sessionVersion
       if (config._authRetried) {
+        if (usedOlderToken(config)) throw sessionChanged()
         expireSession()
         throw new Error('登录已过期，请重新登录')
       }
@@ -207,8 +210,7 @@ export default {
           // 关闭网络加载提示
           finishRequest(response.config)
           if (syncLogin() || previousSession(response.config as RetryConfig)) throw sessionChanged()
-          if (isRefreshRequest(response.config.url) && response.config.headers?.Authorization &&
-              response.config.headers.Authorization !== 'Bearer ' + store.getToken) throw sessionChanged()
+          if (isRefreshRequest(response.config.url) && usedOlderToken(response.config)) throw sessionChanged()
           // 二进制导出失败时，后端仍可能返回 JSON 鉴权/业务错误。
           if (response.data instanceof Blob && response.data.type.includes('json')) {
             response.data = JSON.parse(await response.data.text())
@@ -237,6 +239,12 @@ export default {
               case dataCode.UNAUTHORIZED:
                 if (typeof data.data === 'string' && data.data.includes('Jwt expired at')) {
                   return retryExpired(response.config)
+                }
+                // A delayed 401 for the previous credential cannot invalidate a successful renewal.
+                // Only replay reads when the response did not explicitly identify JWT expiry.
+                if (usedOlderToken(response.config)) {
+                  if (response.config.method?.toLowerCase() === 'get') return retryExpired(response.config)
+                  throw new Error('登录凭据已更新，请核对操作结果后重试')
                 }
                 expireSession()
                 throw new Error('登录已过期，请重新登录')
@@ -319,8 +327,7 @@ export default {
           finishRequest(error.config)
           if (syncLogin() || previousSession(error.config as RetryConfig)) throw sessionChanged()
           if (isRefreshRequest(error.config?.url)) {
-            if (error.config?.headers?.Authorization &&
-                error.config.headers.Authorization !== 'Bearer ' + store.getToken) throw sessionChanged()
+            if (usedOlderToken(error.config)) throw sessionChanged()
             expireSession()
             return Promise.reject(new Error('登录已过期，请重新登录'))
           }

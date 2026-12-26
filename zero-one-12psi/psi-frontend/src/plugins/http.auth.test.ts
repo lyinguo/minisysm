@@ -29,7 +29,7 @@ import { showLoading, closeLoading } from '@/apis/http'
 
 describe('expired login handling', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
+    vi.resetAllMocks()
     mocks.store.getToken = 'old-token'
     mocks.store.sessionVersion = 1
     mocks.store.syncSharedSession.mockReturnValue(false)
@@ -121,6 +121,43 @@ describe('expired login handling', () => {
     const config = {url:'/login/refresh-token', headers:{Authorization:'Bearer old-token'}}
     await expect(mocks.interceptors.responseErrorInterceptor({ config, response:{status:401} })).rejects.toThrow('会话已切换')
     expect(mocks.store.clearSession).not.toHaveBeenCalled()
+  })
+
+  it('replays an old read once after a concurrent renewal even if the 401 has no JWT detail', async () => {
+    const config = mocks.interceptors.requestInterceptor({ method: 'get', url: '/user', headers: {} })
+    mocks.store.getToken = 'renewed'
+    mocks.retry.mockResolvedValueOnce({ data: { code: 10000 } })
+    await expect(mocks.interceptors.responseInterceptor({ config, data: { code: 401 } }))
+      .resolves.toEqual({ data: { code: 10000 } })
+    expect(mocks.retry).toHaveBeenCalledOnce()
+    expect(mocks.store.reloadToken).not.toHaveBeenCalled()
+    expect(mocks.store.clearSession).not.toHaveBeenCalled()
+  })
+
+  it('never replays a write on an ambiguous stale 401', async () => {
+    const config = mocks.interceptors.requestInterceptor({ method: 'post', url: '/purchase-note/check', headers: {} })
+    mocks.store.getToken = 'renewed'
+    await expect(mocks.interceptors.responseInterceptor({ config, data: { code: 401 } }))
+      .rejects.toThrow('核对操作结果')
+    expect(mocks.retry).not.toHaveBeenCalled()
+    expect(mocks.store.clearSession).not.toHaveBeenCalled()
+  })
+
+  it('rejects an old retry after a second renewal without ending the new session', async () => {
+    const config = mocks.interceptors.requestInterceptor({ method: 'get', headers: {}, _authRetried: true })
+    mocks.store.getToken = 'renewed'
+    await expect(mocks.interceptors.responseErrorInterceptor({ config, response: { status: 401 } }))
+      .rejects.toThrow('会话已切换')
+    expect(mocks.retry).not.toHaveBeenCalled()
+    expect(mocks.store.clearSession).not.toHaveBeenCalled()
+  })
+
+  it('still expires the current credential on a generic 401', async () => {
+    const config = mocks.interceptors.requestInterceptor({ method: 'get', headers: {} })
+    await expect(mocks.interceptors.responseInterceptor({ config, data: { code: 401 } }))
+      .rejects.toThrow('登录已过期')
+    expect(mocks.retry).not.toHaveBeenCalled()
+    expect(mocks.store.clearSession).toHaveBeenCalledOnce()
   })
 
   it('ignores a late 401 from another login without retrying as the new user', async () => {
