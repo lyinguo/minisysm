@@ -39,18 +39,24 @@ describe('saved purchase batch', () => {
     api.auditPurchaseOrders.mockResolvedValue({code:10000,data:['a','b']})
     const wrapper = show()
     try {
+      const next = () => wrapper.get('.next-step').text()
+      expect(next()).toContain('批量提交审批')
+      expect(wrapper.findAll('.saved-row button.is-plain')).toHaveLength(2)
       await click(wrapper, '批量提交审批（2 张）')
       expect(api.submitBatch).toHaveBeenCalledTimes(1)
       expect(api.submitBatch).toHaveBeenCalledWith([{id:'a',version:'a'.repeat(64)}, {id:'b',version:'b'.repeat(64)}])
       expect(api.auditPurchaseOrders).not.toHaveBeenCalled()
+      expect(next()).toContain('审核订单')
       await click(wrapper, '批量审核（2 张）')
       expect(api.auditPurchaseOrders).toHaveBeenCalledWith(['a','b'], 1, {a:'1'.repeat(64),b:'2'.repeat(64)})
+      expect(next()).toContain('到货后')
       await click(wrapper, '收货及入库进度')
       const dialog = wrapper.getComponent({name:'PurchaseReceiveDialog'})
       expect(dialog.props('orderId')).toBe('a')
       dialog.vm.$emit('created', {id:'r',number:'CGD1'})
       await flushPromises()
       expect(push).not.toHaveBeenCalled()
+      expect(next()).toContain('打开采购单')
       await click(wrapper, '打开采购单')
       expect(push).toHaveBeenCalledWith({path:'/purchase-order-report',query:{number:'CGD1',receipt:'r'}})
     } finally { wrapper.unmount() }
@@ -60,6 +66,7 @@ describe('saved purchase batch', () => {
     const wrapper = show(1, true, false)
     try {
       expect(wrapper.text()).toContain('待审核')
+      expect(wrapper.get('.next-step').text()).toContain('等待审核人处理')
       expect(wrapper.text()).not.toContain('审核本单')
       expect(wrapper.text()).not.toContain('收货及入库进度')
     } finally { wrapper.unmount() }

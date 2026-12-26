@@ -5,7 +5,7 @@ import {createRouter,createMemoryHistory} from 'vue-router'
 import {defineComponent,reactive} from 'vue'
 import ElementPlus from 'element-plus'
 import {ElMessage} from 'element-plus'
-const api=vi.hoisted(()=>({updatePurchaseOrder:vi.fn(),auditPurchaseOrders:vi.fn(),orderStatus:vi.fn()}))
+const api=vi.hoisted(()=>({updatePurchaseOrder:vi.fn(),auditPurchaseOrders:vi.fn(),orderStatus:vi.fn(),submission:vi.fn()}))
 vi.mock('@/apis/purchase/PurchaseBooking/order',()=>({PurchaseOrderAPI:api}))
 vi.mock('@/components/documentform/DocumentForm.vue',()=>({default:{name:'DocumentForm',template:'<div />'}}))
 vi.mock('@/components/goodSearchConpoent/Supplier.vue',()=>({default:{template:'<div />'}}))
@@ -46,6 +46,24 @@ describe('full order detail editing',()=>{
 
  it('cancels the old close reset when another order is opened during the animation',async()=>{api.updatePurchaseOrder.mockResolvedValue({code:10000});const wrapper=await open();try{await wrapper.setProps({visible:false});const record=JSON.parse(JSON.stringify(wrapper.props('record')));record.id='next-order-uuid';record.detailData[0].purchaseOrderOtherDetailDTO.number='QA-NEXT';await wrapper.setProps({record,visible:true});await new Promise(resolve=>setTimeout(resolve,350));await flushPromises();expect(wrapper.find('.person-name').text()).toBe('真实关联人员');await wrapper.findAll('button').find(b=>b.text()==='保存')!.trigger('click');await flushPromises();expect(api.updatePurchaseOrder).toHaveBeenCalledWith(expect.objectContaining({id:'next-order-uuid',number:'QA-NEXT'}))}finally{wrapper.unmount()}})
 
- it('blocks audit of locally changed rows and keeps the edits available for saving',async()=>{const wrapper=await open();try{const input=wrapper.find('input[aria-label="减免百分比"]');await input.setValue('20');await input.trigger('change');await wrapper.findAll('button').find(b=>b.text()==='审核')!.trigger('click');await flushPromises();expect(api.auditPurchaseOrders).not.toHaveBeenCalled();expect(wrapper.text()).toContain('请先保存');expect((input.element as HTMLInputElement).value).toBe('20');expect(wrapper.emitted('audit')).toBeUndefined()}finally{wrapper.unmount()}})
+ it('blocks submission and approval of locally changed rows while retaining the edits', async () => {
+   const wrapper = await open()
+   try {
+     const input = wrapper.find('input[aria-label="减免百分比"]')
+     await input.setValue('20')
+     await input.trigger('change')
+     const action = wrapper.get('.order-progress button')
+     expect(action.text()).toBe('提交审批')
+     expect(action.attributes('disabled')).toBeDefined()
+     await action.trigger('click')
+     await flushPromises()
+     expect(wrapper.findAll('button').some(button => button.text() === '审核')).toBe(false)
+     expect(api.submission).not.toHaveBeenCalled()
+     expect(api.auditPurchaseOrders).not.toHaveBeenCalled()
+     expect(wrapper.text()).toContain('请先保存')
+     expect((input.element as HTMLInputElement).value).toBe('20')
+     expect(wrapper.emitted('audit')).toBeUndefined()
+   } finally { wrapper.unmount() }
+ })
 
 })

@@ -14,7 +14,23 @@ describe('persisted order attachments',()=>{
  it('retains original data after an incomplete success payload',async()=>{api.uploadAttachment.mockResolvedValue({version:'',items:null});const wrapper=open();try{await choose(wrapper);await flushPromises();expect(wrapper.text()).toContain('附件返回结果不完整');expect(wrapper.emitted('updated')).toBeUndefined();expect(wrapper.text()).toContain('合同.txt')}finally{wrapper.unmount()}})
  it('uploads the selected File and emits only the server persisted metadata/version',async()=>{const result={version:'b'.repeat(64),items:[item,{...item,id:'file-b',name:'new.txt'}]};api.uploadAttachment.mockResolvedValue(result);const wrapper=open();try{const file=await choose(wrapper);await flushPromises();expect(api.uploadAttachment).toHaveBeenCalledWith('order-a','a'.repeat(64),file);expect(wrapper.emitted('updated')).toEqual([[result]]);expect(wrapper.emitted('busy')).toEqual([[true],[false]]);expect((wrapper.find('input').element as HTMLInputElement).value).toBe('')}finally{wrapper.unmount()}})
  it('keeps the original file list and document version after a stale-version rejection',async()=>{api.uploadAttachment.mockRejectedValue(new Error('采购订单已变化，请重新打开'));const wrapper=open();try{await choose(wrapper);await flushPromises();expect(wrapper.text()).toContain('采购订单已变化');expect(wrapper.text()).toContain('合同.txt');expect(wrapper.emitted('updated')).toBeUndefined()}finally{wrapper.unmount()}})
- it('prevents mutation on approved/dirty orders while download stays available',async()=>{const wrapper=open(true);try{expect(wrapper.find('input').attributes('disabled')).toBeDefined();const buttons=wrapper.findAll('button');expect(buttons.find(b=>b.text()==='移除')!.attributes('disabled')).toBeDefined();expect(buttons.find(b=>b.text()==='下载')!.attributes('disabled')).toBeUndefined();expect(wrapper.text()).toContain('请先保存')}finally{wrapper.unmount()}})
+ it('only offers download for read-only documents, without empty upload controls', async () => {
+   const wrapper = open(true)
+   try {
+     expect(wrapper.find('input').exists()).toBe(false)
+     expect(wrapper.findAll('button').map(b => b.text())).toEqual(['下载'])
+     expect(wrapper.get('button').attributes('disabled')).toBeUndefined()
+     await wrapper.setProps({ items: [] })
+     expect(wrapper.find('.order-attachments').exists()).toBe(false)
+     await wrapper.setProps({ legacy: true })
+     expect(wrapper.text()).toContain('旧附件暂时无法下载')
+     expect(wrapper.text()).not.toContain('重新上传')
+     await wrapper.setProps({ disabled: false })
+     expect(wrapper.get('input').attributes('disabled')).toBeUndefined()
+   } finally {
+     wrapper.unmount()
+   }
+ })
  it('removes only after confirmation and adopts the actual new version',async()=>{vi.spyOn(ElMessageBox,'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>);const result={version:'c'.repeat(64),items:[]};api.removeAttachment.mockResolvedValue(result);const wrapper=open();try{await wrapper.findAll('button').find(b=>b.text()==='移除')!.trigger('click');await flushPromises();expect(api.removeAttachment).toHaveBeenCalledWith('order-a','file-a','a'.repeat(64));expect(wrapper.emitted('updated')).toEqual([[result]])}finally{wrapper.unmount()}})
  it('blocks repeated uploads while a real request is pending',async()=>{let complete!:(value:any)=>void;api.uploadAttachment.mockImplementation(()=>new Promise(resolve=>{complete=resolve}));const wrapper=open();try{const before=api.uploadAttachment.mock.calls.length;await choose(wrapper);await choose(wrapper);expect(api.uploadAttachment.mock.calls.length-before).toBe(1);expect(wrapper.find('input').attributes('disabled')).toBeDefined();complete({version:'d'.repeat(64),items:[item]});await flushPromises();expect(wrapper.find('input').attributes('disabled')).toBeUndefined()}finally{wrapper.unmount()}})
 })

@@ -3,14 +3,14 @@
     <div class="panel">
       <div ref="orderHeader" class="section-title">
         <h3>订单信息</h3>
-        <el-tag :type="approved ? 'success' : dirty || !id ? 'info' : 'warning'">{{
+        <el-tag v-if="id || loading || loadError" :type="approved ? 'success' : dirty || !id ? 'info' : 'warning'">{{
           status
         }}</el-tag>
         <div class="tools">
-          <el-button :disabled="busy" @click="router.push('/sales-booking-report')"
+          <el-button link type="primary" :disabled="busy" @click="router.push('/sales-booking-report')"
             >销售订单列表</el-button
           >
-          <el-button :disabled="busy" @click="newOrder">新建订单</el-button>
+          <el-button link type="primary" :disabled="busy" @click="newOrder">新建订单</el-button>
         </div>
       </div>
       <el-alert v-if="loadError" type="error" :closable="false" :title="loadError">
@@ -26,7 +26,7 @@
       </el-alert>
       <div class="header-form">
         <label
-          >客户
+          ><span>客户 <small v-if="!locked && !customer">必选</small></span>
           <el-input
             class="customer-select"
             :model-value="customerName"
@@ -70,6 +70,7 @@
         >
         <el-button
           v-if="!locked && lines.length" :disabled="lines.length >= 200"
+          plain
           type="primary"
           :icon="Plus"
           @click="showProducts = true"
@@ -244,10 +245,12 @@
         ]"
       />
     </details>
-    <footer class="panel next" v-if="!approved || error">
+    <footer class="panel next" v-if="(!approved && lines.length) || error">
       <div role="status" aria-live="polite">
         <strong>{{ lines.length }} 行商品 · 含税合计 {{ money(actual) }} 元</strong>
-        <div class="hint" :class="{ error: !!error }">{{ error || hint }}</div>
+        <div class="hint" :class="{ error: !!error }">
+          <span v-if="!error && !busy" class="step-label">下一步</span>{{ error || hint }}
+        </div>
       </div>
       <el-button
         v-if="!approved && (!id || dirty)"
@@ -479,14 +482,14 @@ const issue = computed(() => {
 })
 const hint = computed(() => {
   if (loading.value) return '正在读取订单…'
-  if (!issue.value && plans.value.some(p => p.shortage > 0 && !p.warning)) {
-    return id.value && !dirty.value ? '审核后点“缺货转采购订单”补货，有货的商品可先发。' : '缺货也能保存，审核后可点“缺货转采购订单”补货。'
-  }
-  if (id.value && !dirty.value) return '核实订单后点击“审核订单”。审核后才能开销售单，库存暂不变。'
-  return (
-    issue.value ||
-    (id.value ? '修改后请先保存，再审核订单。' : '核对数量和金额后保存订单，保存后仍可修改。')
-  )
+  if (issue.value) return issue.value
+  const shortage = plans.value.some(p => p.shortage > 0 && !p.warning)
+  if (id.value && !dirty.value)
+    return shortage
+      ? '审核订单后可先发有货的商品，缺货部分可转采购。'
+      : '核对后审核订单，再开销售单。审核订单不扣库存。'
+  if (shortage) return '缺货也可以保存，审核后可转采购补货。'
+  return id.value ? '先保存修改，再审核订单。' : '核对数量和金额，保存后可继续修改或审核。'
 })
 
 function selectCustomer(c: Choice) {
@@ -556,7 +559,7 @@ async function save() {
     id.value = result.data.id
     version.value = result.data.version
     saved.value = submitted
-    ElMessage.success('已保存销售订单，可以继续修改或审核')
+    ElMessage.success('销售订单已保存')
     if (route.path === '/sales-booking' && route.query.orderId !== id.value)
       await router.replace({ path: '/sales-booking', query: { orderId: id.value } })
   } catch (e) {
@@ -584,8 +587,8 @@ async function verify(pass: boolean) {
     if (result.code !== 10000) throw new Error(result.message || '操作失败，请刷新后核对')
     approved.value = pass
     await nextTick()
-    orderHeader.value?.scrollIntoView({ block: 'nearest' })
-    ElMessage.success(pass ? '销售订单已审核，下一步开销售单' : '已反审核，请修改订单并保存')
+    orderHeader.value?.scrollIntoView({ block: 'start' })
+    ElMessage.success(pass ? '销售订单已审核' : '已反审核，请修改订单并保存')
   } catch (e) {
     if (e !== 'cancel' && e !== 'close')
       error.value = e instanceof Error ? e.message : '审核操作失败，请重新核对'
@@ -695,7 +698,7 @@ usePageRevisit(() => { enter(); refreshPlan() })
   container-type: inline-size;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
   color: var(--el-text-color-primary);
 }
 .panel {
@@ -703,7 +706,7 @@ usePageRevisit(() => { enter(); refreshPlan() })
   border: 1px solid var(--psi-border);
   border-radius: 14px;
   box-shadow: var(--psi-shadow);
-  padding: 22px 24px;
+  padding: 16px 20px;
 }
 .section-title,
 .tools,
@@ -732,7 +735,7 @@ h3 {
   display: grid;
   grid-template-columns: 1.4fr 1fr 1fr;
   gap: 18px;
-  padding: 16px 0 20px;
+  padding: 10px 0 14px;
 }
 .header-form label,
 .sale-line > label,
@@ -753,7 +756,7 @@ small,
 }
 .goods-tools {
   border-top: 1px solid var(--el-border-color-lighter);
-  padding: 18px 0 12px;
+  padding: 12px 0 10px;
 }
 .header-form :deep(.el-input__wrapper),
 .order-details :deep(.el-input__wrapper),
@@ -854,7 +857,7 @@ small,
   box-shadow: var(--psi-shadow);
   justify-content: space-between;
   border-color: var(--el-color-primary-light-8);
-  padding: 16px 20px;
+  padding: 12px 20px;
   background: var(--el-color-primary-light-9);
 }
 @container (min-width: 820px) {
@@ -875,8 +878,13 @@ small,
   min-width: 120px;
 }
 .hint {
-  margin-top: 6px;
+  margin-top: 4px;
   line-height: 1.5;
+}
+.step-label {
+  font-weight: 600;
+  color: var(--el-color-primary-dark-2);
+  margin-right: 8px;
 }
 .error {
   color: var(--el-color-danger);

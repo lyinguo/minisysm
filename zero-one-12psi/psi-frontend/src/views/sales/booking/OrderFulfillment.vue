@@ -3,11 +3,11 @@
     <div class="actions">
       <div class="hint" role="status">
         <strong>{{ title }}</strong>
-        <span>{{ message }}</span>
+        <span><b v-if="nextDocument || nextAction">下一步</b>{{ message }}</span>
       </div>
       <el-button
         v-if="progress && canShip"
-        type="primary"
+        :type="nextAction === 'sale' ? 'primary' : 'default'"
         :disabled="busy"
         @click="copy('sale')"
       >
@@ -15,38 +15,41 @@
       </el-button>
       <el-button
         v-if="canMove"
+        :type="nextAction === 'transfer' ? 'primary' : 'default'"
         :disabled="busy"
         @click="copy('transfer')"
         >开调拨单</el-button
       >
       <el-button
         v-if="canBuy"
+        :type="nextAction === 'purchase' ? 'primary' : 'default'"
         :disabled="busy"
         @click="copy('purchase')"
         >缺货转采购订单</el-button
       >
       <el-button
         v-if="progress && progress.state === 0 && !progress.hasShipments"
+        link
         :disabled="busy"
         @click="emit('reverse')"
         >反审核后修改</el-button
       >
-      <el-button :loading="loading" :disabled="busy" @click="load"
+      <el-button :link="!!progress" type="primary" :loading="loading" :disabled="busy" @click="load"
         >刷新库存与进度</el-button
       >
     </div>
-    <div v-for="item in progress?.pending" :key="item.id" class="shipment allocation">
-      <strong>{{ item.name }} · 待配 {{ item.available }} {{ item.unit }}</strong>
-      <span>{{ describePlan(item.plan, item.unit) }}</span>
-    </div>
-    <div v-for="doc in progress?.documents" :key="doc.id" class="shipment">
+    <div v-for="doc in documents" :key="doc.id" class="shipment">
       <span>销售单 {{ doc.number }}</span>
       <el-tag :type="doc.posted ? 'success' : 'warning'">{{
         doc.posted ? '已出库' : doc.checked ? '已核对' : '草稿'
       }}</el-tag>
-      <el-button :type="doc.posted ? 'default' : 'primary'" :disabled="busy" @click="open(doc)">{{
+      <el-button :type="nextDocument === doc ? 'primary' : 'default'" :disabled="busy" @click="open(doc)">{{
         doc.posted ? '查看出库单' : doc.checked ? '去审核出库' : '去核对销售单'
       }}</el-button>
+    </div>
+    <div v-for="item in progress?.pending" :key="item.id" class="shipment allocation">
+      <strong>{{ item.name }} · 待配 {{ item.available }} {{ item.unit }}</strong>
+      <span>{{ describePlan(item.plan, item.unit) }}</span>
     </div>
   </section>
 </template>
@@ -79,6 +82,22 @@ const valid = computed(() => progress.value?.pending?.every(line => line.plan &&
 const canShip = computed(() => valid.value && progress.value?.pending.some(line => line.plan.picks.length))
 const canMove = computed(() => valid.value && progress.value?.pending.some(line => line.plan.moves.length))
 const canBuy = computed(() => valid.value && progress.value?.pending.some(line => line.plan.shortage > 0))
+// 先处理已经占用开单数量的销售单，再提示可发、调拨或补货。
+const documents = computed(() => {
+  const docs = progress.value?.documents ?? []
+  return [
+    ...docs.filter(doc => !doc.posted && !doc.checked),
+    ...docs.filter(doc => !doc.posted && doc.checked),
+    ...docs.filter(doc => doc.posted)
+  ]
+})
+const nextDocument = computed(() => documents.value.find(doc => !doc.posted))
+const nextAction = computed(() => {
+  if (nextDocument.value || (progress.value?.hasShipments && !documents.value.length)) return
+  if (canShip.value) return 'sale'
+  if (canMove.value) return 'transfer'
+  if (canBuy.value) return 'purchase'
+})
 const title = computed(() => {
   const p = progress.value
   if (!p) return loading.value ? '正在查询出库进度' : '无法读取出库进度'
@@ -90,17 +109,17 @@ const title = computed(() => {
 const message = computed(() => {
   const p = progress.value
   if (!p) return error.value
-  if (p.availableLines && !valid.value) return '请核对下方配货异常后刷新。'
   if (p.hasShipments && !p.documents.length) return '已有销售单，请联系有销售单查看权限的同事处理。'
-  if (p.documents.some((doc) => !doc.posted && !doc.checked))
-    return '草稿已占用开单数量。点“去核对销售单”可修改本次发货数量，核对后再审核出库。'
-  if (p.documents.some((doc) => !doc.posted))
-    return '销售单已核对，点“去审核出库”扣减库存。如需修改，请先在销售单里反核对。'
+  if (nextDocument.value)
+    return nextDocument.value.checked
+      ? '销售单已核对，审核出库后扣减库存。需要修改时先反核对。'
+      : '草稿已占用开单数量，请先核对销售单的发货数量。'
+  if (p.availableLines && !valid.value) return '请核对下方配货异常后刷新。'
   if (p.availableLines) return [
-    canShip.value ? '开销售单只带入当前可发数量，审核销售单才扣库存。' : '当前没有可直接发出的库存。',
+    canShip.value ? '按可发数量开销售单，审核销售单后扣库存。' : '',
     canMove.value ? '指定仓不足，可先调拨，审核调拨后刷新库存。' : '',
-    canBuy.value ? '转采购只带入缺货数量，请核对在途采购，避免重复补货。' : ''
-  ].join('')
+    canBuy.value ? '缺货转采购前请核对在途采购，避免重复补货。' : ''
+  ].join('') || '暂无可直接发出的库存。'
   return p.state === 2 ? '已完成出库，可查看下方关联销售单。' : '当前没有可开单数量。'
 })
 let request = 0
@@ -144,10 +163,10 @@ async function open(doc: Shipment) {
 </script>
 <style scoped>
 .fulfillment {
-  padding: 14px 16px;
+  padding: 12px 16px;
   border-radius: 8px;
   background: var(--el-color-primary-light-9);
-  margin: 0 0 16px;
+  margin: 0 0 12px;
 }
 .actions,
 .shipment {
@@ -167,6 +186,11 @@ async function open(doc: Shipment) {
 .hint strong {
   font-size: 15px;
   color: var(--el-text-color-primary);
+}
+.hint b {
+  margin-right: 8px;
+  color: var(--el-color-primary-dark-2);
+  font-weight: 600;
 }
 .shipment {
   border-top: 1px solid var(--el-border-color);

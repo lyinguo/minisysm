@@ -2,14 +2,14 @@
   <div class="result">
     <div class="actions">
       <h3>{{ orders.length === 1 ? '采购订单编号' : '本次采购主编号' }} <span>{{ batchNumber }}</span></h3>
-      <el-button link type="primary" @click="copyNumber">复制编号</el-button>
-      <el-button :disabled="busy" @click="router.push('/purchase-booking-report')">查看全部订单</el-button>
-      <el-button :disabled="busy" @click="emit('new-order')">新建下一单</el-button>
+      <el-button link @click="copyNumber">复制编号</el-button>
+      <el-button link type="primary" :disabled="busy" @click="router.push('/purchase-booking-report')">查看全部订单</el-button>
+      <el-button link type="primary" :disabled="busy" @click="emit('new-order')">新建下一单</el-button>
     </div>
     <div class="actions summary" role="status">
       <div class="summary-text">
         <strong>{{ status }} · {{ orders.length }} 张采购订单 · 含税合计 {{ total }} 元</strong>
-        <div>{{ hint }}</div>
+        <div class="next-step"><span>下一步</span>{{ hint }}</div>
       </div>
       <el-button v-if="drafts.length > 1 && !stale" type="primary" :disabled="busy"
         @click="runBatch(false)">批量提交审批（{{ drafts.length }} 张）</el-button>
@@ -25,8 +25,8 @@
         <el-tag :type="stale ? 'info' : approved ? 'success' : order.submitted ? 'warning' : 'info'">{{
           stale ? '请核对最新状态' : approved ? '已审核' : order.submitted ? '待审核' : '草稿'
         }}</el-tag>
-        <span class="amount">{{ order.lines.length }} 行 · 含税 {{ order.total.toFixed(4) }} 元</span>
-        <el-button link type="primary" :disabled="busy"
+        <span class="amount">{{ order.lines.length }} 行<span v-if="items.length > 1"> · 含税 {{ order.total.toFixed(4) }} 元</span></span>
+        <el-button :link="!stale" type="primary" :disabled="busy"
           @click="router.push({path:'/purchase-booking-report', query:{order:order.id}})">查看本单</el-button>
         <template v-if="!stale">
           <template v-if="approved">
@@ -39,10 +39,11 @@
           </template>
           <OrderSubmission v-else :id="order.id" :number="order.number" :supplier="order.supplierName"
             :version="order.version" :submitted="order.submitted" :disabled="busy"
+            :link="order.submitted" :plain="!order.submitted && drafts.length > 1"
             @busy="changing = $event" @changed="value => Object.assign(order, value)" />
         </template>
       </div>
-      <p v-if="receipts[order.id]" class="receipt">已生成采购单 {{ receipts[order.id].number }}，打开后核对实收数量并审核入库。</p>
+      <p v-if="receipts[order.id]" class="receipt">已生成采购单 {{ receipts[order.id].number }}</p>
       <ul>
         <li v-for="(line, i) in order.lines" :key="i">
           <span>{{ line.product }}</span><span>{{ line.quantity }} {{ line.unit }}</span>
@@ -85,13 +86,17 @@ const status = computed(() => {
   if (!drafts.value.length) return '已提交审批'
   return drafts.value.length === items.value.length ? '已保存草稿' : '部分已送审'
 })
+const receipts = ref<Record<string, Receipt>>({})
 const hint = computed(() => {
-  if (stale.value) return '请点击“查看本单”核对最新状态和明细。'
-  if (approved.value) return '审核订单不会入库或付款。到货后点击“收货及入库进度”，按实际到货数量生成采购单。'
-  if (drafts.value.length > 1) return '可一次提交全部草稿，或单独提交某家供货商的订单。'
-  if (drafts.value.length) return '核对商品、数量和仓库，点击“提交审批”送审整张订单。'
-  return canApprove.value ? '核对下方全部商品后，可一次审核。审核订单不会入库或付款。'
-    : '请等待审核人处理。审核通过后，点击“查看本单”按实际到货数量收货。'
+  if (stale.value) return '点击“查看本单”，核实最新状态。'
+  if (approved.value) {
+    if (Object.keys(receipts.value).length) return '打开采购单，核对实收数量和入库状态。'
+    return '到货后点“收货及入库进度”，按实收数量生成采购单，可分批收货。'
+  }
+  if (drafts.value.length > 1) return '核对明细后批量提交审批，也可按供应商单独提交。'
+  if (drafts.value.length) return '核对商品、数量和仓库后提交审批。'
+  return canApprove.value ? '核对明细后审核订单。审核订单不会入库或付款。'
+    : '等待审核人处理。审核通过后点“查看本单”收货。'
 })
 
 async function copyNumber() {
@@ -164,7 +169,6 @@ usePageRevisit(refresh)
 
 type Receipt = { id: string; number: string }
 const receiving = ref('')
-const receipts = ref<Record<string, Receipt>>({})
 function created(receipt: Receipt) {
   receipts.value[receiving.value] = receipt
   receiving.value = ''
@@ -181,13 +185,15 @@ function openReceipt(number: string, receipt: string) {
 .actions .el-button { margin: 0; }
 h3 { margin: 0 auto 0 0; font-size: 16px; }
 h3 span, .order-number { color: var(--el-color-primary); user-select: all; font-variant-numeric: tabular-nums; }
-.summary { background: var(--el-color-primary-light-9); border-radius: 10px; margin: 16px 0 0; padding: 14px 18px; }
+.summary { background: var(--el-color-primary-light-9); border-radius: 10px; margin: 12px 0 0; padding: 12px 16px; }
 .summary-text { flex: 1 1 320px; font-size: 13px; }
+.next-step { margin-top: 4px; }
+.next-step span { margin-right: 8px; font-weight: 600; color: var(--el-color-primary-dark-2); }
 strong { color: var(--el-text-color-primary); font-size: 15px; }
 .amount { margin-left: auto; }
-.saved-row { padding-top: 20px; }
+.saved-row { padding-top: 14px; }
 .receipt { color: var(--el-color-success-dark-2); }
-ul { list-style: none; padding: 0; margin: 12px 0 0; }
+ul { list-style: none; padding: 0; margin: 8px 0 0; }
 li { display: grid; grid-template-columns: 2fr 1fr 1.3fr 1fr; gap: 6px 12px; padding: 10px 14px; border-bottom: 1px solid var(--el-border-color-lighter); }
 li:nth-child(odd) { background: var(--el-fill-color-lighter); }
 li span:last-child { text-align: right; font-variant-numeric: tabular-nums; }

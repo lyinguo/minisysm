@@ -6,11 +6,10 @@
     <section v-else class="panel">
       <div class="bar order-heading">
         <h3>采购计划</h3>
-        <el-button :disabled="saving" @click="router.push('/purchase-booking-report')"
+        <el-button link type="primary" :disabled="saving" @click="router.push('/purchase-booking-report')"
           >查询采购订单</el-button
         >
       </div>
-      <p class="flow-help">同一家供货商的商品合单审核。下单时填预计到货日期，分批到货时按每次实际收货日期和数量开采购单，审核后入库。</p>
       <el-form class="entry-header" label-position="top" :disabled="saving">
         <el-form-item :label="groups.length > 1 ? '本次采购主编号' : '采购订单编号'">
           <el-input readonly :title="header.documentNumber" :model-value="header.documentNumber" maxlength="28" placeholder="自动生成" />
@@ -48,14 +47,14 @@
       <div v-if="warehouseError" class="error" role="alert">
         {{ warehouseError }} <el-button link @click="loadWarehouses">重新加载仓库</el-button>
       </div>
-      <div v-else class="warehouse-hint">
+      <div v-else-if="rows.length" class="warehouse-hint">
         <template v-if="defaultWarehouse && separateCount">
           {{ separateCount }} 行已单独选仓，更换统一仓库时保留。
           <el-button link type="primary" :disabled="saving" @click="selectDefault(defaultWarehouse, true)">全部改用此仓</el-button>
         </template>
-        <template v-else-if="defaultWarehouse">新增商品沿用此仓，个别商品可在明细中改仓。</template>
+        <template v-else-if="defaultWarehouse">新增商品沿用此仓，可按行改仓。</template>
         <template v-else-if="rows.some(row => row.warehouseId)">当前按行选仓，选择统一仓库会替换全部行。</template>
-        <template v-else>首次选仓会带入整单，个别商品可在明细中改仓。</template>
+        <template v-else>选一次应用到整单，可按行改仓。</template>
       </div>
       <div class="bar goods-title">
         <h3>
@@ -64,6 +63,7 @@
         </h3>
         <el-button
           v-if="rows.length"
+          plain
           type="primary"
           :icon="Plus"
           :disabled="saving"
@@ -72,10 +72,6 @@
         >
       </div>
       <div v-if="rows.length" class="bulk-settings">
-        <div class="bulk-title">
-          <strong>统一采购</strong>
-          <small>应用到全部 {{ rows.length }} 行，个别商品可在下方调整</small>
-        </div>
         <label class="bulk-supplier">
           <span>统一供货商</span>
           <el-select-v2
@@ -87,7 +83,6 @@
             filterable
             :placeholder="supplierHint"
             @change="applySupplier"
-            style="width: 100%"
           >
             <template #default="{ item }">
               <span>{{ item.name }} {{ item.number }}</span>
@@ -97,6 +92,10 @@
             </template>
           </el-select-v2>
         </label>
+        <small v-if="!catalogError && !loadingSupply && supplierOptions.length">
+          本组织可选 {{ supplierOptions.length }} 家，{{ coveredCount }} 家可供应全部商品。
+          {{ canManage && supplierOptions.length > coveredCount ? '标有“需确认”的请先核实供货。' : '可在下方按行改选。' }}
+        </small>
       </div>
       <div v-if="catalogError" class="error" role="alert">
         {{ catalogError }}
@@ -104,10 +103,6 @@
       </div>
       <div v-else-if="rows.length && !loadingSupply && !supplierOptions.length" class="warning">
         没有能供应全部商品的供货商。请在下方分别选择，或请资料管理员补充供货关系。
-      </div>
-      <div v-else-if="rows.length && !loadingSupply" class="flow-help">
-        本次可选 {{ supplierOptions.length }} 家，其中 {{ coveredCount }} 家已关联全部商品。
-        仅显示当前组织可用的供货商。{{ canManage ? '选择标有“需确认”的供货商前，请确认对方能供货。' : '缺少供货商时，请联系管理员检查所属组织和商品供货关系。' }}
       </div>
       <div v-if="rows.length" class="line-grid headings" aria-hidden="true">
         <span>商品 / 单位</span><span>本行供应商</span><span>入库仓库</span> <span>单价</span
@@ -225,25 +220,26 @@
         :disabled="saving"
       />
     </section>
-    <section
+    <details
       v-if="rows.length && groups.length && !missingSuppliers"
       class="panel split-preview"
       aria-label="订单预览"
+      :open="groups.length > 1"
     >
-      <h3>
+      <summary>
         {{
           groups.length === 1
             ? '合并为 1 张采购订单'
             : '按 ' + groups.length + ' 家供货商生成 ' + groups.length + ' 张订单'
         }}
-      </h3>
-      <p v-if="groups.length > 1">共用上方主编号，按供货商加尾号，方便分别收货和对账。可以一次送审、批量审核。</p>
-      <p v-if="!missingWarehouses">计划入库 · {{ warehouseSummary }}</p>
+        <span v-if="!missingWarehouses">计划入库 · {{ warehouseSummary }}</span>
+      </summary>
+      <p v-if="groups.length > 1">按供货商分别编号，可统一送审、分别收货。</p>
       <p v-for="(group, index) in groups" :key="group.id">
         {{ orderNumber(index) }} · {{ group.name }} ·
         {{ group.rows.length }} 行 · 含税 {{ group.total.toFixed(4) }} 元
       </p>
-    </section>
+    </details>
     <footer v-if="rows.length" class="panel checkout">
       <div class="checkout-info" aria-live="polite">
         <strong>{{ distinctGoods.length }} 种商品 · 含税合计 {{ batchTotal.toFixed(4) }} 元</strong>
@@ -445,10 +441,10 @@ const nextAction = computed(() => {
   if (loadingSupply.value) return '正在核对供货关系…'
   if (catalogError.value || warehouseError.value) return '请先重新加载供货商或仓库。'
   if (missingSuppliers.value)
-    return '还有 ' + missingSuppliers.value + ' 行未选供货商，请在上方统一选择或按行选择。'
+    return '还有 ' + missingSuppliers.value + ' 行未选供货商，请统一选择或按行选择。'
   if (missingWarehouses.value)
-    return '还有 ' + missingWarehouses.value + ' 行未选仓库，请选择统一入库仓库或按行选择。'
-  return '将生成 ' + groups.value.length + ' 张订单。核对数量和金额后，点击“保存并提交审批”。'
+    return '还有 ' + missingWarehouses.value + ' 行未选仓库，请统一选择或按行选择。'
+  return '核对后送审 ' + groups.value.length + ' 张订单，到货后再收货入库。'
 })
 function persist() {
   store.savePurchaseBookData({
@@ -729,7 +725,7 @@ async function save(submit: boolean) {
     header.remarks = ''
     persist()
     await nextTick()
-    savedPanel.value?.scrollIntoView?.({ block: 'nearest' })
+    savedPanel.value?.scrollIntoView?.({ block: 'start' })
   } catch (e) {
     if (e === 'cancel' || e === 'close') return
     error.value = e instanceof Error ? e.message : '保存失败，输入已保留'
@@ -772,7 +768,7 @@ usePageRevisit(() => {
 .purchase-entry {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 10px;
   padding: 0;
   min-width: 0;
   container-type: inline-size;
@@ -780,7 +776,7 @@ usePageRevisit(() => {
   font-size: 14px;
 }
 .panel {
-  padding: 22px 24px;
+  padding: 16px 20px;
   box-shadow: var(--psi-shadow);
   background: var(--el-bg-color);
   border: 1px solid var(--psi-border);
@@ -789,7 +785,7 @@ usePageRevisit(() => {
   scroll-margin-top: 14px;
 }
 .order-heading {
-  margin-bottom: 18px;
+  margin-bottom: 10px;
 }
 .entry-header :deep(.el-form-item__label) {
   line-height: 20px;
@@ -841,8 +837,8 @@ h3 small {
   margin-left: 6px;
 }
 .goods-title {
-  margin: 20px 0 12px;
-  padding-top: 16px;
+  margin: 12px 0 10px;
+  padding-top: 12px;
   border-top: 1px solid var(--el-border-color-lighter);
 }
 .line-grid {
@@ -896,7 +892,7 @@ h3 small {
   display: none;
 }
 .notes {
-  margin-top: 16px;
+  margin-top: 10px;
 }
 .error,
 .warning {
@@ -910,8 +906,23 @@ h3 small {
 .warning {
   color: var(--el-color-warning-dark-2);
 }
+.split-preview {
+  padding-block: 12px;
+  overflow-wrap: anywhere;
+}
+.split-preview summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
+.split-preview summary span {
+  margin-left: 12px;
+  font-weight: 400;
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+}
 .split-preview p {
-  margin: 12px 0 0;
+  margin: 6px 0 0;
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
@@ -925,7 +936,7 @@ h3 small {
   .line {
     grid-template-columns: repeat(10, minmax(0, 1fr));
     text-align: left;
-    padding: 16px 0;
+    padding: 10px 0;
     border-top: 1px solid var(--el-border-color-lighter);
     border-bottom: 0;
   }
@@ -997,7 +1008,7 @@ h3 small {
 
 .warehouse-hint {
   text-align: right;
-  margin-top: 8px;
+  margin-top: 6px;
   font-size: 13px;
   color: var(--el-text-color-regular);
 }
@@ -1006,29 +1017,23 @@ h3 small {
 }
 .bulk-settings {
   display: grid;
-  grid-template-columns: minmax(240px, 1fr) minmax(230px, 2fr);
+  grid-template-columns: minmax(310px, 2fr) minmax(0, 3fr);
   align-items: center;
-  gap: 18px;
-  padding: 14px 16px;
-  margin: 0 0 14px;
+  gap: 8px 14px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
   border-radius: 8px;
-  border: 1px solid var(--el-color-primary-light-8);
-  background: var(--el-color-primary-light-9);
+  background: var(--el-fill-color-lighter);
 }
-.bulk-title strong {
-  color: var(--el-color-primary);
-  font-size: 16px;
-}
-.bulk-title small {
-  display: block;
-  margin-top: 5px;
+.bulk-settings small {
+  line-height: 1.5;
   color: var(--el-text-color-regular);
 }
 .bulk-settings label {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
 }
 .bulk-settings label > span {
   font-weight: 500;
@@ -1048,7 +1053,7 @@ h3 small {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px;
-  padding: 14px 20px;
+  padding: 12px 20px;
   box-shadow: 0 -3px 14px rgba(26, 48, 82, 0.06);
 }
 .checkout-info strong {
@@ -1061,25 +1066,16 @@ h3 small {
   line-height: 1.55;
   margin: 4px 0 0;
 }
-.flow-help {
-  margin: -6px 0 16px;
-  font-size: 13px;
-  line-height: 1.6;
-}
 @container (max-width:810px) {
   .bulk-settings {
     grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-  }
-  .bulk-title {
-    grid-column: 1/-1;
-  }
-  .bulk-title small {
-    display: inline;
-    margin-left: 10px;
   }
 }
 @container (max-width:530px) {
+  .bulk-settings label {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
+  }
   .checkout {
     padding: 12px;
   }

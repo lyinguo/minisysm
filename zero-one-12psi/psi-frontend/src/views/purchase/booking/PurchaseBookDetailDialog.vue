@@ -7,7 +7,33 @@
     title="采购订单详情"
   >
     <el-alert v-if="auditError" :title="auditError" type="error" :closable="false" show-icon />
-    <el-alert v-if="hasUnsavedChanges && !auditError" title="有未保存的修改。请先保存，再重新打开订单核对审核。" type="warning" :closable="false" show-icon />
+    <div class="order-progress">
+      <div class="order-summary" role="status">
+        <strong class="number-input">{{ header.documentNumber }}</strong>
+        <el-tag v-if="isApproved" class="approved-stamp" type="success">已审核</el-tag>
+        <el-tag v-else-if="isSubmitted" type="warning">待审核</el-tag>
+        <el-tag v-else type="info">{{ hasUnsavedChanges ? '修改未保存' : '草稿' }}</el-tag>
+        <span>{{ totalCount }} 行商品 · 含税合计 {{ totalSum }} 元</span>
+        <div class="next-step"><b>下一步</b>{{ nextStep }}</div>
+      </div>
+      <el-button v-if="isApproved" type="primary" :disabled="auditBusy" @click="handleGeneratePurchaseOrder">
+        收货及入库进度
+      </el-button>
+      <el-button v-else-if="isSubmitted" type="primary" :loading="auditBusy"
+        :disabled="hasUnsavedChanges || saveBusy || attachmentBusy" @click="toggleApprove">审核</el-button>
+      <OrderSubmission
+        v-else-if="stockState === 0"
+        :key="String(orderId)"
+        :id="String(orderId)"
+        :number="header.documentNumber"
+        :supplier="supplierModel.name"
+        :version="documentVersion"
+        :submitted="false"
+        :disabled="hasUnsavedChanges || saveBusy || attachmentBusy || auditBusy"
+        @busy="submissionBusy = $event"
+        @changed="submittedOrder"
+      />
+    </div>
     <!-- 顶部工具栏 -->
     <div class="toolbar">
       <div class="left">
@@ -76,30 +102,6 @@
           />
         </div>
 
-        <!-- 单据编号 -->
-        <div class="form-item">
-          <label class="form-label">单据编号</label>
-          <el-input
-            readonly :title="header.documentNumber" :model-value="header.documentNumber"
-            placeholder="自动生成"
-            class="number-input"
-          />
-        </div>
-      </div>
-
-      <div class="right">
-        <template v-if="isApproved">
-          <el-button type="primary" :disabled="auditBusy" @click="handleGeneratePurchaseOrder">
-            收货及入库进度
-          </el-button>
-
-          <el-button class="ml8" :loading="auditBusy" @click="toggleApprove">反审核</el-button>
-        </template>
-
-        <template v-else>
-          <el-tag v-if="isSubmitted" type="warning">待审核</el-tag>
-          <el-button type="primary" class="ml8" :loading="auditBusy" @click="toggleApprove">审核</el-button>
-        </template>
       </div>
     </div>
 
@@ -127,11 +129,11 @@
     <div class="main">
       <!-- 表格部分 -->
       <div class="table-wrap">
-        <el-table :data="tableData" border highlight-current-row style="width: 100%">
+        <el-table :data="displayRows" border highlight-current-row max-height="390" style="width: 100%">
           <!-- 第一列：设置按钮 + 序号 -->
           <el-table-column label="设置" width="70" align="center">
             <template #header>
-              <el-button type="text" size="small" @click="showColumnSetting = true">
+              <el-button link aria-label="设置显示列" size="small" @click="showColumnSetting = true">
                 <el-icon><Setting /></el-icon>
               </el-button>
             </template>
@@ -141,18 +143,20 @@
           </el-table-column>
 
           <!-- 第二列：操作 -->
-          <el-table-column label="操作" width="100" align="center">
+          <el-table-column v-if="!readOnlyOrder" label="操作" width="100" align="center">
             <template #default="scope">
               <el-button
                 v-if="!scope.row.productName"
                 :disabled="readOnlyOrder"
-                type="text"
+                link
+                type="primary"
+                aria-label="添加商品"
                 size="small"
                 @click="openProductPopup(scope.$index)"
               >
                 <el-icon><Edit /></el-icon>
               </el-button>
-              <el-button v-else :disabled="readOnlyOrder" type="text" size="small" @click="deleteRow(scope.$index)">
+              <el-button v-else link type="danger" aria-label="移除商品" size="small" @click="deleteRow(scope.$index)">
                 <el-icon><Delete /></el-icon>
               </el-button>
             </template>
@@ -255,7 +259,7 @@
             <template #header>
               <div class="flex-center">
                 <span>税率(%)</span>
-                <el-button :disabled="readOnlyOrder" type="text" size="small" @click="showTaxBatch = true">
+                <el-button v-if="!readOnlyOrder" link aria-label="批量设置税率" size="small" @click="showTaxBatch = true">
                   <el-icon><Refresh /></el-icon>
                 </el-button>
               </div>
@@ -332,16 +336,6 @@
           @close="showProductPopup = false"
         />
 
-        <!-- 已审核印章 -->
-        <transition name="fade-zoom">
-          <div v-if="isApproved" class="approved-stamp">已审核</div>
-        </transition>
-
-        <!-- 状态栏 -->
-        <div class="grid-status">
-          <span class="status-item">总条数: {{ totalCount }}</span>
-          <span class="status-item">总合计: {{ totalSum }}</span>
-        </div>
       </div>
 
       <div class="divider"></div>
@@ -353,8 +347,11 @@
 
     <template #footer>
       <div class="dialog-footer">
+        <el-button v-if="isApproved" link type="danger" class="reverse" :loading="auditBusy"
+          @click="toggleApprove">反审核</el-button>
         <el-button @click="innerVisible = false">关闭</el-button>
-        <el-button type="primary" :loading="saveBusy" :disabled="readOnlyOrder || auditBusy || saveBusy" @click="save">保存</el-button>
+        <el-button v-if="!isApproved" :type="hasUnsavedChanges ? 'primary' : 'default'" :loading="saveBusy"
+          :disabled="readOnlyOrder || auditBusy || saveBusy || attachmentBusy" @click="save">保存</el-button>
       </div>
     </template>
   </el-dialog>
@@ -377,6 +374,7 @@ import PurchaseOrderAttachments from './PurchaseOrderAttachments.vue'
 import type { ComponentPublicInstance } from 'vue'
 import { usePurchaseStore } from '@/stores/purchase'
 import PurchaseReceiveDialog from './PurchaseReceiveDialog.vue'
+import OrderSubmission from './OrderSubmission.vue'
 import { receivingAmounts } from '@/utils/receivingAmounts'
 import { onBeforeUnmount } from 'vue'
 
@@ -552,28 +550,73 @@ function editableSnapshot() {
 const hasUnsavedChanges = computed(() => savedSnapshot.value !== null && editableSnapshot() !== savedSnapshot.value)
 const isApproved = ref(false)
 const isSubmitted = ref(false)
-const readOnlyOrder = computed(() => isApproved.value || isSubmitted.value)
+const submissionBusy = ref(false)
+const readOnlyOrder = computed(() => isApproved.value || isSubmitted.value || submissionBusy.value)
+const displayRows = computed(() => readOnlyOrder.value
+  ? tableData.value.filter(row => row.goodsId || row.productName)
+  : tableData.value)
+const stockState = ref(0)
+const nextStep = computed(() => {
+  if (hasUnsavedChanges.value) return '请先保存修改，再从采购订单列表提交审批。'
+  if (!isApproved.value) {
+    if (isSubmitted.value) return '等待审核人核对并审核。审核订单不会入库或付款。'
+    if (stockState.value !== 0) return '当前订单不能送审，请返回列表核对入库状态。'
+    return '核对供应商、商品和金额后提交审批。'
+  }
+  if (stockState.value === 3) return '订单已关闭，可查看入库记录。'
+  if (stockState.value === 2) return '已全部入库，可查看关联采购单。'
+  if (stockState.value === 1) return '已部分入库。剩余商品到货后，可继续收货或查看已有采购单。'
+  return '到货后点“收货及入库进度”，按实收数量开采购单，审核采购单后入库。'
+})
 const auditBusy = ref(false)
 const auditError = ref('')
+function submittedOrder(result: { submitted: boolean; version: string }) {
+  if (!result.submitted || !/^[0-9a-f]{64}$/.test(result.version)) {
+    auditError.value = '提交状态未确认，请重新打开订单核对。'
+    return
+  }
+  auditError.value = ''
+  documentVersion.value = result.version
+  isSubmitted.value = true
+  emit('audit')
+}
 const toggleApprove = async () => {
-  if (auditBusy.value || saveBusy.value || attachmentBusy.value) return
+  if (auditBusy.value || saveBusy.value || attachmentBusy.value || submissionBusy.value) return
+  if (!isApproved.value && !isSubmitted.value) return
   auditError.value = ''
   if (hasUnsavedChanges.value) { auditError.value = '请先保存修改，再重新打开订单核对审核'; return }
   if (!orderId.value) { auditError.value = '请先保存并重新打开实际订单'; return }
   if (!/^[0-9a-f]{64}$/.test(documentVersion.value)) { auditError.value = '请重新打开详情取得当前订单版本'; return }
+  const targetId = orderId.value
+  const version = documentVersion.value
+  const reversing = isApproved.value
   auditBusy.value = true
   try {
-    const result = await PurchaseOrderAPI.auditPurchaseOrders([String(orderId.value)], isApproved.value ? 0 : 1, documentVersion.value)
+    if (reversing) {
+      await ElMessageBox.confirm(
+        '确认撤销采购订单 ' + header.documentNumber + ' 的审核？重新审核前不能继续收货。',
+        '反审核采购订单',
+        { type: 'warning', confirmButtonText: '确认反审核', cancelButtonText: '取消' }
+      )
+      if (!innerVisible.value || orderId.value !== targetId || documentVersion.value !== version) return
+    }
+    const result = await PurchaseOrderAPI.auditPurchaseOrders([String(targetId)], reversing ? 0 : 1, version)
+    if (orderId.value !== targetId) return
     if (result.code !== 10000) throw new Error(result.message || '审核操作失败')
-    const actual = await PurchaseOrderAPI.orderStatus(orderId.value)
+    const actual = await PurchaseOrderAPI.orderStatus(targetId)
+    if (orderId.value !== targetId) return
     if (actual.code !== 10000 || !actual.data) throw new Error(actual.message || '状态读取失败，请关闭详情重新查询')
     isSubmitted.value = !!actual.data.submitted
     isApproved.value = Number(actual.data.examine) === 1
+    stockState.value = Number(actual.data.state ?? 0)
     documentVersion.value = actual.data.version || ''
     if (!/^[0-9a-f]{64}$/.test(documentVersion.value)) throw new Error('已提交操作，但当前版本读取失败，请关闭详情重新核对')
     emit('audit')
-    ElMessage.success(isApproved.value ? '订单已审核。收到货后点击“收货及入库进度”生成采购单' : '采购订单已反审核')
-  } catch (error) { auditError.value = error instanceof Error ? error.message : '审核操作失败' }
+    ElMessage.success(isApproved.value ? '采购订单已审核' : '采购订单已反审核')
+  } catch (error) {
+    if (error === 'cancel' || error === 'close' || orderId.value !== targetId) return
+    auditError.value = error instanceof Error ? error.message : '审核操作失败'
+  }
   finally { auditBusy.value = false }
 }
 
@@ -693,6 +736,8 @@ watch(
   () => props.record,
   (newRecord) => {
     if (newRecord && newRecord.detailData) {
+      auditError.value = ''
+      submissionBusy.value = false
       // 保存订单ID
       if (newRecord.id) {
         orderId.value = newRecord.id
@@ -701,11 +746,12 @@ watch(
       fillDetailData(newRecord.detailData)
       
       const actualItems = Array.isArray(newRecord.detailData) ? newRecord.detailData : [newRecord.detailData]
+      stockState.value = Number(actualItems[0]?.purchaseOrderOtherDetailDTO?.state ?? 0)
       isSubmitted.value = !!actualItems[0]?.purchaseOrderOtherDetailDTO?.submitted
       const actualStatus = actualItems[0]?.purchaseOrderOtherDetailDTO?.examine
       if (actualStatus !== undefined) {
         isApproved.value = Number(actualStatus) === 1
-      } else if (newRecord.auditStatus) {
+      } else {
         const status = String(newRecord.auditStatus)
         isApproved.value = status === '已审核' || status === '1' || status === 'true'
       }
@@ -755,7 +801,9 @@ function resetForm() {
   footer.logistics = ''
   footer.remark = ''
   isSubmitted.value = false
+  submissionBusy.value = false
   isApproved.value = false
+  stockState.value = 0
   orderId.value = ''
   
   // 重置表格数据为初始状态（一行空行）
@@ -1165,7 +1213,7 @@ const save = async () => {
     const response = await PurchaseOrderAPI.updatePurchaseOrder(updateData)
     
     if (response.code === 10000) {
-      ElMessage.success('订单修改成功')
+      ElMessage.success('订单已保存，可在采购订单列表提交审批')
       // 触发保存事件，让父组件刷新列表
       emit('save', {
         header,
@@ -1190,52 +1238,16 @@ const save = async () => {
 </script>
 
 <style scoped>
-/* ===== 按钮图标黑白化风格 ===== */
-:deep(.el-button) {
-  color: #333; /* 图标和文字黑色 */
-}
-
-:deep(.el-button:hover) {
-  color: #000; /* 悬浮时稍微深一点 */
-  background-color: #f5f5f5;
-}
-
 :deep(.el-icon svg) {
   width: 16px;
   height: 16px;
   fill: currentColor; /* 继承字体颜色 */
 }
 
-/* 特别让危险删除按钮也保持黑白 */
-:deep(.el-button.is-text.el-button--danger) {
-  color: #333;
-}
-:deep(.el-button.is-text.el-button--danger:hover) {
-  color: #000;
-  background-color: #f5f5f5;
-}
-:deep(.el-button.is-text) {
-  border: none;
-  box-shadow: none;
-  padding: 4px;
-  color: #444;
-}
-
-:deep(.el-button.is-text:hover) {
-  background-color: #eee;
-}
-
 .flex-center {
   display: flex;
   align-items: center;
   justify-content: center;
-}
-.table-wrapper {
-  height: 500px; /* 固定表格区域高度，可按你页面布局调整，比如 400~500px */
-  overflow-y: auto; /* 超出时出现纵向滚动条 */
-  border: 1px solid #ebeef5; /* 与 el-table 边框融合 */
-  border-radius: 4px;
-  background-color: white;
 }
 .editable-cell {
   min-height: 32px;
@@ -1248,18 +1260,51 @@ const save = async () => {
   font-size: 14px;
   color: #303133;
 }
-/* 单个表单项 */
-.form-item {
+.order-progress {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--el-color-primary-light-9);
+}
+.order-summary {
+  flex: 1 1 450px;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  line-height: 1.6;
+  color: var(--el-text-color-primary);
+}
+.number-input {
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.next-step {
+  width: 100%;
+  color: var(--el-text-color-regular);
+  font-size: 13px;
+}
+.next-step b {
+  color: var(--el-color-primary-dark-2);
+  margin-right: 8px;
+  font-weight: 600;
+}
+.order-progress .el-button {
+  height: 38px;
+  min-width: 110px;
 }
 
 /* ===== 弹窗整体布局 ===== */
 .pb-detail-dialog :deep(.el-dialog__body) {
   display: flex;
   flex-direction: column;
-  height: 100vh; /* 全屏高度 */
+  height: auto;
   padding: 0 16px;
   box-sizing: border-box;
 }
@@ -1271,12 +1316,13 @@ const save = async () => {
   align-items: center;
   padding: 12px 0;
   flex-shrink: 0;
-  border-bottom: 1px solid #ebeef5;
 }
 .toolbar .left {
   display: flex;
   align-items: flex-start;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  min-width: 0;
   flex: 1;
 }
 
@@ -1285,6 +1331,8 @@ const save = async () => {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* 表单标签 */
@@ -1297,7 +1345,8 @@ const save = async () => {
 
 /* 供应商输入框 */
 .supplier-input {
-  width: 240px;
+  width: 300px;
+  max-width: 100%;
 }
 
 .supplier-input :deep(.el-input__inner) {
@@ -1309,13 +1358,8 @@ const save = async () => {
   width: 160px;
 }
 
-/* 单据编号 */
-.number-input {
-  width: 180px;
-}
-
-.ml8 {
-  margin-left: 8px;
+.toolbar :deep(.is-disabled .el-input__inner) {
+  -webkit-text-fill-color: var(--el-text-color-primary);
 }
 
 /* 分割线 */
@@ -1351,32 +1395,6 @@ const save = async () => {
   border-bottom: 1px solid #ebeef5;
   position: relative;
 }
-/* el-table 区域允许滚动 */
-.table-wrap :deep(.el-table) {
-  flex: 1;
-  overflow-y: auto;
-  min-height: 300px;
-}
-
-/* 表格底部统计栏 */
-.table-footer {
-  text-align: right;
-  padding: 6px 16px;
-  border-top: 1px solid #ebeef5;
-  background: #f9fafb;
-  font-size: 13px;
-  color: #606266;
-}
-/* 状态栏固定在表格底部 */
-.grid-status {
-  flex-shrink: 0;
-  border-top: 1px solid #ebeef5;
-  background: #fafafa;
-  text-align: left;
-  padding: 6px 16px;
-  font-size: 13px;
-  color: #606266;
-}
 /* 底部表单固定底部 */
 .footer-form,
 :deep(.document-form) {
@@ -1399,55 +1417,15 @@ const save = async () => {
   height: 36px;
 }
 
-/* 审核印章位置随全屏调整 */
-.approved-stamp {
-  position: absolute;
-  bottom: 80px;
-  right: 40px;
-  padding: 12px 32px;
-  font-size: 28px;
-  font-weight: bold;
-  color: #e74c3c;
-  border: 4px solid #e74c3c;
-  border-radius: 8px;
-  background-color: rgba(255, 255, 255, 0.95);
-  transform: rotate(-15deg);
-  box-shadow: 0 4px 12px rgba(231, 76, 60, 0.3);
-  pointer-events: none;
-  z-index: 10;
-  letter-spacing: 4px;
-  font-family: 'Microsoft YaHei', 'SimHei', sans-serif;
-  animation: stamp-appear 0.4s ease-out;
-}
-
-/* 动画 */
-.fade-zoom-enter-active,
-.fade-zoom-leave-active {
-  transition: all 0.3s ease;
-}
-.fade-zoom-enter-from,
-.fade-zoom-leave-to {
-  transform: scale(0.8) rotate(-15deg);
-  opacity: 0;
-}
-
-@keyframes stamp-appear {
-  from {
-    transform: scale(0.8) rotate(-15deg);
-    opacity: 0;
-  }
-  to {
-    transform: scale(1) rotate(-15deg);
-    opacity: 1;
-  }
-}
-
 /* 底部按钮 */
 .dialog-footer {
   display: flex;
   justify-content: flex-end;
   padding: 10px 0;
   gap: 10px;
+}
+.dialog-footer .reverse {
+  margin-right: auto;
 }
 
 /* 生成弹窗样式 */
