@@ -10,7 +10,7 @@
           <el-button link type="primary" :disabled="busy" @click="router.push('/sales-booking-report')"
             >销售订单列表</el-button
           >
-          <el-button link type="primary" :disabled="busy" @click="newOrder">新建订单</el-button>
+          <el-button v-if="id || loadError || hasInput" link type="primary" :disabled="busy" @click="newOrder">新建订单</el-button>
         </div>
       </div>
       <el-alert v-if="loadError" type="error" :closable="false" :title="loadError">
@@ -68,6 +68,9 @@
         <span v-if="approved" class="hint"
           >{{ lines.length }} 行商品 · 含税合计 {{ money(actual) }} 元</span
         >
+        <el-button v-if="approved && lines.length" link type="primary" :aria-expanded="showOrderLines" @click="showOrderLines = !showOrderLines">
+          {{ showOrderLines ? '收起订单明细' : '查看订单明细' }}
+        </el-button>
         <el-button
           v-if="!locked && lines.length" :disabled="lines.length >= 200"
           plain
@@ -82,7 +85,7 @@
             {{ bulkOpen ? '收起批量设置' : '批量设置仓库和税率' }}
           </el-button>
         </template>
-        <el-popover v-if="lines.length" trigger="click" placement="bottom-end" width="200">
+        <el-popover v-if="lines.length && (!approved || showOrderLines)" trigger="click" placement="bottom-end" width="200">
           <template #reference
             ><el-button link type="primary" class="view-options">更多列</el-button></template
           >
@@ -111,14 +114,14 @@
         </label>
         <el-button :disabled="locked" @click="showTax = true">批量设税率</el-button>
       </div>
-      <div v-if="planError" class="allocation-help error" role="alert">{{ planError }}，请刷新库存后核对。</div>
+      <div v-if="planError && !approved" class="allocation-help error" role="alert">{{ planError }}，请刷新库存后核对。</div>
       <OrderItemsEmpty
         v-if="!lines.length"
         :loading="loading"
         :disabled="locked"
         @add="showProducts = true"
       />
-      <div v-else class="line-grid">
+      <div v-else v-show="!approved || showOrderLines" class="line-grid">
         <article v-for="(line, i) in lines" :key="line.key" class="sale-line">
           <div class="product">
             <strong>{{ i + 1 }}. {{ line.productName }}</strong>
@@ -312,7 +315,7 @@ import SalesCustomerPicker from '../SalesCustomerPicker.vue'
 import OrderFulfillment from './OrderFulfillment.vue'
 import { usePageRevisit } from '@/composables/usePageRevisit'
 import { availability, useStockPlan, describePlan } from './stockPlan'
-import { orderAmounts, orderFooter, restoreOrderFooter, reviewedLines } from './orderEditor'
+import { orderAmounts, orderFooter, restoreOrderFooter, reviewedLines, orderProduct, type Product } from './orderEditor'
 import { useSalesChoices, orderItems, type Choice } from '../salesChoices'
 import salesBookApi from '@/apis/sales/booking/salesBookApi'
 
@@ -331,17 +334,6 @@ type Line = {
   taxRate: number
   discount: number
   remark: string
-}
-type Product = {
-  id: string
-  name: string
-  code: string
-  model?: string
-  selectedAttr?: string
-  unit: string
-  salePrice?: number
-  sell?: number
-  quantity?: number
 }
 const router = useRouter(),
   route = useRoute()
@@ -385,6 +377,8 @@ const id = ref(''),
 const customer = ref(''),
   customerName = ref('')
 const lines = ref<Line[]>([])
+const showOrderLines = ref(false)
+watch([id, approved], () => { showOrderLines.value = false })
 let lineKey = 0
 const showProducts = ref(false),
   showCustomers = ref(false),
@@ -505,23 +499,7 @@ function addProducts(products: Product[]) {
     return
   }
   const warehouse = commonWarehouse.value || ''
-  lines.value.push(
-    ...products.map((p) => ({
-      key: ++lineKey,
-      goodsId: String(p.id),
-      productName: p.name,
-      productCode: p.code,
-      spec: p.model || '',
-      attr: p.selectedAttr || '',
-      unit: p.unit,
-      warehouse,
-      price: Number(p.salePrice ?? p.sell ?? 0),
-      quantity: Number(p.quantity ?? 1),
-      taxRate: 0,
-      discount: 0,
-      remark: ''
-    }))
-  )
+  lines.value.push(...products.map(product => ({ key: ++lineKey, ...orderProduct(product, warehouse) })))
   showProducts.value = false
 }
 function applyWarehouse(value: string) {
@@ -559,7 +537,7 @@ async function save() {
     id.value = result.data.id
     version.value = result.data.version
     saved.value = submitted
-    ElMessage.success('销售订单已保存')
+    ElMessage.success('销售订单已保存，请核对后审核订单。')
     if (route.path === '/sales-booking' && route.query.orderId !== id.value)
       await router.replace({ path: '/sales-booking', query: { orderId: id.value } })
   } catch (e) {
@@ -597,18 +575,13 @@ async function verify(pass: boolean) {
   }
 }
 
+const hasInput = computed(() => !!(
+  customer.value || lines.value.length || date.value !== today() ||
+  footer.value.data || footer.value.file !== '[]' || footer.value.people || footer.value.logistics
+))
 async function newOrder() {
   if (busy.value) return
-  if (
-    (!id.value &&
-      (customer.value ||
-        lines.value.length ||
-        footer.value.data ||
-        footer.value.file !== '[]' ||
-        footer.value.people ||
-        footer.value.logistics)) ||
-    dirty.value
-  ) {
+  if ((!id.value && hasInput.value) || dirty.value) {
     try {
       await ElMessageBox.confirm('新建将清空本页未保存的修改，是否继续？', '新建销售订单', {
         confirmButtonText: '新建订单',

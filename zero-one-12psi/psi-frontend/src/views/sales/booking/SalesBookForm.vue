@@ -16,23 +16,13 @@
       </div>
       <div class="toolbar-right">
         <div class="btn-join">
-          <!-- 批量操作按钮组：当有选中项时显示 -->
-          <template v-if="selected.length > 0">
-            <el-popover
-              class="btnGroupPopover"
-              placement="bottom"
-              popper-class="blockPopover"
-              trigger="click"
-            >
-              <template #reference>
-                <el-button type="info">操作</el-button>
-              </template>
-              <ul>
-                <li @click="onBatchExamine(1)">审核</li>
-                <li @click="onBatchExamine(0)">反审核</li>
-              </ul>
-            </el-popover>
-            <el-button @click="onBatchDelete" type="info">删除</el-button>
+          <template v-if="selected.length">
+            <template v-if="allDraft">
+              <el-button type="primary" plain @click="onBatchExamine(1)">审核订单</el-button>
+              <el-button type="danger" plain @click="onBatchDelete">删除</el-button>
+            </template>
+            <el-button v-else-if="allApproved" @click="onBatchExamine(0)">反审核</el-button>
+            <span v-else class="selection-hint">批量处理需选择审核状态相同、未出库的订单</span>
           </template>
           <OperationButtons
             :show-add="false"
@@ -96,31 +86,13 @@
             </template>
           </el-table-column>
 
-          <!-- 操作列：灰描边、黑白配、无缝拼接、更多仅图标 -->
-          <el-table-column fixed="right" label="相关操作" width="216" align="center">
-            <template #default="scope">
+          <el-table-column fixed="right" label="下一步" width="160" align="center">
+            <template #default="{ row }">
               <div class="op-row">
-                <el-button size="small" class="op-btn op-gray" @click="openDetail(scope.row)"
-                  >{{ scope.row.examine === 1 ? '详情与出库' : '编辑 / 审核' }}</el-button
-                >
-                <el-button v-if="scope.row.examine===0 && scope.row.state===0" size="small" class="op-btn op-gray" @click="onDelete(scope.row)"
-                  >删除</el-button
-                >
-                <el-dropdown trigger="click">
-                  <el-button size="small" class="op-btn op-gray op-more">
-                    <el-icon><ArrowDown /></el-icon>
-                  </el-button>
-                  <template #dropdown>
-                    <!-- 只展示信息，禁交互 -->
-                    <el-dropdown-menu class="info-dropdown">
-                      <el-dropdown-item>单据号：{{ scope.row.number }}</el-dropdown-item>
-                      <el-dropdown-item>客户：{{ scope.row.customerName }}</el-dropdown-item>
-                      <el-dropdown-item
-                        >金额：{{ scope.row.total?.toLocaleString() }}</el-dropdown-item
-                      >
-                    </el-dropdown-menu>
-                  </template>
-                </el-dropdown>
+                <el-button type="primary" link @click="openDetail(row)">{{
+                  row.examine === 1 ? (row.state >= 2 ? '查看详情' : '详情与出库') : '编辑 / 审核'
+                }}</el-button>
+                <el-button v-if="row.examine === 0 && row.state === 0" type="danger" link @click="onDelete(row)">删除</el-button>
               </div>
             </template>
           </el-table-column>
@@ -217,7 +189,7 @@ const columns = [
   { prop: 'number', label: '单据编号', width: 200, sortable: true },
   { prop: 'total', label: '单据金额', width: 130, sortable: true },
   { prop: 'actual', label: '实际金额', width: 130, sortable: true },
-  { prop: 'arrival', label: '到货日期', width: 130 },
+  { prop: 'arrival', label: '预计交货日期', width: 130 },
   { prop: 'people', label: '关联人员', width: 120 },
   { prop: 'examineText', label: '审核状态', width: 100 },
   { prop: 'stateText', label: '出库状态', width: 100 },
@@ -253,6 +225,8 @@ function statusOptions(labels: Record<number, string>) {
 
 /* 选择 / 排序 */
 const selected = ref<SaleOrderData[]>([])
+const allDraft = computed(() => selected.value.length > 0 && selected.value.every(row => row.state === 0 && row.examine === 0))
+const allApproved = computed(() => selected.value.length > 0 && selected.value.every(row => row.state === 0 && row.examine === 1))
 const handleSelectionChange = (rows: SaleOrderData[]) => {
   selected.value = rows
 }
@@ -750,63 +724,15 @@ onBeforeUnmount(() => {
   color: #409eff;
 }
 
-/* 相关操作三按钮：灰描边、黑白配、无缝拼接、hover 蓝高亮 */
 .op-row {
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
-
-/* 通用按钮外观 */
-.op-btn {
-  height: 28px;
-  line-height: 26px;
-  background: #fff;
-  color: #606266;
-  border: 1px solid #dcdfe6;
-  border-radius: 0;
-  padding: 0 10px;
-  transition: all 0.15s ease;
-}
-/* 消除相邻边框双线，确保删除与下拉"贴合"（el-dropdown 也参与） */
-.op-row > * + * {
-  margin-left: -1px;
-}
-.op-btn + .op-btn {
-  margin-left: -1px;
-}
-
-/* 仅两端保留圆角：第一个按钮左圆角，最后一个按钮右圆角 */
-.op-row > :first-child .op-btn,
-.op-row > :first-child.op-btn {
-  border-top-left-radius: 4px;
-  border-bottom-left-radius: 4px;
-}
-/* 下拉按钮去左圆角 */
-:deep(.op-row .el-dropdown .el-button) {
-  border-radius: 0 !important;
-}
-/* 下拉按钮位于末端时给右圆角 */
-:deep(.op-row .el-dropdown:last-child .el-button) {
-  border-top-right-radius: 4px !important;
-  border-bottom-right-radius: 4px !important;
-}
-
-/* hover / focus 高亮 */
-.op-btn:hover,
-.op-btn:focus {
-  border-color: #409eff;
-  color: #409eff;
-}
-:deep(.op-row .el-dropdown .el-button:hover),
-:deep(.op-row .el-dropdown .el-button:focus) {
-  border-color: #409eff;
-  color: #409eff;
-}
-
-/* 下拉菜单仅展示：不可交互 */
-.info-dropdown {
-  pointer-events: none;
+.selection-hint {
+  margin-right: 12px;
+  font-size: 13px;
+  color: var(--el-text-color-regular);
 }
 
 /* 底部状态栏（贴底） */

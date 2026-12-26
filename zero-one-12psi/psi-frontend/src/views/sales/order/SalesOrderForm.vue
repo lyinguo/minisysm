@@ -8,25 +8,13 @@
       </div>
       <div class="toolbar-right">
         <div class="btn-join">
-          <!-- 批量操作按钮组：当有选中项时显示 -->
-          <template v-if="selected.length > 0">
-            <el-popover
-              class="btnGroupPopover"
-              placement="bottom"
-              popper-class="blockPopover"
-              trigger="click"
-            >
-              <template #reference>
-                <el-button type="info">操作</el-button>
-              </template>
-              <ul>
-                <li @click="onBatchExamine(0)">审核</li>
-                <li @click="onBatchExamine(1)">反审核</li>
-                <li @click="onBatchCheck(0)">核对</li>
-                <li @click="onBatchCheck(1)">反核对</li>
-              </ul>
-            </el-popover>
-            <el-button v-if="selected.every(row => row.auditStatus === '未审核' && row.checkStatus === '未核对')" @click="onBatchDelete" type="danger" plain>删除</el-button>
+          <template v-if="selected.length">
+            <el-button v-if="canCheck" :disabled="batchReviewBusy" type="primary" plain @click="reviewBatch(false, true)">核对</el-button>
+            <el-button v-if="canAudit" :disabled="batchReviewBusy" type="primary" plain @click="reviewBatch(true, true)">审核</el-button>
+            <el-button v-if="canUncheck" :disabled="batchReviewBusy" @click="reviewBatch(false, false)">反核对</el-button>
+            <el-button v-if="canReverse" :disabled="batchReviewBusy" @click="reviewBatch(true, false)">反审核</el-button>
+            <el-button v-if="canDelete" :disabled="batchReviewBusy" @click="onBatchDelete" type="danger" plain>删除</el-button>
+            <span v-if="!canCheck && !canAudit && !canUncheck && !canReverse" class="selection-hint">请选择审核状态相同的销售单</span>
           </template>
           <el-button :loading="refreshing" type="primary" @click="onRefresh">刷新</el-button>
         </div>
@@ -191,30 +179,6 @@
             </template>
           </el-table-column>
 
-          <!-- 核销金额（可排序） -->
-          <el-table-column label="核销金额" width="130" align="center" header-align="center">
-            <template #header>
-              <div class="header-sortable">
-                <span class="col-title">核销金额</span>
-                <div class="sort-vertical">
-                  <el-icon
-                    :class="{ active: sortKey === 'writeoffAmount' && sortOrder === 'asc' }"
-                    @click.stop="sortTable('writeoffAmount', 'asc')"
-                    ><ArrowUp
-                  /></el-icon>
-                  <el-icon
-                    :class="{ active: sortKey === 'writeoffAmount' && sortOrder === 'desc' }"
-                    @click.stop="sortTable('writeoffAmount', 'desc')"
-                    ><ArrowDown
-                  /></el-icon>
-                </div>
-              </div>
-            </template>
-            <template #default="{ row }">
-              {{ formatNumber(row.writeoffAmount) }}
-            </template>
-          </el-table-column>
-
           <!-- 单据费用（可排序） -->
           <el-table-column label="单据费用" width="130" align="center" header-align="center">
             <template #header>
@@ -255,139 +219,9 @@
             </template>
           </el-table-column>
 
-          <!-- 核销状态：已核销 / 部分核销 时带小表格弹出 -->
-          <el-table-column label="核销状态" width="120" align="center" header-align="center">
-            <template #default="{ row }">
-              <div class="status-with-trigger" v-if="row.writeoffStatus">
-                <span>{{ row.writeoffStatus }}</span>
-                <el-popover
-                  v-if="row.writeoffStatus === '已核销' || row.writeoffStatus === '部分核销'"
-                  placement="bottom"
-                  trigger="click"
-                  width="520"
-                >
-                  <div class="inner-pop-table">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>单据类型</th>
-                          <th>单据时间</th>
-                          <th>单据编号</th>
-                          <th>核销金额</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        <tr v-for="(d, i) in row.writeoffDetails" :key="i">
-                          <td>{{ d.billType }}</td>
-                          <td>{{ d.billTime }}</td>
-                          <td>{{ d.billNo }}</td>
-                          <td class="num">{{ formatNumber(d.amount) }}</td>
-                        </tr>
-                        <tr v-if="!row.writeoffDetails || row.writeoffDetails.length === 0">
-                          <td colspan="4" class="empty">暂无数据</td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                  <template #reference>
-                    <el-button link class="mini-trigger">
-                      <el-icon><ArrowDown /></el-icon>
-                    </el-button>
-                  </template>
-                </el-popover>
-              </div>
-            </template>
-          </el-table-column>
-
-          <!-- 费用状态：未结算 时可展开 -->
-          <el-table-column label="费用状态" width="120" align="center" header-align="center">
-            <template #default="{ row }">
-              <div class="status-with-trigger" v-if="row.feeStatus">
-                <span>{{ row.feeStatus }}</span>
-                <el-popover
-                  v-if="row.feeStatus === '未结算'"
-                  placement="bottom"
-                  trigger="click"
-                  width="520"
-                >
-                  <div class="inner-pop-table">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>支出类别</th>
-                          <th>金额</th>
-                          <th>结算金额</th>
-                          <th>结算状态</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        <tr v-for="(d, i) in row.feeDetails" :key="i">
-                          <td>{{ d.expenseType }}</td>
-                          <td class="num">{{ formatNumber(d.amount) }}</td>
-                          <td class="num">{{ formatNumber(d.settleAmount) }}</td>
-                          <td>{{ d.settleStatus }}</td>
-                        </tr>
-                        <tr v-if="!row.feeDetails || row.feeDetails.length === 0">
-                          <td colspan="4" class="empty">暂无数据</td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                  <template #reference>
-                    <el-button link class="mini-trigger">
-                      <el-icon><ArrowDown /></el-icon>
-                    </el-button>
-                  </template>
-                </el-popover>
-              </div>
-            </template>
-          </el-table-column>
-
-          <!-- 发票状态：已开具 时可展开 -->
-          <el-table-column label="发票状态" width="120" align="center" header-align="center">
-            <template #default="{ row }">
-              <div class="status-with-trigger" v-if="row.invoiceStatus">
-                <span>{{ row.invoiceStatus }}</span>
-                <el-popover
-                  v-if="row.invoiceStatus === '已开具'"
-                  placement="bottom"
-                  trigger="click"
-                  width="520"
-                >
-                  <div class="inner-pop-table">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>开票日期</th>
-                          <th>发票号码</th>
-                          <th>发票抬头</th>
-                          <th>发票金额</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        <tr v-for="(d, i) in row.invoiceDetails" :key="i">
-                          <td>{{ d.invoiceDate }}</td>
-                          <td>{{ d.invoiceNo }}</td>
-                          <td>{{ d.invoiceTitle }}</td>
-                          <td class="num">{{ formatNumber(d.invoiceAmount) }}</td>
-                        </tr>
-                        <tr v-if="!row.invoiceDetails || row.invoiceDetails.length === 0">
-                          <td colspan="4" class="empty">暂无数据</td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                  <template #reference>
-                    <el-button link class="mini-trigger">
-                      <el-icon><ArrowDown /></el-icon>
-                    </el-button>
-                  </template>
-                </el-popover>
-              </div>
-            </template>
-          </el-table-column>
-
-          <!-- 核对状态（普通文字） -->
+          <el-table-column prop="writeoffStatus" label="核销状态" width="108" align="center" />
+          <el-table-column prop="feeStatus" label="费用状态" width="108" align="center" />
+          <el-table-column prop="invoiceStatus" label="发票状态" width="108" align="center" />
           <el-table-column
             prop="checkStatus"
             label="核对状态"
@@ -449,13 +283,11 @@
           <span>本页单据金额：{{ totalBillAmount.toLocaleString() }}</span>
           <span class="ml-24">本页实际金额：{{ totalRealAmount.toLocaleString() }}</span>
           <span class="ml-24">本页单据收款：{{ totalReceipt.toLocaleString() }}</span>
-          <span class="ml-24">本页核销金额：{{ totalWriteoff.toLocaleString() }}</span>
           <span class="ml-24">本页单据费用：{{ totalFee.toLocaleString() }}</span>
         </div>
       </div>
     </div>
 
-    <!-- 销售单详情弹窗（你说的那个） -->
     <SalesOrderDetailDialog
       v-model:visible="detailVisible"
       :record="currentRow"
@@ -477,30 +309,9 @@ import { extractErrorMessage } from '@/apis/utils/jsonResponse'
 
 // 导入销售单API
 import { saleOrderApi } from '@/apis/sales/order'
-import type { SaleListItem, SaleQueryParams } from '@/apis/sales/order/type'
+import type { SaleQueryParams } from '@/apis/sales/order/type'
 
 /** 表格行结构 */
-interface WriteoffDetail {
-  billType: string
-  billTime: string
-  billNo: string
-  amount: number
-}
-
-interface FeeDetail {
-  expenseType: string
-  amount: number
-  settleAmount: number
-  settleStatus: string
-}
-
-interface InvoiceDetail {
-  invoiceDate: string
-  invoiceNo: string
-  invoiceTitle: string
-  invoiceAmount: number
-}
-
 interface RowData {
   version?: string
   id: string
@@ -513,7 +324,6 @@ interface RowData {
   billAmount: number
   realAmount: number
   receiptAmount: number
-  writeoffAmount: number
   feeAmount: number
   relatedPerson: string
   auditStatus: string
@@ -523,9 +333,6 @@ interface RowData {
   checkStatus: string
   maker: string
   remark: string
-  writeoffDetails?: WriteoffDetail[]
-  feeDetails?: FeeDetail[]
-  invoiceDetails?: InvoiceDetail[]
 }
 
 /* 当前页只展示服务器实际返回的单据。 */
@@ -574,7 +381,6 @@ async function loadSaleList() {
         billAmount: item.total,
         realAmount: item.actual,
         receiptAmount: item.money,
-        writeoffAmount: 0, // 需要从其他接口获取
         feeAmount: item.cost,
         relatedPerson: item.peopleName || item.people,
         auditStatus: Number(item.examine) === 1 ? '已审核' : '未审核',
@@ -584,20 +390,13 @@ async function loadSaleList() {
         checkStatus: Number(item.check) === 1 ? '已核对' : '未核对',
         maker: item.userName || item.user,
         remark: item.data,
-        writeoffDetails: [],
-        feeDetails: [],
-        invoiceDetails: []
       }))
-
-      // 更新原始数据
-      originalAllData.value = JSON.parse(JSON.stringify(tableData.value))
       return true
     }
     throw new Error(response.message || '销售单加载失败')
   } catch (error) {
     if (sequence !== querySequence) return false
     tableData.value = []
-    originalAllData.value = []
     serverTotal.value = 0
     selected.value = []
     queryError.value = extractErrorMessage(error)
@@ -651,10 +450,15 @@ const route = inject(routeLocationKey, undefined)
 const routeNumber = computed(() => route?.path === '/sales-order-report' && typeof route.query.number === 'string' ? route.query.number : '')
 const appliedSearch = ref<SearchFormData>(routeNumber.value ? { number: routeNumber.value } : {})
 
-const originalAllData = ref<RowData[]>([])
 
 /* 选择 */
 const selected = ref<RowData[]>([])
+const unposted = computed(() => selected.value.every(row => row.auditStatus === '未审核'))
+const canCheck = computed(() => unposted.value && selected.value.some(row => row.checkStatus === '未核对'))
+const canUncheck = computed(() => unposted.value && selected.value.some(row => row.checkStatus === '已核对'))
+const canAudit = computed(() => canUncheck.value && !canCheck.value)
+const canReverse = computed(() => selected.value.every(row => row.auditStatus === '已审核'))
+const canDelete = computed(() => canCheck.value && !canUncheck.value)
 const handleSelectionChange = (rows: RowData[]) => {
   selected.value = rows
 }
@@ -677,9 +481,6 @@ const sortTable = (key: string, order: 'asc' | 'desc') => {
 const totalBillAmount = computed(() => tableData.value.reduce((s, r) => s + (r.billAmount || 0), 0))
 const totalRealAmount = computed(() => tableData.value.reduce((s, r) => s + (r.realAmount || 0), 0))
 const totalReceipt = computed(() => tableData.value.reduce((s, r) => s + (r.receiptAmount || 0), 0))
-const totalWriteoff = computed(() =>
-  tableData.value.reduce((s, r) => s + (r.writeoffAmount || 0), 0)
-)
 const totalFee = computed(() => tableData.value.reduce((s, r) => s + (r.feeAmount || 0), 0))
 
 const currentPage = ref(1)
@@ -766,8 +567,6 @@ const onDelete = async (row: RowData) => {
 
 /* 批量审核/反审核 */
 const batchReviewBusy = ref(false)
-const onBatchExamine = async (type: 0 | 1) => { await reviewBatch(true, type === 0) }
-const onBatchCheck = async (type: 0 | 1) => { await reviewBatch(false, type === 0) }
 async function reviewBatch(audit: boolean, target: boolean) {
   if (batchReviewBusy.value || listLoading.value) return
   const rows = [...selected.value]
@@ -775,7 +574,11 @@ async function reviewBatch(audit: boolean, target: boolean) {
   const ids = rows.map(row => row.id)
   const versions = Object.fromEntries(rows.map(row => [row.id, row.version!]))
   const sequence = querySequence
-  try { await ElMessageBox.confirm(`将处理当前选中的 ${ids.length} 张销售单。审核会变更真实库存与资金，任一单据已变化则整批取消，是否继续？`, '确认销售单操作', { type: 'warning' }) } catch { return }
+  const action = audit ? (target ? '审核' : '反审核') : (target ? '核对' : '反核对')
+  const effect = audit
+    ? (target ? '将扣减库存、登记应收和本单收款。' : '将撤销本单的出库、应收和收款。')
+    : (target ? '核对后还需审核才会出库。' : '反核对后可继续编辑。')
+  try { await ElMessageBox.confirm(`确认${action}所选 ${ids.length} 张销售单？${effect}任一单据已变化则整批取消。`, '确认销售单操作', { type: 'warning' }) } catch { return }
   if (batchReviewBusy.value || listLoading.value || sequence !== querySequence) return
   batchReviewBusy.value = true
   try {
@@ -949,8 +752,10 @@ const formatNumber = (n: number | undefined | null) => {
   display: inline-flex;
   align-items: center;
 }
-.btn-join > * + * {
-  margin-left: -1px;
+.selection-hint {
+  color: var(--el-text-color-regular);
+  margin-right: 12px;
+  font-size: 13px;
 }
 
 /* 表头排序样式 */
@@ -982,48 +787,6 @@ const formatNumber = (n: number | undefined | null) => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-}
-/* 状态 + 小按钮 */
-.status-with-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}
-.mini-trigger {
-  padding: 0;
-  min-height: 20px;
-}
-
-/* 内部弹窗表格 */
-.inner-pop-table {
-  width: 100%;
-}
-.inner-pop-table table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12px;
-}
-.inner-pop-table th,
-.inner-pop-table td {
-  border: 1px solid #ebeef5;
-  padding: 4px 6px;
-  text-align: center;
-  white-space: nowrap;
-}
-.inner-pop-table th {
-  background: #f7f8fa;
-  font-weight: 500;
-}
-.inner-pop-table .num {
-  text-align: right;
-}
-.inner-pop-table .empty {
-  text-align: center;
-  color: #999;
-}
-
-.mr-8 {
-  margin-right: 8px;
 }
 </style>
 

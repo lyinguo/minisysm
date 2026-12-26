@@ -1,6 +1,35 @@
 import type { SaleOrderData, SaleOrderDetailData } from '@/apis/sales/booking/salesBookApi'
 import { receivingAmounts } from '@/utils/receivingAmounts'
 
+export type Product = {
+  id: string
+  name: string
+  code: string
+  model?: string
+  selectedAttr?: string
+  unit: string
+  salePrice?: number
+  sell?: number
+  quantity?: number
+}
+
+export function orderProduct(product: Product, warehouse: string) {
+  return {
+    goodsId: String(product.id),
+    productName: product.name,
+    productCode: product.code,
+    spec: product.model || '',
+    attr: product.selectedAttr || '',
+    unit: product.unit,
+    warehouse,
+    price: Number(product.salePrice ?? product.sell ?? 0),
+    quantity: Number(product.quantity ?? 1),
+    taxRate: 0,
+    discount: 0,
+    remark: ''
+  }
+}
+
 type Footer = {
   arrivalDate?: Date | string
   relatedPerson?: string

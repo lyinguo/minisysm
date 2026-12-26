@@ -41,6 +41,7 @@
 
       <div class="right">
         <template v-if="!isApproved">
+          <el-button :disabled="readOnlyOrder || tableData.length >= 200" @click="showProductPopup = true">添加商品</el-button>
           <el-button v-if="changed" type="primary" :disabled="readOnlyOrder || !tableData.length" @click="save" :loading="saveLoading">保存修改</el-button>
           <el-button type="primary" :disabled="!ready || saveLoading || changed" @click="toggleApprove" :loading="verifyLoading">审核订单</el-button>
         </template>
@@ -50,20 +51,20 @@
       @reverse="toggleApprove" @leave="innerVisible=false" />
     <el-alert v-else-if="ready" :title="changed ? '订单有未保存的修改，请先保存再审核。' : '可直接修改客户、商品和数量。核对后点击“审核订单”，再开销售单。'" type="info" :closable="false" />
 
-    <!-- 分割线 -->
-    <div class="divider"></div>
-
-    <!-- 主体内容 -->
-    <div class="main">
+    <div v-if="isApproved && ready" class="order-lines-toggle">
+      <span>{{ totalCount }} 行商品 · 含税合计 {{ totalSum }} 元</span>
+      <el-button link type="primary" :aria-expanded="showOrderLines" @click="showOrderLines = !showOrderLines">
+        {{ showOrderLines ? '收起订单明细' : '查看订单明细' }}
+      </el-button>
+    </div>
+    <div v-show="!isApproved || showOrderLines" class="main">
       <!-- 表格部分 -->
       <div class="table-wrap">
         <el-table :data="tableData" border highlight-current-row style="width: 100%">
           <!-- 第一列：设置按钮 + 序号 -->
           <el-table-column label="设置" width="70" align="center">
             <template #header>
-              <el-button type="text" size="small" @click="showColumnSetting = true">
-                <el-icon><Setting /></el-icon>
-              </el-button>
+              <el-button type="primary" link @click="showColumnSetting = true">列设置</el-button>
             </template>
             <template #default="scope">
               {{ scope.$index + 1 }}
@@ -73,35 +74,11 @@
           <!-- 第二列：操作 -->
           <el-table-column v-if="!readOnlyOrder" label="操作" width="100" align="center">
             <template #default="scope">
-              <el-button
-                v-if="!scope.row.productName"
-                type="text"
-                size="small"
-                @click="openProductPopup(scope.$index)"
-              >
-                添加商品
-              </el-button>
-              <el-button v-else type="text" size="small" @click="deleteRow(scope.$index)">
-                <el-icon><Delete /></el-icon>
-              </el-button>
+              <el-button type="danger" link @click="deleteRow(scope.$index)">移除</el-button>
             </template>
           </el-table-column>
 
-          <!-- 商品名称（表头带常规/扫码开关） -->
           <el-table-column v-if="visibleColumns.productName" label="商品名称" align="center">
-            <template #header>
-              <div class="flex-center">
-                <span>商品名称</span>
-                <el-switch
-                  v-model="scanMode"
-                  size="small"
-                  inline-prompt
-                  active-text="扫码"
-                  inactive-text="常规"
-                  style="margin-left: 6px"
-                />
-              </div>
-            </template>
             <template #default="{ row }">{{ row.productName }}</template>
           </el-table-column>
 
@@ -129,7 +106,7 @@
           </el-table-column>
 
           <!-- 单价 -->
-          <el-table-column label="单价" align="center">
+          <el-table-column v-if="visibleColumns.price" label="单价" align="center">
             <template #default="{ row }">
               <div
                 :contenteditable="!readOnlyOrder"
@@ -137,13 +114,13 @@
                 @input="onEditableInput(row, 'price', $event)"
                 @blur="onEditableBlur(row, 'price', $event)"
               >
-                {{ row.price || '' }}
+                {{ row.price ?? '' }}
               </div>
             </template>
           </el-table-column>
 
           <!-- 数量 -->
-          <el-table-column label="数量" align="center">
+          <el-table-column v-if="visibleColumns.quantity" label="数量" align="center">
             <template #default="{ row }">
               <div
                 :contenteditable="!readOnlyOrder"
@@ -157,7 +134,7 @@
           </el-table-column>
 
           <el-table-column
-            v-if="visibleColumns.amount"
+            v-if="visibleColumns.warenumber"
             prop="warenumber"
             label="出库数量"
             align="center"
@@ -173,14 +150,12 @@
           />
 
           <!-- 税率(%) -->
-          <el-table-column label="税率(%)" align="center">
+          <el-table-column v-if="visibleColumns.taxRate" label="税率(%)" min-width="126" align="center">
             <!-- 表头：标题 + 批量按钮 -->
             <template #header>
               <div class="flex-center">
                 <span>税率(%)</span>
-                <el-button type="text" size="small" v-if="!readOnlyOrder" @click="showTaxBatch = true">
-                  <el-icon><Refresh /></el-icon>
-                </el-button>
+                <el-button v-if="!readOnlyOrder" type="primary" link @click="showTaxBatch = true">批量设置</el-button>
               </div>
             </template>
 
@@ -192,7 +167,7 @@
                 @input="onEditableInput(row, 'taxRate', $event)"
                 @blur="onEditableBlur(row, 'taxRate', $event)"
               >
-                {{ row.taxRate || '' }}
+                {{ row.taxRate ?? '' }}
               </div>
             </template>
           </el-table-column>
@@ -212,7 +187,7 @@
             width="110"
           />
           <!-- 备注信息 -->
-          <el-table-column label="备注信息" align="center">
+          <el-table-column v-if="visibleColumns.remark" label="备注信息" align="center">
             <template #default="{ row }">
               <div
                 :contenteditable="!readOnlyOrder"
@@ -249,7 +224,7 @@
 
         <!-- 商品选择弹窗 -->
         <OperationPopTable
-          v-if="showProductPopup"
+          v-if="showProductPopup" sales booking :warehouse="commonWarehouse" :existing="existingStock"
           @confirm="handleTableProductConfirm"
           @close="showProductPopup = false"
         />
@@ -257,16 +232,15 @@
 
 
         <!-- 状态栏 -->
-        <div class="grid-status">
-          <span class="status-item">总条数: {{ totalCount }}</span>
-          <span class="status-item">总合计: {{ totalSum }}</span>
+        <div v-if="!isApproved" class="grid-status">
+          <span>{{ totalCount }} 行商品 · 含税合计 {{ totalSum }} 元</span>
         </div>
       </div>
 
       <div class="divider"></div>
 
       <!-- 底部表单 -->
-      <DocumentForm ref="documentFormRef" :key="footerKey" :fields="purchaseBookFields" :amount="netAmount" :amount-precision="4" :computed-amounts="true" :disabled="readOnlyOrder" />
+      <DocumentForm ref="documentFormRef" :key="footerKey" :fields="salesBookFields" :amount="netAmount" :amount-precision="4" :computed-amounts="true" :disabled="readOnlyOrder" />
     </div>
 
     <template #footer>
@@ -278,27 +252,19 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, watch, onMounted, getCurrentInstance } from 'vue'
-import { Search, ArrowDown } from '@element-plus/icons-vue'
+import { ref, reactive, computed, watch, nextTick } from 'vue'
+import DocumentForm from '@/components/documentform/DocumentForm.vue'
 import OrderFulfillment from './OrderFulfillment.vue'
 import SalesCustomerPicker from '../SalesCustomerPicker.vue'
-import { orderAmounts, orderFooter, restoreOrderFooter, reviewedLines } from './orderEditor'
+import { orderAmounts, orderFooter, restoreOrderFooter, reviewedLines, orderProduct, type Product } from './orderEditor'
 import { useSalesChoices, orderItems } from '../salesChoices'
 
-const {customers, warehouseOptions, frame:choiceFrame, load:loadChoices, loading:choiceLoading, error:choiceError}=useSalesChoices('order')
+const {customers, warehouseOptions, load:loadChoices, loading:choiceLoading, error:choiceError}=useSalesChoices('order')
 import OperationPopTable from '@/components/operationpoptable/OperationPopTable.vue'
-import { Setting, Edit, Delete, Refresh } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { nextTick } from 'vue'
-import DocumentForm from '@/components/documentform/DocumentForm.vue'
-
-
-
-// 导入API
 import salesBookApi, {
   type SaleOrderData,
   type SaleOrderDetailData,
-  type SaleOrderVerifyRequest
 } from '@/apis/sales/booking/salesBookApi'
 
 // 定义表格行数据类型
@@ -343,6 +309,8 @@ const reviewedVersion = ref('')
 
 /* 审核状态 */
 const isApproved = ref(false)
+const showOrderLines = ref(false)
+watch(isApproved, () => { showOrderLines.value = false })
 const ready = ref(false)
 const readOnlyOrder = computed(() => !ready.value || isApproved.value || saveLoading.value || verifyLoading.value)
 const documentFormRef = ref<InstanceType<typeof DocumentForm> | null>(null)
@@ -470,72 +438,15 @@ function onEditableBlur(row: any, field: EditableField, e: Event) {
   recalculate(row)
 }
 
-// 仓库选择变化时触发
-function handleWarehouseChange(row: any) {
-  // 更新当前行仓库数据
-  row.warehouse = row.warehouse || ''
-  // 触发计算
-  recalculate(row)
-  // 显示提示
-  ElMessage.success(`已选择仓库：${row.warehouse}`)
-}
-
-// 当前选中的行索引
-const currentWarehouseIndex = ref<number | null>(null)
-// 批量弹层控制
-const batchWarehouseVisible = ref(false)
-
-/** 切换某行的弹层显示状态 */
-function toggleRowPopover(index: number) {
-  // 先关闭其他行的弹层
-  rowPopoverVisible.value = rowPopoverVisible.value.map(() => false)
-  // 再切换当前行
-  rowPopoverVisible.value[index] = !rowPopoverVisible.value[index]
-}
-
-/** 单行选择确认 */
-function handleWarehouseConfirm(selected: any) {
-  if (!selected || currentWarehouseIndex.value === null) return
-  const row = tableData.value[currentWarehouseIndex.value]
-  row.warehouse = selected.name || selected.warehouseName || ''
-  rowPopoverVisible.value[currentWarehouseIndex.value] = false
-  ElMessage.success(`已选择仓库：${row.warehouse}`)
-}
-
-/** 批量选择确认 */
-function handleBatchWarehouseSelect(selected: any) {
-  if (!selected) return
-  const selectedName = selected.name || selected.warehouseName || ''
-  tableData.value.forEach((r) => {
-    if (r.productName) r.warehouse = selectedName
-  })
-  batchWarehouseVisible.value = false
-  ElMessage.success(`已批量设置仓库：${selectedName}`)
-}
-
-// ① 先定义表格数据
-const tableData = ref<TableDataRow[]>([
-  {
-    productName: '',
-    productCode: '',
-    spec: '',
-    attr: '',
-    unit: '',
-    warehouse: '',
-    price: '',
-    quantity: '',
-    warenumber: '',
-    amount: '',
-    taxRate: '',
-    taxAmount: '',
-    total: '',
-    remark: ''
-  }
-])
-
-// ② 然后根据表格的行数，初始化一模一样长度的弹层可见性数组
-const rowPopoverVisible = ref<boolean[]>(tableData.value.map(() => false))
-
+const tableData = ref<TableDataRow[]>([])
+const existingStock = computed(() => tableData.value.map(row => ({
+  goodsId: row.goodsId || '', unit: row.unit, attr: row.attr,
+  warehouse: row.warehouse, quantity: Number(row.quantity)
+})))
+const commonWarehouse = computed(() => {
+  const first = tableData.value[0]?.warehouse
+  return first && tableData.value.every(row => row.warehouse === first) ? first : ''
+})
 // ====== 列显隐（设置⚙）======
 const showColumnSetting = ref(false)
 const columnLabels: Record<string, string> = {
@@ -564,21 +475,6 @@ watch(
   { immediate: true }
 )
 
-// ====== 常规/扫码 开关（放在"商品名称"表头）======
-const scanMode = ref(false)
-
-// ====== 批量设置：仓库 ======
-const showWarehouseBatch = ref(false)
-const batchWarehouse = ref<string>('')
-function applyWarehouseBatch() {
-  if (!batchWarehouse.value) return
-  tableData.value.forEach((r) => {
-    if (r.productName) r.warehouse = batchWarehouse.value
-  })
-  showWarehouseBatch.value = false
-  ElMessage.success('批量设置仓库完成')
-}
-
 // ====== 批量设置：税率 ======
 const showTaxBatch = ref(false)
 const batchTax = ref<number | null>(null)
@@ -600,99 +496,32 @@ function recalculate(row: any) {
 
   // 计算金额、税额、总计
   Object.assign(row,orderAmounts(price,qty,Number(row.discount || 0),rate))
-
-  // 计算完后立即刷新状态栏
-  updateStatusBar()
 }
 
-// === 状态栏更新 ===
-function updateStatusBar() {
-  // 重新计算总条数和总合计
-  const validRows = tableData.value.filter((r) => r.productName)
-  const totalCount = validRows.length
-  const totalSum = validRows.reduce((sum, r) => sum + (Number(r.total) || 0), 0)
-
-  console.log(`状态栏已更新：总条数=${totalCount}，总合计=${totalSum.toFixed(2)}`)
-}
-
-// ====== OperationPopTable -> 表格 的回填 ======
-function handleTableProductConfirm(selected: any[]) {
-  if (!selected || selected.length === 0 || currentRowIndex.value === null) {
-    showProductPopup.value = false
+function handleTableProductConfirm(selected: Product[]) {
+  if (readOnlyOrder.value) return
+  if (selected.length + tableData.value.length > 200) {
+    ElMessage.warning('每张订单最多添加 200 行商品')
     return
   }
-  const first = selected[0]
-  const row = tableData.value[currentRowIndex.value]
-
-  // 适配你的商品结构字段名（如有不同自己改一下）
-  row.goodsId = String(first.id || '')
-  row.productName = first.name
-  row.productCode = first.code
-  row.spec = first.model || ''
-  row.attr = first.selectedAttr || ''
-  row.unit = first.unit || ''
-  row.warehouse = row.warehouse || '' // 不覆盖已有仓库
-  row.price = first.salePrice ?? first.sell ?? 0
-  row.quantity = first.quantity ?? 1
-  row.taxRate = row.taxRate ?? 13
-
-  recalculate(row)
-  const more=selected.slice(1).map(item=>{
-    const line={...row, goodsId:String(item.id || ''), productName:item.name, productCode:item.code,
-      unit:item.unit || '', attr:item.selectedAttr || '', spec:item.model || '', quantity:item.quantity ?? 1,
-      price:item.salePrice ?? item.sell ?? 0, remark:''}
-    recalculate(line)
-    return line
-  })
-  if(more.length)tableData.value.splice(currentRowIndex.value+1,0,...more)
+  const warehouse = commonWarehouse.value
+  tableData.value.push(...selected.map(product => {
+    const line = orderProduct(product, warehouse)
+    return { ...line, warenumber: 0, ...orderAmounts(line.price, line.quantity, line.discount, line.taxRate) }
+  }))
   showProductPopup.value = false
-
-  // 保证最后一行始终为空行
-  const last = tableData.value[tableData.value.length - 1]
-  if (last && last.productName) {
-    tableData.value.push({
-      productName: '',
-      productCode: '',
-      spec: '',
-      attr: '',
-      unit: '',
-      warehouse: '',
-      price: '',
-      quantity: '',
-      warenumber: '',
-      amount: '',
-      taxRate: '',
-      taxAmount: '',
-      total: '',
-      remark: ''
-    })
-    // 👇 新增的这一行，也要有一个对应的"弹层是否显示"的位置
-    rowPopoverVisible.value.push(false)
-  }
 }
-
-// 点击"操作"按钮
-function openProductPopup(index: number) {
-  currentRowIndex.value = index
-  showProductPopup.value = true
-}
-
 // 删除行
 function deleteRow(index: number) {
   tableData.value.splice(index, 1)
-
-  // 👇 同步把这一行的 popover 状态也删掉
-  rowPopoverVisible.value.splice(index, 1)
-
   ElMessage.success('已删除该行')
 }
 
 // 商品弹窗控制
 const showProductPopup = ref(false)
-const currentRowIndex = ref<number | null>(null)
 
 const footerKey = ref(0)
-const purchaseBookFields = [
+const salesBookFields = [
   'documentCost', // 单据金额
   'actualAmount', // 实际金额
   'relatedPerson', // 关联人员
@@ -750,13 +579,15 @@ watch(
   async (newRecord) => {
     const sequence=++loadSequence
     ready.value=false
+    showOrderLines.value=false
+    showProductPopup.value=false
     if (newRecord && newRecord.id) {
       reviewedVersion.value=newRecord.version || ''
       footerKey.value++
       isApproved.value=newRecord.examine===1
       tableData.value=[]
       customerModel.value={id:'',name:''}
-      void loadChoices()
+      void loadChoices(newRecord.frame)
       try {
         const response = await salesBookApi.getSaleOrderInfo({ number: newRecord.number })
         if (response.code === 10000 && response.data) {
@@ -787,9 +618,6 @@ watch(
           // 填充表头 - 格式化日期显示
           header.documentDate = formatDateOnly(newRecord.time || '')
           header.documentNumber = newRecord.number || ''
-
-          // 设置审核状态
-          isApproved.value = newRecord.examine === 1
 
           // 设置客户信息
           if (newRecord.customer) {
@@ -825,7 +653,7 @@ const save = async () => {
     items:orderItems(tableData.value),
     time: formatDateTime(header.documentDate), // 格式化日期时间
     number: header.documentNumber,
-    total: parseFloat(totalSum.value),
+    total: netAmount.value,
     actual: parseFloat(totalSum.value),
     examine: isApproved.value ? 1 : 0,
     state: 0, // 未出库
@@ -1015,38 +843,14 @@ const save = async () => {
   height: 36px;
 }
 
-/* 审核印章位置随全屏调整 */
-.approved-stamp {
-  position: absolute;
-  bottom: 80px;
-  right: 40px;
-  padding: 12px 32px;
-  font-size: 28px;
-  font-weight: bold;
-  color: #e74c3c;
-  border: 4px solid #e74c3c;
-  border-radius: 8px;
-  background-color: rgba(255, 255, 255, 0.95);
-  transform: rotate(-15deg);
-  box-shadow: 0 4px 12px rgba(231, 76, 60, 0.3);
-  pointer-events: none;
-  z-index: 10;
-  letter-spacing: 4px;
-  font-family: 'Microsoft YaHei', 'SimHei', sans-serif;
-  animation: stamp-appear 0.4s ease-out;
+.order-lines-toggle {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin: 14px 0;
+  color: var(--el-text-color-regular);
 }
-
-/* 动画 */
-.fade-zoom-enter-active,
-.fade-zoom-leave-active {
-  transition: all 0.3s ease;
-}
-.fade-zoom-enter-from,
-.fade-zoom-leave-to {
-  transform: scale(0.8);
-  opacity: 0;
-}
-
 /* 底部按钮 */
 .dialog-footer {
   display: flex;
@@ -1055,5 +859,3 @@ const save = async () => {
   gap: 10px;
 }
 </style>
-
-<style scoped>.party-selector.el-button{width:auto!important;min-width:100px;padding:8px 12px;gap:6px}</style>

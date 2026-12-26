@@ -94,32 +94,23 @@
             </div>
           </template>
         </el-dialog>
-
-        <div class="action-buttons-container" v-if="isAudited">
-          <ButtonGroup align="right" gap="0px">
-            <BusinessButton action-type="generate" @action="handleGenerate" />
-            <BusinessButton v-if="!isChecked" action-type="check" @action="handleCheck" />
-            <BusinessButton v-else action-type="uncheck" @action="handleUncheck" />
-            <BusinessButton action-type="unaudit" @action="handleUnaudit" />
-          </ButtonGroup>
-        </div>
       </div>
 
       <div class="items-title">
         <h3>商品明细 <small v-if="tableData.length">{{ tableData.length }} 行</small></h3>
         <template v-if="tableData.length">
-          <el-button v-if="!sourceOrder && !isAudited" type="primary" :icon="Plus" :disabled="saving" @click="openProductPopup">继续添加商品</el-button>
-          <el-button v-if="!sourceOrder && !isAudited" :disabled="saving" @click="showTaxBatch = true">批量设税率</el-button>
+          <el-button v-if="!sourceOrder" type="primary" :icon="Plus" :disabled="saving" @click="openProductPopup">继续添加商品</el-button>
+          <el-button v-if="!sourceOrder" :disabled="saving" @click="showTaxBatch = true">批量设税率</el-button>
           <el-button :icon="Setting" @click="showColumnSetting = true">显示设置</el-button>
         </template>
       </div>
-      <OrderItemsEmpty v-if="!tableData.length && !sourceOrder" :disabled="saving || isAudited" @add="openProductPopup" />
+      <OrderItemsEmpty v-if="!tableData.length && !sourceOrder" :disabled="saving" @add="openProductPopup" />
       <div v-if="tableData.length && !sourceOrder" class="dispatch">
         <label>
           统一发货仓
           <el-select-v2 :model-value="uniformWarehouse" :options="warehouseOptions" filterable
             aria-label="批量选择仓库" :loading="choiceLoading" placeholder="为全部商品选择仓库"
-            :disabled="saving || isAudited" @change="applyWarehouseBatch" />
+            :disabled="saving" @change="applyWarehouseBatch" />
         </label>
         <span>也可以在每行单独选择仓库，修改数量或单价后自动重算金额。</span>
       </div>
@@ -140,7 +131,7 @@
             <template #default="{row}">
               <span v-if="sourceOrder">{{ warehouseOptions.find(w=>w.value===row.warehouse)?.label || '仓库不可用' }}</span>
               <el-select-v2 v-else v-model="row.warehouse" clearable filterable :options="warehouseOptions"
-                aria-label="销售仓库" placeholder="选择发货仓" :loading="choiceLoading" :disabled="saving || isAudited" />
+                aria-label="销售仓库" placeholder="选择发货仓" :loading="choiceLoading" :disabled="saving" />
             </template>
           </el-table-column>
           <el-table-column v-if="tableData.some(r => r.batchEnabled || r.serialEnabled)" label="批次及序列号" class-name="sale-full" min-width="188">
@@ -155,7 +146,7 @@
           <el-table-column label="数量" class-name="sale-qty" :min-width="sourceOrder ? 144 : 122" align="center">
             <template #default="{ row }">
               <el-input-number v-model="row.quantity" :min="0.0001" :max="row.available ?? 99999999.9999" :precision="4"
-                :disabled="saving || isAudited" :controls="false" :aria-label="sourceOrder ? '本次开单数量' : '销售数量'"
+                :disabled="saving" :controls="false" :aria-label="sourceOrder ? '本次开单数量' : '销售数量'"
                 @update:model-value="recalculate(row)" />
               <small v-if="sourceOrder">可开 {{ row.available }} {{ row.unit }}</small>
             </template>
@@ -164,7 +155,7 @@
             <template #default="{ row }">
               <span v-if="sourceOrder">{{ row.price }}</span>
               <el-input-number v-else v-model="row.price" :min="0" :max="99999999.9999" :precision="4"
-                :controls="false" :disabled="saving || isAudited" aria-label="销售单价" @update:model-value="recalculate(row)" />
+                :controls="false" :disabled="saving" aria-label="销售单价" @update:model-value="recalculate(row)" />
             </template>
           </el-table-column>
           <el-table-column v-if="sourceOrder" label="折扣率" class-name="sale-discount" align="center" width="78">
@@ -175,7 +166,7 @@
             <template #default="{ row }">
               <span v-if="sourceOrder">{{ row.taxRate }}%</span>
               <el-input-number v-else v-model="row.taxRate" :min="0" :max="100" :precision="2" :controls="false"
-                :disabled="saving || isAudited" aria-label="税率" @update:model-value="recalculate(row)" />
+                :disabled="saving" aria-label="税率" @update:model-value="recalculate(row)" />
             </template>
           </el-table-column>
           <el-table-column v-if="visibleColumns.taxAmount" prop="taxAmount" label="税额" class-name="sale-tax-amount" align="right" width="96" />
@@ -187,7 +178,7 @@
           </el-table-column>
           <el-table-column label="操作" class-name="sale-remove" width="72" align="center" fixed="right">
             <template #default="scope">
-              <el-button link type="danger" :disabled="saving || isAudited || (!!sourceOrder && tableData.length === 1)"
+              <el-button link type="danger" :disabled="saving || (!!sourceOrder && tableData.length === 1)"
                 @click="deleteRow(scope.$index)">移除</el-button>
             </template>
           </el-table-column>
@@ -220,21 +211,18 @@
         @confirm="handleTableProductConfirm"
         @close="showProductPopup = false"
       />
-
-      <!-- 已审核标记 -->
-      <div v-if="isAudited" class="audit-stamp">已审核</div>
     </div>
 
     <!-- 底部表单 -->
     <div v-show="tableData.length" ref="documentFormSectionRef" class="document-form-section">
       <h3>收款与其他信息</h3>
-      <DocumentForm :key="formRevision" ref="documentFormRef" :fields="purchaseOrderFields" :amount="documentNetAmount" :amount-precision="4" :computed-amounts="true" :optional-fields="optionalFields" />
+      <DocumentForm :key="formRevision" ref="documentFormRef" :fields="salesOrderFields" :amount="documentNetAmount" :amount-precision="4" :computed-amounts="true" :optional-fields="optionalFields" />
     </div>
 
-    <footer v-if="!isAudited && tableData.length" class="sale-checkout">
+    <footer v-if="tableData.length" class="sale-checkout">
       <div class="summary">
         <strong>{{ totalCount }} 行商品 · 价税合计 {{ totalSum }} 元</strong>
-        <span role="status">{{ nextStep }}</span>
+        <span role="status">下一步 · {{ nextStep }}</span>
       </div>
       <el-button v-if="!customerId && !sourceOrder" :disabled="choiceLoading || saving" @click="showCustomerDialog = true">选择客户</el-button>
       <el-button v-if="savedId && !changedSinceSave" type="primary" @click="openCurrentDraft">去核对销售单</el-button>
@@ -242,19 +230,6 @@
         sourceOrder ? '保存草稿并去核对' : savedId ? '保存修改' : '保存草稿'
       }}</el-button>
     </footer>
-    <!-- 生成单据弹窗 -->
-    <el-dialog
-      v-model="showGeneratePopup"
-      title="生成单据"
-      width="300px"
-      :close-on-click-modal="false"
-    >
-      <div class="generate-options">
-        <el-button class="generate-option-btn" @click="handleGeneratePurchaseReturn">
-          销售退货单
-        </el-button>
-      </div>
-    </el-dialog>
   </div>
 </template>
 
@@ -264,41 +239,14 @@ import { tradeDocumentDefaults } from '@/utils/tradeDocumentDefaults'
 import DocumentForm from '@/components/documentform/DocumentForm.vue'
 import OrderItemsEmpty from '@/components/workspace/OrderItemsEmpty.vue'
 import OperationPopTable from '@/components/operationpoptable/OperationPopTable.vue'
-import ButtonGroup from '@/components/mybutton/ButtonGroup.vue'
-import BusinessButton from '@/components/mybutton/BusinessButton.vue'
-import { ref, reactive, computed, onMounted, getCurrentInstance, watch } from 'vue'
-import { useRouter, useRoute } from 'vue-router'
-import { AgGridVue } from 'ag-grid-vue3'
-import { ModuleRegistry, AllCommunityModule } from 'ag-grid-community'
-import 'ag-grid-community/styles/ag-grid.css'
-import 'ag-grid-community/styles/ag-theme-alpine.css'
-import type { GridReadyEvent, GridApi, ColDef, GridOptions } from 'ag-grid-community'
-import { Plus, Check, Refresh, Search, Setting, Edit, Delete } from '@element-plus/icons-vue'
+import { ref, reactive, computed, onMounted, nextTick, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { ArrowDown, Plus, Setting } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
-import { useSalesStore } from '@/stores/purchase'
 import { useCommonStore } from '@/stores/common'
 import { useUserStore } from '@/stores/user'
 import { requiredText, extractApiErrorMessage, validateFormWithFocus } from '@/utils/formValidation'
-
-import axios from 'axios'
-
-// 导入自定义 AG-Grid 组件
-import Dispose from '@/components/ag-Grid/Dispose.vue'
-import Scheme from '@/components/ag-Grid/Scheme.vue'
-import Storeroom from '@/components/ag-Grid/Storeroom.vue'
-import Allowance from '@/components/ag-Grid/Allowance.vue'
-import TaxRate from '@/components/ag-Grid/TaxRate.vue'
-import Setter from '@/components/ag-Grid/Setter.vue'
-import OperationButton from '@/components/ag-Grid/OperationButton.vue'
-// @ts-ignore
-import QuickInput from '@/components/ag-Grid/QuickInput.vue'
-import Company from '@/components/ag-Grid/Company.vue'
-import Depot from '@/components/ag-Grid/Depot.vue'
-import Storehouse from '@/components/ag-Grid/Storehouse.vue'
-import Price from '@/components/ag-Grid/Price.vue'
-
-import { nextTick } from 'vue'
 
 import { receivingAmounts } from '@/utils/receivingAmounts'
 import { takeOrder } from '../orderCopy'
@@ -306,45 +254,8 @@ import SalesCustomerPicker from '../SalesCustomerPicker.vue'
 import { useSalesChoices } from '../salesChoices'
 
 const {customers, warehouseOptions, frame:choiceFrame, load:loadChoices, loading:choiceLoading, error:choiceError}=useSalesChoices('sale')
-import { ArrowDown } from '@element-plus/icons-vue'
-
-// 导入销售单API
 import { saleOrderApi } from '@/apis/sales/order'
-import type { SaleDTO, SaleDetailItem } from '@/apis/sales/order/type'
-
-// 当前选中的行索引
-const currentWarehouseIndex = ref<number | null>(null)
-// 批量弹层控制
-const batchWarehouseVisible = ref(false)
-
-/** 切换某行的弹层显示状态 */
-function toggleRowPopover(index: number) {
-  // 先关闭其他行的弹层
-  rowPopoverVisible.value = rowPopoverVisible.value.map(() => false)
-  // 再切换当前行
-  rowPopoverVisible.value[index] = !rowPopoverVisible.value[index]
-}
-
-/** 单行选择确认 */
-function handleWarehouseConfirm(selected: any) {
-  if (!selected || currentWarehouseIndex.value === null) return
-  const row = tableData.value[currentWarehouseIndex.value]
-  row.warehouse = String(selected.warehouseId || selected.id || '')
-  row.warehouseName = selected.warehouseName || selected.name || ''
-  rowPopoverVisible.value[currentWarehouseIndex.value] = false
-  ElMessage.success(`已选择仓库：${row.warehouse}`)
-}
-
-/** 批量选择确认 */
-function handleBatchWarehouseSelect(selected: any) {
-  if (!selected) return
-  const selectedName = selected.name || selected.warehouseName || ''
-  tableData.value.forEach((r) => {
-    if (r.productName) { r.warehouse = String(selected.warehouseId || selected.id || ''); r.warehouseName = selectedName }
-  })
-  batchWarehouseVisible.value = false
-  ElMessage.success(`已批量设置仓库：${selectedName}`)
-}
+import type { SaleDTO } from '@/apis/sales/order/type'
 
 // 客户选择对话框
 const showCustomerDialog = ref(false)
@@ -375,7 +286,6 @@ function handleCustomerSearch(params: any) {
     const name = params.name || params.customerName || ''
     headerForm.customer = name || ''
     customerId.value = String(params.customerId || params.id || '')
-    form.supplier = customerId.value || name || null
   }
   showCustomerDialog.value = false
   headerFormRef.value?.validateField('customer')
@@ -385,78 +295,7 @@ function handleCustomerSearch(params: any) {
 function handleClearCustomer() {
   headerForm.customer = ''
   customerId.value = ''
-  form.supplier = null
 }
-
-/** 计算 el 内（纯文本）的光标位置 */
-function getCaretPosition(el: HTMLElement): number {
-  const sel = window.getSelection()
-  if (!sel || sel.rangeCount === 0) return 0
-  const range = sel.getRangeAt(0)
-  const preRange = range.cloneRange()
-  preRange.selectNodeContents(el)
-  preRange.setEnd(range.endContainer, range.endOffset)
-  return preRange.toString().length
-}
-
-/** 将光标设置到 el 的第 pos 个字符后 */
-function setCaretPosition(el: HTMLElement, pos: number) {
-  const selection = window.getSelection()
-  if (!selection) return
-  const range = document.createRange()
-  // 确保有一个文本节点
-  if (!el.firstChild) el.appendChild(document.createTextNode(''))
-  const node = el.firstChild as Text
-  const len = node.length
-  const offset = Math.max(0, Math.min(pos, len))
-  range.setStart(node, offset)
-  range.collapse(true)
-  selection.removeAllRanges()
-  selection.addRange(range)
-}
-
-type EditableField = 'price' | 'quantity' | 'taxRate' | 'remark'
-
-function onEditableInput(row: any, field: EditableField, e: Event) {
-  const el = e.target as HTMLElement | null
-  if (!el) return
-
-  const caret = getCaretPosition(el)
-  const raw = el.innerText ?? ''
-
-  if (field === 'remark') {
-    row.remark = raw
-    // 备注不触发重算
-    return
-  }
-
-  // 数值字段：清洗为数字/小数
-  const cleaned = raw.replace(/[^\d.]/g, '')
-  row[field] = cleaned
-
-  // 只在内容变化时才重算（避免无谓渲染）
-  recalculate(row)
-
-  // 渲染完成后恢复光标
-  nextTick(() => setCaretPosition(el, caret))
-}
-
-function onEditableBlur(row: any, field: EditableField, e: Event) {
-  const el = e.target as HTMLElement | null
-  if (!el) return
-  const text = el.innerText ?? ''
-
-  if (field === 'remark') {
-    row.remark = text
-    return
-  }
-
-  const num = parseFloat(text)
-  // 失焦时把值规整为数值或空
-  row[field] = Number.isFinite(num) ? String(num) : ''
-  recalculate(row)
-}
-// 仓库下拉选项（由后端获取）
 
 // 总条数和总合计（状态栏数据）
 const totalCount = computed(
@@ -470,19 +309,6 @@ const totalSum = computed(() => {
     .toFixed(4)
 })
 
-// 仓库选择变化时触发
-function handleWarehouseChange(row: any) {
-  // 更新当前行仓库数据
-  row.warehouse = row.warehouse || ''
-  // 触发计算
-  recalculate(row)
-  // 显示提示
-  ElMessage.success(`已选择仓库：${row.warehouse}`)
-}
-
-// 从后端加载仓库列表
-
-// 页面加载时获取数据
 type SalesLine = {
   source?: string; available?: number; discountPercent?: number;
   batchEnabled?: boolean; serialEnabled?: boolean; serialText?: string; batch?: string; mfd?: string;
@@ -492,8 +318,6 @@ type SalesLine = {
   total: number | string; remark: string
 }
 const tableData = ref<SalesLine[]>([])
-// ② 然后根据表格的行数，初始化一模一样长度的弹层可见性数组
-const rowPopoverVisible = ref<boolean[]>(tableData.value.map(() => false))
 
 // ====== 列显隐（设置⚙）======
 const showColumnSetting = ref(false)
@@ -549,7 +373,7 @@ function recalculate(row: any) {
 
 // New lines keep their own product, unit, price and quantity, even when another row is being edited.
 function handleTableProductConfirm(selected: any[]) {
-  if (sourceOrder.value || isAudited.value || saving.value || !selected.length) return
+  if (sourceOrder.value || saving.value || !selected.length) return
   const additions = selected.map((p): SalesLine => {
     const row: SalesLine = {
       goodsId: String(p.id), productName: p.name, productCode: p.code || '',
@@ -567,10 +391,10 @@ function handleTableProductConfirm(selected: any[]) {
 }
 const lineTable = ref<{ scrollTo: (options: ScrollToOptions) => void }>()
 function openProductPopup() {
-  if (!sourceOrder.value && !isAudited.value && !saving.value) showProductPopup.value = true
+  if (!sourceOrder.value && !saving.value) showProductPopup.value = true
 }
 function deleteRow(index: number) {
-  if (saving.value || isAudited.value || (sourceOrder.value && tableData.value.length <= 1)) return
+  if (saving.value || (sourceOrder.value && tableData.value.length <= 1)) return
   tableData.value.splice(index, 1)
 }
 const missingStep = computed(() => {
@@ -592,33 +416,28 @@ const nextStep = computed(() => {
   if (savedId.value && !changedSinceSave.value) return '草稿已保存，核对并审核销售单后才会扣减库存。'
   return missingStep.value || '核实商品、数量和收款信息后保存草稿。审核销售单后才会扣库存。'
 })
-function openCurrentDraft() {
-  if (savedId.value && !changedSinceSave.value) {
-    void router.push({ path:'/sales-order-report', query:{sale:savedId.value, number:headerForm.documentNumber} })
+async function openCurrentDraft() {
+  if (!savedId.value || changedSinceSave.value) return
+  try {
+    const failure = await router.push({
+      path: '/sales-order-report',
+      query: { sale: savedId.value, number: headerForm.documentNumber }
+    })
+    const destination = router.currentRoute.value
+    if (!failure && destination.path === '/sales-order-report' && destination.query.sale === savedId.value) {
+      await clearSale()
+      return
+    }
+  } catch {
+    // The server has already saved the draft. Keep it available for a second navigation attempt.
   }
+  ElMessage.warning('销售单已保存，可重试“去核对销售单”或从销售单列表打开。')
 }
 
-// 注册 AG-Grid 社区模块
-ModuleRegistry.registerModules([AllCommunityModule])
-
-// 获取当前实例和路由
-const instance = getCurrentInstance()
 const router = useRouter()
-const route = useRoute()
-
-// 扩展 GridOptions 类型以支持 api
-interface ExtendedGridOptions extends GridOptions {
-  api?: GridApi
-}
-
-// 扩展 ColDef 类型以支持自定义属性
-interface ExtendedColDef extends ColDef {
-  dispose?: boolean
-  [key: string]: any
-}
 
 // 销售单需要的字段
-const purchaseOrderFields = [
+const salesOrderFields = [
   'documentCost', // 单据金额
   'actualAmount', // 实际金额
   'receivedAmount', // 实收金额
@@ -634,7 +453,6 @@ const purchaseOrderFields = [
 const headerForm = reactive({
   frame: '',
   customer: '',
-  supplier: null as string | null,
   ...tradeDocumentDefaults('sale')
 })
 
@@ -650,20 +468,8 @@ const formatOrderDateTime = (dateString?: string) => {
   return dateString.includes('T') ? dateString : `${dateString}T00:00:00`
 }
 
-// 初始化 Pinia store
-const purchaseStore = useSalesStore()
-
-// 定义响应式数据
-const rowData = ref<any[]>([])
-
-// 表单数据
-const form = reactive({
-  supplier: null as string | null // 供应商
-})
-
 // 商品弹窗控制
 const showProductPopup = ref(false)
-const currentRowIndex = ref<number | null>(null)
 
 const optionalFields = computed(() => [
   'relatedPerson', 'logistics',
@@ -683,633 +489,6 @@ watch(totalSum, value => {
 const saving = ref(false)
 const savedId = ref('')
 const savedVersion = ref('')
-const isAudited = ref(false)
-
-// 核对状态管理
-const isChecked = ref(false)
-
-// 生成弹窗控制
-const showGeneratePopup = ref(false)
-
-// 生成唯一ID的辅助函数
-const getUniqid = () => {
-  return Date.now().toString(36) + Math.random().toString(36).substring(2)
-}
-
-// Grid 配置
-const grid = reactive({
-  options: {
-    theme: 'legacy',
-    animateRows: true,
-    rowSelection: 'multiple',
-    enableCellTextSelection: true,
-    ensureDomOrder: true,
-    suppressMenu: false,
-    singleClickEdit: true,
-    suppressColumnVirtualisation: true, // 禁用列虚拟化，确保所有列都渲染
-    suppressHorizontalScroll: false, // 允许水平滚动
-    onCellEditingStopped: (params: any) => {
-      // 单元格编辑停止后的处理
-      grid.context.runHandleGrid()
-    },
-    api: undefined
-  } as ExtendedGridOptions,
-  context: {
-    row: { uniqid: getUniqid(), key: null },
-    runHandleGrid: () => {
-      if (grid.options.api == null) {
-        return false
-      } else {
-        handleGrid()
-      }
-    },
-    componentParent: null as any // 将在 mounted 时设置
-  },
-  coldef: {
-    suppressMenu: false,
-    resizable: false, // 禁用列宽调整，使列宽固定
-    singleClickEdit: true,
-    suppressMovable: true
-  } as ExtendedColDef,
-  components: {
-    dispose: Dispose,
-    scheme: Scheme,
-    storeroom: Storeroom,
-    allowance: Allowance,
-    taxRate: TaxRate,
-    setter: Setter,
-    operationButton: OperationButton,
-    quickInput: QuickInput,
-    company: Company,
-    depot: Depot,
-    storehouse: Storehouse,
-    price: Price
-  },
-  getRowNodeId(row: any) {
-    return row.uniqid
-  },
-  column: [
-    {
-      headerName: '序号',
-      width: 50,
-      field: 'sequence',
-      headerComponent: 'dispose',
-      headerComponentParams: { dispose: { key: 'bor' } },
-      valueGetter: (params: any) => params.node.rowIndex + 1,
-      hide: false,
-      dispose: false
-    },
-    {
-      headerName: '商品名称',
-      width: 150,
-      field: 'name',
-      headerComponent: 'scheme',
-      headerComponentParams: { dispose: { title: '商品名称' } },
-      editable: true,
-      cellEditor: 'quickInput',
-      hide: false,
-      dispose: true
-    },
-    {
-      headerName: '商品编号',
-      width: 120,
-      field: 'number',
-      hide: false,
-      dispose: true
-    },
-    {
-      headerName: '规格型号',
-      width: 120,
-      field: 'spec',
-      hide: false,
-      dispose: true
-    },
-    {
-      headerName: '辅助属性',
-      width: 120,
-      field: 'attr',
-      hide: false,
-      dispose: true
-    },
-    {
-      headerName: '单位',
-      width: 120,
-      field: 'unit',
-      editable: true,
-      cellEditor: 'company',
-      hide: false,
-      dispose: true
-    },
-    {
-      headerName: '仓库',
-      width: 120,
-      field: 'warehouse',
-      headerComponent: 'storeroom',
-      headerComponentParams: {
-        dispose: { title: '仓库', key: 'warehouseId', text: 'warehouse' }
-      },
-      cellRenderer: 'depot',
-      cellRendererParams: {
-        dispose: { key: 'warehouseId', text: 'warehouse' }
-      },
-      editable: true,
-      cellEditor: 'storehouse',
-      cellEditorParams: {
-        dispose: { key: 'warehouseId', text: 'warehouse' }
-      },
-      hide: false,
-      dispose: true
-    },
-    {
-      headerName: '单价',
-      width: 90,
-      field: 'price',
-      editable: true,
-      cellEditor: 'price',
-      cellEditorParams: {
-        dispose: {
-          model: 'bor',
-          source: () => {
-            return form.supplier
-          }
-        }
-      },
-      hide: false,
-      dispose: true
-    },
-    {
-      headerName: '数量',
-      width: 90,
-      field: 'nums',
-      editable: true,
-      hide: false,
-      dispose: true
-    },
-    {
-      headerName: '入库数量',
-      width: 90,
-      field: 'handle',
-      hide: true,
-      dispose: false
-    },
-    {
-      headerName: '折扣率(%)',
-      width: 90,
-      field: 'discount',
-      headerComponent: 'allowance',
-      headerComponentParams: {
-        dispose: { title: '折扣率(%)', key: 'discount' }
-      },
-      editable: true,
-      hide: true,
-      dispose: true
-    },
-    {
-      headerName: '折扣额',
-      width: 90,
-      field: 'dsc',
-      hide: true,
-      dispose: true
-    },
-    {
-      headerName: '金额',
-      width: 120,
-      field: 'total',
-      hide: false,
-      dispose: true
-    },
-    {
-      headerName: '税率(%)',
-      width: 90,
-      field: 'tax',
-      headerComponent: 'taxRate',
-      headerComponentParams: {
-        dispose: { title: '税率(%)', key: 'tax' }
-      },
-      editable: true,
-      hide: false,
-      dispose: true
-    },
-    {
-      headerName: '税额',
-      width: 90,
-      field: 'tat',
-      hide: false,
-      dispose: true
-    },
-    {
-      headerName: '价税合计',
-      width: 120,
-      field: 'tpt',
-      hide: true,
-      dispose: false
-    },
-    {
-      headerName: '备注信息',
-      width: 120,
-      field: 'data',
-      editable: true,
-      hide: false,
-      dispose: true
-    },
-    {
-      headerName: '操作',
-      width: 68,
-      field: 'operation',
-      cellRenderer: 'operationButton',
-      pinned: 'right', // 固定在右侧
-      hide: false,
-      dispose: false,
-      suppressSizeToFit: true, // 防止自动调整大小
-      lockPosition: true // 锁定位置
-    }
-  ] as ExtendedColDef[],
-  status: [
-    { text: '总条数', type: 'count' },
-    { text: '总合计', type: 'sum', key: 'tpt' }
-  ]
-}) as {
-  options: ExtendedGridOptions
-  context: any
-  coldef: ExtendedColDef
-  components: any
-  getRowNodeId: (row: any) => string
-  column: ExtendedColDef[]
-  status: any[]
-}
-
-// 网格就绪事件
-const onGridReady = (params: GridReadyEvent) => {
-  grid.options.api = params.api
-  // Note: columnApi 在 ag-Grid v31+ 已被弃用，所有功能都合并到 api 中
-
-  // 优先级1: 检查是否需要接收传输数据（从其他页面跳转过来）
-  if (route.query.dataTransfer === 'true' && params.api) {
-    console.log('🔍 检测到数据传输请求，尝试从 Store 获取数据...')
-
-    // 从 Pinia Store 获取传输数据
-    const transferData = purchaseStore.getTransferData
-
-    if (transferData) {
-      console.log('📥 [PurchaseOrder] 接收到传输数据:', transferData)
-      console.log('  - 来源:', transferData.from)
-      console.log('  - 数据条数:', transferData.tableData?.length || 0)
-      console.log('  - 时间戳:', transferData.timestamp)
-
-      // 填充表头数据
-
-      if (transferData.documentDate) {
-        headerForm.documentDate = transferData.documentDate
-      }
-      // A related document keeps its own number. Never copy it onto the new bill.
-
-      // 填充表格数据
-      if (transferData.tableData && Array.isArray(transferData.tableData)) {
-        console.log('📋 开始填充表格数据，共', transferData.tableData.length, '条')
-
-        // 先清空现有数据
-        const allRows: any[] = []
-        params.api.forEachNode((node: any) => {
-          if (node.data) {
-            allRows.push(node.data)
-          }
-        })
-        if (allRows.length > 0) {
-          console.log('🧹 清空现有数据，共', allRows.length, '条')
-          params.api.applyTransaction({ remove: allRows })
-        }
-
-        // 添加新数据，确保每行有唯一ID
-        const newRows = transferData.tableData.map((item: any) => ({
-          ...item,
-          uniqid: item.uniqid || getUniqid() // 保留原有ID或生成新ID
-        }))
-
-        params.api.applyTransaction({ add: newRows })
-
-        // 重新计算网格数据
-        handleGrid()
-
-        const fromText = transferData.from === 'purchase-booking' ? '采购订单' : '其他页面'
-        ElMessage.success(`✅ 已从${fromText}导入 ${newRows.length} 条数据`)
-
-        // 接收完成后清空 Store 中的传输数据
-        console.log('🧹 [Store] 清空传输数据')
-        purchaseStore.clearTransferData()
-        return // ✅ 只有在成功接收数据后才 return
-      } else {
-        console.warn('⚠️ 传输数据中没有表格数据')
-        // 清空 Store
-        console.log('🧹 [Store] 清空传输数据（无数据）')
-        purchaseStore.clearTransferData()
-        // ❌ 不 return，继续执行优先级2
-      }
-    } else {
-      console.warn('⚠️ 检测到 dataTransfer=true 但没有传输数据，可能是从其他页面返回')
-      console.warn('⚠️ 尝试从 Store 恢复之前保存的数据...')
-      // ❌ 不 return，继续执行优先级2
-    }
-  }
-
-  // 优先级2: 尝试从 Store 恢复之前保存的数据（返回本页面）
-  const savedData = purchaseStore.getPurchaseOrderData
-  if (savedData && params.api) {
-    console.log('🔄 [PurchaseOrder] 检测到已保存的数据，恢复中...')
-    console.log('  - 数据条数:', savedData.tableData?.length || 0)
-
-    // 恢复表头数据
-    if (savedData.headerForm.supplier) {
-      headerForm.customer = savedData.headerForm.supplier
-      form.supplier = savedData.headerForm.supplier
-    }
-    if (savedData.headerForm.documentDate) {
-      headerForm.documentDate = savedData.headerForm.documentDate
-    }
-    if (savedData.headerForm.documentNumber) {
-      headerForm.documentNumber = savedData.headerForm.documentNumber
-    }
-
-    // 恢复审核和核对状态
-    isAudited.value = savedData.isAudited || false
-    isChecked.value = savedData.isChecked || false
-
-    // 恢复表格数据
-    if (
-      savedData.tableData &&
-      Array.isArray(savedData.tableData) &&
-      savedData.tableData.length > 0
-    ) {
-      // 清空现有数据
-      const allRows: any[] = []
-      params.api.forEachNode((node: any) => {
-        if (node.data) {
-          allRows.push(node.data)
-        }
-      })
-      if (allRows.length > 0) {
-        params.api.applyTransaction({ remove: allRows })
-      }
-
-      // 恢复数据
-      const restoredRows = savedData.tableData.map((item: any) => ({
-        ...item,
-        uniqid: item.uniqid || getUniqid()
-      }))
-
-      params.api.applyTransaction({ add: restoredRows })
-
-      // 重新计算网格数据
-      handleGrid()
-
-      console.log('✅ [PurchaseOrder] 已恢复 ' + restoredRows.length + ' 条数据')
-      // 静默恢复数据，不显示提示信息
-    } else {
-      // 如果没有表格数据，添加一行空白
-      addGridRow(params.api)
-    }
-    return
-  }
-
-  // 优先级3: 正常初始化：添加一行空白数据
-  if (params.api) {
-    console.log('🆕 [PurchaseOrder] 初始化空白表格')
-    addGridRow(params.api)
-  }
-}
-
-// 添加新行
-const addGridRow = (api: GridApi) => {
-  const newRow = {
-    uniqid: getUniqid(),
-    key: null,
-    sequence: 0,
-    name: '',
-    number: '',
-    spec: '',
-    attr: '',
-    unit: '',
-    warehouse: '',
-    warehouseId: null,
-    price: 0,
-    nums: 0,
-    handle: 0,
-    discount: 0,
-    dsc: 0,
-    total: 0,
-    tax: 13, // 默认税率 13%
-    tat: 0,
-    tpt: 0,
-    data: '',
-    goodsType: 0
-  }
-  api.applyTransaction({ add: [newRow] })
-}
-
-// 处理表格数据变化
-const handleGrid = () => {
-  if (!grid.options.api) return
-
-  const allRows: any[] = []
-  grid.options.api.forEachNode((node: any) => {
-    if (node.data) {
-      allRows.push(node.data)
-    }
-  })
-
-  // 计算每行的金额、税额、价税合计
-  allRows.forEach((row) => {
-    if (row.key != null) {
-      // 金额 = 单价 * 数量
-      const price = parseFloat(row.price) || 0
-      const nums = parseFloat(row.nums) || 0
-      row.total = price * nums
-
-      // 折扣额 = 金额 * 折扣率
-      const discount = parseFloat(row.discount) || 0
-      row.dsc = row.total * (discount / 100)
-
-      // 折后金额
-      const discountedTotal = row.total - row.dsc
-
-      // 税额 = 折后金额 * 税率
-      const taxRate = parseFloat(row.tax) || 0
-      row.tat = discountedTotal * (taxRate / 100)
-
-      // 价税合计 = 折后金额 + 税额
-      row.tpt = discountedTotal + row.tat
-    }
-  })
-
-  // 刷新表格显示
-  grid.options.api.refreshCells()
-
-  // 同步数据到 Pinia store，用于底部表单的单据金额计算
-  syncGridDataToStore(allRows)
-
-  // 确保至少有一个空行用于输入
-  const hasEmptyRow = allRows.some((row) => row.key == null)
-  if (!hasEmptyRow) {
-    addGridRow(grid.options.api)
-  }
-}
-
-/**
- * 同步表格数据到 Pinia store
- * 用于实时更新底部表单的单据金额
- */
-const syncGridDataToStore = (allRows: any[]) => {
-  // 只同步有效的商品行（key 不为 null 的行）
-  const validRows = allRows.filter((row) => row.key != null)
-  purchaseStore.setItems(validRows)
-  console.log('同步数据到 store，有效商品数:', validRows.length)
-}
-
-// 获取状态栏的值
-const getStatusValue = (item: any) => {
-  if (!grid.options.api) return 0
-
-  const allRows: any[] = []
-  grid.options.api.forEachNode((node: any) => {
-    if (node.data && node.data.key != null) {
-      allRows.push(node.data)
-    }
-  })
-
-  if (item.type === 'count') {
-    return allRows.length
-  } else if (item.type === 'sum' && item.key) {
-    return allRows
-      .reduce((sum, row) => {
-        return sum + (parseFloat(row[item.key]) || 0)
-      }, 0)
-      .toFixed(2)
-  }
-  return 0
-}
-
-// Setter 组件的点击事件
-const onSetterClick = (cell: any) => {
-  console.log('Setter clicked:', cell)
-  // 这里可以打开商品选择对话框
-  // 示例：打开商品列表弹窗，选择商品后填充到当前行
-}
-
-// Scheme 组件的切换事件（扫码模式切换）
-const onSchemeChange = (isScanning: boolean) => {
-  console.log('Scheme changed to:', isScanning ? '扫码模式' : '常规模式')
-  // 这里可以切换输入模式
-}
-
-// QuickInput 组件的回车事件
-const onQuickEnter = (value: string, rowIndex: number) => {
-  console.log('Quick enter:', value, 'at row:', rowIndex)
-  // 这里可以根据输入值（商品编码、条码等）查询商品信息并填充
-}
-
-/**
- * 处理打开商品选择弹窗
- * @param payload 包含行索引、行数据和 API 的对象
- */
-const handleOpenProductPopup = (payload: any) => {
-  console.log('打开商品选择弹窗:', payload)
-  currentRowIndex.value = payload.rowIndex
-  showProductPopup.value = true
-}
-
-/**
- * 处理商品选择弹窗关闭
- */
-const handleProductPopupClose = () => {
-  console.log('关闭商品选择弹窗')
-  showProductPopup.value = false
-}
-
-/**
- * 处理商品选择确认
- * @param selectedProducts 选中的商品列表
- */
-const handleProductConfirm = (selectedProducts: any[]) => {
-  console.log('=== 开始处理商品确认 ===')
-  console.log('选中的商品:', selectedProducts)
-  console.log('当前行索引:', currentRowIndex.value)
-  console.log('Grid API 状态:', !!grid.options.api)
-
-  if (!grid.options.api || currentRowIndex.value === null) {
-    console.warn('Grid API 未初始化或未选择行')
-    return
-  }
-
-  // 获取当前行节点
-  const rowNode = grid.options.api.getDisplayedRowAtIndex(currentRowIndex.value)
-  console.log('当前行节点:', rowNode)
-  console.log('当前行数据:', rowNode?.data)
-
-  if (rowNode && selectedProducts.length > 0) {
-    // 取第一个选中的商品填充当前行
-    const firstProduct = selectedProducts[0]
-    console.log('第一个商品数据:', firstProduct)
-
-    // 更新当前行数据
-    const updatedData = {
-      ...rowNode.data,
-      key: firstProduct.id,
-      name: firstProduct.name,
-      number: firstProduct.code,
-      spec: firstProduct.model,
-      attr: firstProduct.category,
-      unit: firstProduct.unit,
-      price: firstProduct.purchasePrice,
-      price2: firstProduct.salePrice,
-      barcode: firstProduct.barcode,
-      nums: firstProduct.quantity || 1
-    }
-    console.log('更新后的行数据:', updatedData)
-    rowNode.setData(updatedData)
-
-    // 如果选择了多个商品，为其他商品添加新行
-    for (let i = 1; i < selectedProducts.length; i++) {
-      const product = selectedProducts[i]
-      const newRow = {
-        uniqid: getUniqid(),
-        key: product.id,
-        name: product.name,
-        number: product.code,
-        spec: product.model,
-        attr: product.category,
-        unit: product.unit,
-        price: product.purchasePrice,
-        price2: product.salePrice,
-        barcode: product.barcode,
-        nums: product.quantity || 1
-      }
-
-      // 在当前行后插入新行
-      console.log(`添加第 ${i} 个商品:`, newRow)
-      const result = grid.options.api.applyTransaction({
-        add: [newRow],
-        addIndex: currentRowIndex.value + i
-      })
-      console.log('添加结果:', result)
-    }
-
-    // 重新计算网格数据
-    console.log('调用 handleGrid 重新计算')
-    handleGrid()
-    console.log('=== 商品确认处理完成 ===')
-  }
-
-  // 关闭弹窗并重置状态
-  showProductPopup.value = false
-  currentRowIndex.value = null
-}
-
-/**
- * 打开供应商选择弹窗
- */
-function handleOpenSupplierPopup() {
-  showCustomerDialog.value = true
-}
-
 /**
  * 保存前同步底部单据金额（避免只填了商品却未写入单据金额导致校验失败）
  */
@@ -1419,7 +598,7 @@ async function handleSave() {
       data: documentFormData.remarks || '',
       user: userStore.getUser?.id || userStore.getUser?.username || 'system',
       examine: false,
-      check: isChecked.value,
+      check: false,
       nucleus: 0,
       cse: 0,
       invoice: 0,
@@ -1452,16 +631,16 @@ async function handleSave() {
     if (response.code === 10000) {
       savedId.value = String(response.data?.id || savedId.value)
       savedVersion.value = response.data?.version || savedVersion.value
-      isAudited.value = Boolean(response.data?.examine)
       validTableData.forEach((row, index) => { row.id = response.data?.items?.[index]?.id })
 
-      if(sourceOrder.value && savedId.value){
-        const sale=savedId.value
-        const failure=await router.push({path:'/sales-order-report',query:{sale,number:headerForm.documentNumber}})
-        if(!failure)await clearSale()
-        else ElMessage.warning('销售单已保存，请从销售单列表打开并核对')
+      if (!savedId.value) {
+        ElMessage.warning('未收到销售单编号，请先在销售单列表核实保存结果。')
+        return
+      }
+      draftSnapshot.value = currentInput.value
+      if (sourceOrder.value || Number(response.data?.examine) === 1) {
+        await openCurrentDraft()
       } else {
-        draftSnapshot.value = currentInput.value
         ElMessage.success('销售草稿已保存，点击“去核对销售单”继续。')
       }
     } else {
@@ -1487,96 +666,15 @@ async function startNewSale() {
 async function clearSale() {
   sourceOrder.value=undefined
   savedId.value=savedVersion.value=''
-  isAudited.value=isChecked.value=false
   handleClearCustomer()
   Object.assign(headerForm,tradeDocumentDefaults('sale'))
   tableData.value=[]
   draftSnapshot.value=''
-  rowPopoverVisible.value=[]
   formRevision.value++
   await nextTick()
   headerFormRef.value?.clearValidate()
 }
 
-/**
- * 生成按钮处理函数
- */
-function handleGenerate() {
-  console.log('打开生成弹窗')
-  showGeneratePopup.value = true
-}
-
-/**
- * 反审核按钮处理函数
- */
-function openSavedSales() { router.push('/sales-order-report') }
-function handleUnaudit() { openSavedSales() }
-function handleCheck() { openSavedSales() }
-function handleUncheck() { openSavedSales() }
-
-/**
- * 生成采购退货单处理函数
- */
-function handleGeneratePurchaseReturn() {
-  console.log('🚀 [handleGeneratePurchaseReturn] 生成销售退货单')
-
-  // 先保存当前页面的完整数据到 Store（用于返回时恢复）
-  const allTableData: any[] = []
-  if (grid.options.api) {
-    grid.options.api.forEachNode((node: any) => {
-      if (node.data) {
-        // 保存所有数据，包括空行
-        allTableData.push(node.data)
-      }
-    })
-  }
-
-  purchaseStore.savePurchaseOrderData({
-    headerForm: {
-      supplier: form.supplier || headerForm.customer,
-      documentDate: headerForm.documentDate,
-      documentNumber: headerForm.documentNumber
-    },
-    tableData: allTableData,
-    isAudited: isAudited.value,
-    isChecked: isChecked.value
-  })
-  console.log('💾 已保存当前页面数据到 Store，共', allTableData.length, '条')
-
-  // 获取有效的表格数据用于传输
-  const validTableData = allTableData.filter((item) => item.key != null)
-  console.log('📊 有效数据条数:', validTableData.length)
-
-  // 关闭弹窗
-  showGeneratePopup.value = false
-
-  // 使用 Pinia Store 存储传输数据
-  purchaseStore.setTransferData({
-    tableData: validTableData,
-    supplier: form.supplier || headerForm.customer,
-    documentDate: headerForm.documentDate,
-    documentNumber: headerForm.documentNumber,
-    from: 'purchase-order'
-  })
-
-  // 跳转到采购退货单页面
-  router.push({
-    path: '/sales-return',
-    query: {
-      from: 'sales-order',
-      dataTransfer: 'true'
-    }
-  })
-
-  // 显示提示信息
-  if (validTableData.length === 0) {
-    ElMessage.info('正在跳转到销售退货单页面（无商品数据）')
-  } else {
-    ElMessage.success(`正在跳转到销售退货单页面，共 ${validTableData.length} 条数据`)
-  }
-}
-
-// 在组件挂载后的操作
 async function refreshSalesChoices(){
   const source=takeOrder('sale',!!savedId.value || !!headerForm.customer || tableData.value.some(row=>!!row.productName))
   const frame=source?.frame || headerForm.frame
@@ -1596,7 +694,6 @@ async function refreshSalesChoices(){
       return row
     })
     tableData.value=lines
-    rowPopoverVisible.value=tableData.value.map(()=>false)
   }
   if(customerId.value && !customers.value.some(c=>c.id===customerId.value))handleClearCustomer()
   for(const row of tableData.value){
@@ -1609,23 +706,9 @@ watch(()=>headerForm.frame, (frame)=>{
     void refreshSalesChoices()
   }
 })
+onMounted(loadOrgOptions)
 onMounted(refreshSalesChoices)
 usePageRevisit(()=>Promise.all([loadOrgOptions(),refreshSalesChoices()]))
-onMounted(async () => {
-  await loadOrgOptions()
-
-
-  // 设置 context 的 componentParent 为当前实例
-  if (instance) {
-    grid.context.componentParent = {
-      quickEnter: onQuickEnter,
-      handleOpenProductPopup: handleOpenProductPopup
-    }
-  }
-
-  // 初始化一些示例数据（可选）
-  // 如果需要从后端加载数据，可以在这里调用 API
-})
 </script>
 <style scoped>
 .page-container {
@@ -1735,95 +818,5 @@ h3 small { margin-left: 8px; font-weight: normal; }
   .sale-lines :deep(.sale-tax-amount .cell::before) { content:'税额'; }
   .sale-lines :deep(.sale-discount .cell::before) { content:'折扣率'; }
   .sale-lines :deep(.sale-warehouse .cell::before) { content:'发货仓库'; }
-}
-.audit-stamp {
-  position: absolute;
-  bottom: 80px;
-  right: 40px;
-  padding: 12px 32px;
-  font-size: 28px;
-  font-weight: bold;
-  color: #e74c3c;
-  border: 4px solid #e74c3c;
-  border-radius: 8px;
-  background-color: rgba(255, 255, 255, 0.95);
-  transform: rotate(-15deg);
-  box-shadow: 0 4px 12px rgba(231, 76, 60, 0.3);
-  pointer-events: none;
-  z-index: 10;
-  letter-spacing: 4px;
-  font-family: 'Microsoft YaHei', 'SimHei', sans-serif;
-  animation: stamp-appear 0.4s ease-out;
-}
-
-@keyframes stamp-appear {
-  0% {
-    opacity: 0;
-    transform: rotate(-15deg) scale(0.5);
-  }
-  50% {
-    transform: rotate(-15deg) scale(1.1);
-  }
-  100% {
-    opacity: 1;
-    transform: rotate(-15deg) scale(1);
-  }
-}
-
-/* 生成弹窗样式 */
-.generate-options {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 10px 0;
-}
-
-.generate-option-btn {
-  width: 100%;
-  height: 50px;
-  font-size: 16px;
-  font-weight: 500;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  border: none;
-  color: white;
-  transition: all 0.3s ease;
-  box-shadow: 0 4px 15px rgba(102, 126, 234, 0.3);
-}
-
-.generate-option-btn:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 6px 20px rgba(102, 126, 234, 0.4);
-  background: linear-gradient(135deg, #764ba2 0%, #667eea 100%);
-}
-
-.generate-option-btn:active {
-  transform: translateY(0);
-  box-shadow: 0 2px 10px rgba(102, 126, 234, 0.3);
-}
-
-/* AG-Grid 主题样式 */
-.ag-theme-alpine {
-  --ag-header-height: 40px;
-  --ag-row-height: 40px;
-  --ag-header-background-color: #f5f7fa;
-  --ag-odd-row-background-color: #fafbfc;
-  --ag-border-color: #e4e7ed;
-}
-/* 可编辑单元格通用样式 */
-.editable-cell {
-  min-height: 32px;
-  line-height: 32px;
-  text-align: center;
-  border: none;
-  outline: none;
-  background-color: transparent;
-  padding: 0;
-  font-size: 14px;
-  color: #303133;
-}
-.square-btn {
-  width: 36px;
-  height: 30px;
-  border: 1px solid #dcdfe6;
 }
 </style>

@@ -39,6 +39,34 @@ describe('sales document queries', () => {
       ])
     } finally { wrapper.unmount() }
   })
+  it('offers only valid actions for each selection and removes empty financial drill-downs', async () => {
+    const result = page('draft', 3)
+    const first = result.data.rows[0]!
+    result.data.rows.push(
+      {...first, id: 'checked', check: 1},
+      {...first, id: 'posted', check: 1, examine: 1, nucleus: 2, cse: 0, invoice: 2}
+    )
+    api.getSaleList.mockResolvedValueOnce(result)
+    const wrapper = render()
+    try {
+      await flushPromises()
+      expect(wrapper.text()).toContain('已核销')
+      expect(wrapper.text()).not.toContain('核销金额')
+      expect(wrapper.find('.mini-trigger').exists()).toBe(false)
+      const table = wrapper.getComponent(ElTable)
+      const actions = async (...indices: number[]) => {
+        table.vm.$emit('selection-change', indices.map(i => table.props('data')![i]))
+        await flushPromises()
+        return wrapper.findAll('.btn-join button').map(b => b.text())
+      }
+      expect(await actions(0)).toEqual(['核对', '删除', '刷新'])
+      expect(await actions(1)).toEqual(['审核', '反核对', '刷新'])
+      expect(await actions(2)).toEqual(['反审核', '刷新'])
+      expect(await actions(0, 1)).toEqual(['核对', '反核对', '刷新'])
+      expect(await actions(1, 2)).toEqual(['刷新'])
+      expect(wrapper.text()).toContain('请选择审核状态相同的销售单')
+    } finally { wrapper.unmount() }
+  })
   it('uses server totals and displays page two without slicing it again', async () => {
     const wrapper = render()
     try {
@@ -113,22 +141,22 @@ describe('sales document queries', () => {
     const data=page();data.data.rows.push({...data.data.rows[0],id:'second-sale',version:'b'.repeat(64),check:1})
     api.getSaleList.mockResolvedValue(data)
     const wrapper=render()
-    try {await flushPromises();const table=wrapper.findComponent(ElTable);table.vm.$emit('selection-change',table.props('data'));await flushPromises();await wrapper.findAll('li').find(li=>li.text()==='核对')!.trigger('click');await flushPromises();expect(api.checkSales).toHaveBeenCalledWith(['真实销售客户','second-sale'],true,{'真实销售客户':'a'.repeat(64),'second-sale':'b'.repeat(64)})}finally{wrapper.unmount()}
+    try {await flushPromises();const table=wrapper.findComponent(ElTable);table.vm.$emit('selection-change',table.props('data'));await flushPromises();await wrapper.findAll('.btn-join button').find(button=>button.text()==='核对')!.trigger('click');await flushPromises();expect(api.checkSales).toHaveBeenCalledWith(['真实销售客户','second-sale'],true,{'真实销售客户':'a'.repeat(64),'second-sale':'b'.repeat(64)})}finally{wrapper.unmount()}
   })
   it('refuses the complete selection when one displayed version is missing', async () => {
-    const data=page();data.data.rows.push({...data.data.rows[0],id:'missing-version',version:''});api.getSaleList.mockResolvedValue(data)
+    const data=page();data.data.rows[0]!.check=1;data.data.rows.push({...data.data.rows[0],id:'missing-version',version:''});api.getSaleList.mockResolvedValue(data)
     const wrapper=render()
-    try {await flushPromises();const table=wrapper.findComponent(ElTable);table.vm.$emit('selection-change',table.props('data'));await flushPromises();await wrapper.findAll('li').find(li=>li.text()==='审核')!.trigger('click');await flushPromises();expect(api.examineSales).not.toHaveBeenCalled();expect(ElMessageBox.confirm).not.toHaveBeenCalled()}finally{wrapper.unmount()}
+    try {await flushPromises();const table=wrapper.findComponent(ElTable);table.vm.$emit('selection-change',table.props('data'));await flushPromises();await wrapper.findAll('.btn-join button').find(button=>button.text()==='审核')!.trigger('click');await flushPromises();expect(api.examineSales).not.toHaveBeenCalled();expect(ElMessageBox.confirm).not.toHaveBeenCalled()}finally{wrapper.unmount()}
   })
   it('does not reread and bless versions after a stale batch refusal', async () => {
     api.checkSales.mockResolvedValue({code:9995,message:'stale selected sales'})
     const wrapper=render()
-    try {await flushPromises();const table=wrapper.findComponent(ElTable);table.vm.$emit('selection-change',table.props('data'));await flushPromises();api.getSaleList.mockClear();await wrapper.findAll('li').find(li=>li.text()==='核对')!.trigger('click');await flushPromises();expect(api.checkSales).toHaveBeenCalledTimes(1);expect(api.getSaleList).not.toHaveBeenCalled()}finally{wrapper.unmount()}
+    try {await flushPromises();const table=wrapper.findComponent(ElTable);table.vm.$emit('selection-change',table.props('data'));await flushPromises();api.getSaleList.mockClear();await wrapper.findAll('.btn-join button').find(button=>button.text()==='核对')!.trigger('click');await flushPromises();expect(api.checkSales).toHaveBeenCalledTimes(1);expect(api.getSaleList).not.toHaveBeenCalled()}finally{wrapper.unmount()}
   })
   it('cancels a delayed batch confirmation when the list refreshes', async () => {
     let confirm!:(v:any)=>void;vi.mocked(ElMessageBox.confirm).mockImplementation(()=>new Promise(resolve=>{confirm=resolve}))
     const wrapper=render()
-    try {await flushPromises();const table=wrapper.findComponent(ElTable);table.vm.$emit('selection-change',table.props('data'));await flushPromises();await wrapper.findAll('li').find(li=>li.text()==='核对')!.trigger('click');await wrapper.findAll('button').find(b=>b.text()==='刷新')!.trigger('click');await flushPromises();confirm('confirm');await flushPromises();expect(api.checkSales).not.toHaveBeenCalled()}finally{wrapper.unmount()}
+    try {await flushPromises();const table=wrapper.findComponent(ElTable);table.vm.$emit('selection-change',table.props('data'));await flushPromises();await wrapper.findAll('.btn-join button').find(button=>button.text()==='核对')!.trigger('click');await wrapper.findAll('button').find(b=>b.text()==='刷新')!.trigger('click');await flushPromises();confirm('confirm');await flushPromises();expect(api.checkSales).not.toHaveBeenCalled()}finally{wrapper.unmount()}
   })
 
 })

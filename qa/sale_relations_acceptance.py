@@ -750,6 +750,9 @@ def ui(page,s,allocation_only=False,direct_only=False):
         assert float(sql(s.state,'SELECT actual FROM sor WHERE id='+literal(order)))==55
         entry.get_by_role('button',name='审核订单').click()
         expect(entry.get_by_role('button',name='开销售单')).to_be_enabled()
+        expect(qty_input).to_be_hidden()
+        entry.get_by_role('button',name='查看订单明细').click()
+        expect(qty_input).to_be_visible()
         expect(qty_input).not_to_be_editable()
         entry.get_by_role('button',name='反审核后修改').click()
         page.locator('.el-message-box:visible').get_by_role('button',name='反审核并修改').click()
