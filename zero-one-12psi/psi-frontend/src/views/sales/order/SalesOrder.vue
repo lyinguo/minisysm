@@ -1,12 +1,12 @@
 <template>
-  <div class="page-container sales-issue" aria-label="销售单录入">
+  <div ref="entry" class="page-container sales-issue" aria-label="销售单录入">
     <el-alert v-if="orgTreeError" :title="orgTreeError" type="error" :closable="false" show-icon><el-button link @click="loadOrgOptions">重新加载组织</el-button></el-alert>
     <el-alert v-if="sourceOrder" type="info" :closable="false" show-icon
       :title="'来源订单 ' + sourceOrder.number + ' · 已按可发库存分配仓库。同一商品可以从多个仓发货，未发部分保留在订单中。审核销售单后才扣库存。'" />
     <!-- 商品表格区域 -->
     <div class="table-section">
       <!-- 表单和按钮行 -->
-      <div ref="headerFormSectionRef" class="header-row">
+      <div class="header-row">
         <div class="items-title">
           <h3>开单信息</h3>
           <el-button v-if="tableData.length || customerId || savedId" :disabled="saving" @click="startNewSale">新开一单</el-button>
@@ -121,41 +121,56 @@
         <el-table ref="lineTable" :data="tableData" max-height="480" style="width:100%" class="sale-lines">
           <el-table-column type="index" label="序号" class-name="sale-index" width="58" align="center" />
           <el-table-column label="商品" class-name="sale-product-cell" min-width="175">
-            <template #default="{ row }">
-              <strong class="product-name">{{ row.productName }}</strong>
-              <small>{{ [visibleColumns.productCode && row.productCode, visibleColumns.spec && row.spec,
-                visibleColumns.attr && row.attr, visibleColumns.unit && row.unit].filter(Boolean).join(' · ') }}</small>
+            <template #default="{ row, $index }">
+              <SalesField :message="lineErrors[$index]?.product">
+                <strong class="product-name">{{ row.productName }}</strong>
+                <small>{{ [visibleColumns.productCode && row.productCode, visibleColumns.spec && row.spec,
+                  visibleColumns.attr && row.attr, visibleColumns.unit && row.unit].filter(Boolean).join(' · ') }}</small>
+              </SalesField>
             </template>
           </el-table-column>
           <el-table-column label="发货仓库" class-name="sale-full sale-warehouse" min-width="168">
-            <template #default="{row}">
-              <span v-if="sourceOrder">{{ warehouseOptions.find(w=>w.value===row.warehouse)?.label || '仓库不可用' }}</span>
-              <el-select-v2 v-else v-model="row.warehouse" clearable filterable :options="warehouseOptions"
-                aria-label="销售仓库" placeholder="选择发货仓" :loading="choiceLoading" :disabled="saving" />
+            <template #default="{ row, $index }">
+              <SalesField :message="lineErrors[$index]?.warehouse">
+                <span v-if="sourceOrder">{{ warehouseNames.get(row.warehouse) || '仓库不可用' }}</span>
+                <el-select-v2 v-else v-model="row.warehouse" clearable filterable :options="warehouseOptions"
+                  aria-label="销售仓库" placeholder="选择发货仓" :loading="choiceLoading" :disabled="saving" />
+              </SalesField>
             </template>
           </el-table-column>
           <el-table-column v-if="tableData.some(r => r.batchEnabled || r.serialEnabled)" label="批次及序列号" class-name="sale-full" min-width="188">
-            <template #default="{row}">
+            <template #default="{row, $index}">
               <template v-if="row.batchEnabled">
-                <el-input v-model="row.batch" placeholder="实际出库批次号" />
-                <el-date-picker v-model="row.mfd" value-format="YYYY-MM-DD" placeholder="生产日期" style="width:100%" />
+                <SalesField :message="lineErrors[$index]?.batch">
+                  <el-input v-model="row.batch" :disabled="saving" placeholder="实际出库批次号" />
+                </SalesField>
+                <SalesField :message="lineErrors[$index]?.mfd">
+                  <el-date-picker v-model="row.mfd" :disabled="saving" :automatic-dropdown="!lineErrors[$index]?.mfd"
+                    value-format="YYYY-MM-DD" placeholder="生产日期" style="width:100%" />
+                </SalesField>
               </template>
-              <el-input v-if="row.serialEnabled" type="textarea" v-model="row.serialText" placeholder="每行一个序列号" />
+              <SalesField v-if="row.serialEnabled" :message="lineErrors[$index]?.serial">
+                <el-input :disabled="saving" type="textarea" v-model="row.serialText" placeholder="每行一个序列号" />
+              </SalesField>
             </template>
           </el-table-column>
           <el-table-column label="数量" class-name="sale-qty" :min-width="sourceOrder ? 144 : 122" align="center">
-            <template #default="{ row }">
-              <el-input-number v-model="row.quantity" :min="0.0001" :max="row.available ?? 99999999.9999" :precision="4"
-                :disabled="saving" :controls="false" :aria-label="sourceOrder ? '本次开单数量' : '销售数量'"
-                @update:model-value="recalculate(row)" />
-              <small v-if="sourceOrder">可开 {{ row.available }} {{ row.unit }}</small>
+            <template #default="{ row, $index }">
+              <SalesField :message="lineErrors[$index]?.quantity">
+                <el-input-number v-model="row.quantity" :min="0" :max="row.available ?? 99999999.9999" :precision="4"
+                  :disabled="saving" :controls="false" :aria-label="sourceOrder ? '本次开单数量' : '销售数量'"
+                  @update:model-value="recalculate(row)" />
+                <small v-if="sourceOrder">可开 {{ row.available }} {{ row.unit }}</small>
+              </SalesField>
             </template>
           </el-table-column>
           <el-table-column label="单价（元）" class-name="sale-price" align="center" min-width="132">
-            <template #default="{ row }">
-              <span v-if="sourceOrder">{{ row.price }}</span>
-              <el-input-number v-else v-model="row.price" :min="0" :max="99999999.9999" :precision="4"
-                :controls="false" :disabled="saving" aria-label="销售单价" @update:model-value="recalculate(row)" />
+            <template #default="{ row, $index }">
+              <SalesField :message="lineErrors[$index]?.price">
+                <span v-if="sourceOrder">{{ row.price }}</span>
+                <el-input-number v-else v-model="row.price" :min="0" :max="99999999.9999" :precision="4"
+                  :controls="false" :disabled="saving" aria-label="销售单价" @update:model-value="recalculate(row)" />
+              </SalesField>
             </template>
           </el-table-column>
           <el-table-column v-if="sourceOrder" label="折扣率" class-name="sale-discount" align="center" width="78">
@@ -163,10 +178,12 @@
           </el-table-column>
           <el-table-column v-if="visibleColumns.amount" prop="amount" label="未税金额" class-name="sale-amount" align="right" width="110" />
           <el-table-column label="税率 %" class-name="sale-tax" align="center" width="98">
-            <template #default="{ row }">
-              <span v-if="sourceOrder">{{ row.taxRate }}%</span>
-              <el-input-number v-else v-model="row.taxRate" :min="0" :max="100" :precision="2" :controls="false"
-                :disabled="saving" aria-label="税率" @update:model-value="recalculate(row)" />
+            <template #default="{ row, $index }">
+              <SalesField :message="lineErrors[$index]?.taxRate">
+                <span v-if="sourceOrder">{{ row.taxRate }}%</span>
+                <el-input-number v-else v-model="row.taxRate" :min="0" :max="100" :precision="2" :controls="false"
+                  :disabled="saving" aria-label="税率" @update:model-value="recalculate(row)" />
+              </SalesField>
             </template>
           </el-table-column>
           <el-table-column v-if="visibleColumns.taxAmount" prop="taxAmount" label="税额" class-name="sale-tax-amount" align="right" width="96" />
@@ -215,8 +232,8 @@
 
     <!-- 底部表单 -->
     <div v-show="tableData.length" ref="documentFormSectionRef" class="document-form-section">
-      <h3>收款与其他信息</h3>
-      <DocumentForm :key="formRevision" ref="documentFormRef" :fields="salesOrderFields" :amount="documentNetAmount" :amount-precision="4" :computed-amounts="true" :optional-fields="optionalFields" />
+      <h3>收款与其他信息 <small>暂未收款可填 0，审核后记入应收</small></h3>
+      <DocumentForm :key="formRevision" ref="documentFormRef" :fields="salesOrderFields" :amount="documentNetAmount" :settlement-limit="Number(totalSum)" :amount-precision="4" :computed-amounts="true" :optional-fields="optionalFields" />
     </div>
 
     <footer v-if="tableData.length" class="sale-checkout">
@@ -226,7 +243,7 @@
       </div>
       <el-button v-if="!customerId && !sourceOrder" :disabled="choiceLoading || saving" @click="showCustomerDialog = true">选择客户</el-button>
       <el-button v-if="savedId && !changedSinceSave" type="primary" @click="openCurrentDraft">去核对销售单</el-button>
-      <el-button v-else type="primary" :disabled="!!missingStep || saving" :loading="saving" @click="handleSave">{{
+      <el-button v-else type="primary" :disabled="choiceLoading || !!choiceError || saving" :loading="saving" @click="handleSave">{{
         sourceOrder ? '保存草稿并去核对' : savedId ? '保存修改' : '保存草稿'
       }}</el-button>
     </footer>
@@ -246,10 +263,12 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import { useCommonStore } from '@/stores/common'
 import { useUserStore } from '@/stores/user'
-import { requiredText, extractApiErrorMessage, validateFormWithFocus } from '@/utils/formValidation'
+import { requiredText, extractApiErrorMessage } from '@/utils/formValidation'
 
 import { receivingAmounts } from '@/utils/receivingAmounts'
 import { takeOrder } from '../orderCopy'
+import SalesField from '../booking/SalesField.vue'
+import { checkLine, focusSalesError, serialNumbers } from '../booking/salesFields'
 import SalesCustomerPicker from '../SalesCustomerPicker.vue'
 import { useSalesChoices } from '../salesChoices'
 
@@ -265,7 +284,6 @@ const customerId = ref('')
 
 // 表头表单校验
 const headerFormRef = ref<FormInstance>()
-const headerFormSectionRef = ref<HTMLElement>()
 const documentFormRef = ref<InstanceType<typeof DocumentForm> | null>(null)
 const documentFormSectionRef = ref<HTMLElement>()
 const commonStore = useCommonStore()
@@ -298,9 +316,7 @@ function handleClearCustomer() {
 }
 
 // 总条数和总合计（状态栏数据）
-const totalCount = computed(
-  () => tableData.value.filter((r: any) => r.productName && r.quantity > 0).length
-)
+const totalCount = computed(() => tableData.value.length)
 
 const totalSum = computed(() => {
   return tableData.value
@@ -318,6 +334,14 @@ type SalesLine = {
   total: number | string; remark: string
 }
 const tableData = ref<SalesLine[]>([])
+const entry = ref<HTMLElement>()
+const attempted = ref(false)
+const warehouseNames = computed(() => new Map(warehouseOptions.value.map(w => [w.value, w.label])))
+const lineIssues = computed(() => tableData.value.map(row =>
+  checkLine(row, warehouseNames.value, sourceOrder.value ? 'linked' : 'direct')
+))
+const lineErrors = computed(() => attempted.value ? lineIssues.value : [])
+watch(() => tableData.value.length, count => { if (!count) attempted.value = false })
 
 // ====== 列显隐（设置⚙）======
 const showColumnSetting = ref(false)
@@ -340,7 +364,7 @@ const uniformWarehouse = computed(() => {
   return first && tableData.value.every(row => row.warehouse === first) ? first : undefined
 })
 function applyWarehouseBatch(value: string) {
-  if (sourceOrder.value || saving.value || !warehouseOptions.value.some(w => w.value === value)) return
+  if (sourceOrder.value || saving.value || !warehouseNames.value.has(value)) return
   tableData.value.forEach(row => { row.warehouse = value })
 }
 
@@ -374,11 +398,12 @@ function recalculate(row: any) {
 // New lines keep their own product, unit, price and quantity, even when another row is being edited.
 function handleTableProductConfirm(selected: any[]) {
   if (sourceOrder.value || saving.value || !selected.length) return
+  const warehouse = uniformWarehouse.value
   const additions = selected.map((p): SalesLine => {
     const row: SalesLine = {
-      goodsId: String(p.id), productName: p.name, productCode: p.code || '',
+      goodsId: String(p.id || ''), productName: p.name, productCode: p.code || '',
       spec: p.model || '', attr: p.selectedAttr || '', unit: p.unit || '',
-      warehouse: '', price: p.salePrice ?? p.sell ?? 0, quantity: p.quantity ?? 1,
+      warehouse: warehouse && warehouseNames.value.has(warehouse) ? warehouse : '', price: p.salePrice ?? p.sell ?? 0, quantity: p.quantity ?? 1,
       batchEnabled: Number(p.batch) === 1, serialEnabled: Number(p.serial) === 1,
       taxRate: 0, amount: 0, taxAmount: 0, total: 0, remark: ''
     }
@@ -399,14 +424,15 @@ function deleteRow(index: number) {
 }
 const missingStep = computed(() => {
   if (choiceLoading.value) return '正在加载客户和仓库…'
+  if (choiceError.value) return '请先重新加载客户和仓库。'
   if (!headerForm.frame || headerForm.frame !== choiceFrame.value) return '请核对本单所属组织。'
   if (!customerId.value) return '商品已添加，请选择客户。'
+  if (!headerForm.documentDate) return '请选择单据日期。'
   if (!tableData.value.length) return '点击“添加商品”，可一次选择多种商品。'
-  const missing = tableData.value.filter(row => !warehouseOptions.value.some(w => w.value === row.warehouse))
-  if (missing.length) return '还有 ' + missing.length + ' 行需要选择发货仓库。'
-  const invalid = tableData.value.findIndex(row => !(Number(row.quantity) > 0) || row.price == null ||
-    row.price === '' || row.taxRate == null || row.taxRate === '')
-  if (invalid >= 0) return '请补全第 ' + (invalid + 1) + ' 行的数量、单价和税率。'
+  const missing = lineIssues.value.filter(row => row.warehouse)
+  if (missing.length && !sourceOrder.value) return '还有 ' + missing.length + ' 行需要选择发货仓库。'
+  const invalid = lineIssues.value.findIndex(row => Object.keys(row).length)
+  if (invalid >= 0) return '第 ' + (invalid + 1) + ' 行' + Object.values(lineIssues.value[invalid])[0] + '。'
   return ''
 })
 const draftSnapshot = ref('')
@@ -515,27 +541,32 @@ function prepareDocumentFormBeforeSave() {
  * 保存按钮处理函数
  */
 async function handleSave() {
-  if (saving.value) return
-  if (!customerId.value || !customers.value.some(c=>c.id===customerId.value) || headerForm.frame!==choiceFrame.value) {
+  if (saving.value || choiceLoading.value || choiceError.value) return
+  attempted.value = true
+  saving.value = true
+  try {
+  const validHeader = await headerFormRef.value?.validate().catch(() => false)
+  if (!validHeader) {
+    await focusSalesError(entry.value)
+    return
+  }
+  if (!customerId.value || !customers.value.some(c => c.id === customerId.value) || headerForm.frame !== choiceFrame.value) {
     ElMessage.warning('请先选择制单组织和该组织可用的客户')
     return
   }
-  saving.value = true
-  try {
-  const headerResult = await validateFormWithFocus(
-    headerFormRef.value,
-    headerFormSectionRef.value
-  )
-  if (!headerResult.valid) {
-    ElMessage.warning(headerResult.message || '请完善表头必填项')
+  if (lineErrors.value.some(row => Object.keys(row).length)) {
+    saving.value = false
+    await focusSalesError(entry.value)
     return
   }
+  attempted.value = false
 
   prepareDocumentFormBeforeSave()
 
   const documentResult = await documentFormRef.value?.validateAndFocus()
   if (!documentResult?.valid) {
-    documentFormSectionRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    const firstInvalid = documentFormSectionRef.value?.querySelector('.el-form-item.is-error')
+    firstInvalid?.scrollIntoView?.({ block: 'center' })
     ElMessage.warning(documentResult?.message || '请完善单据信息必填项')
     return
   }
@@ -546,31 +577,8 @@ async function handleSave() {
     return
   }
 
-  const validTableData = tableData.value.filter(
-    (row) => row.productName && row.productName.trim() !== ''
-  )
-
-  if (validTableData.length === 0) {
+  if (!tableData.value.length) {
     ElMessage.warning('请至少添加一条商品数据')
-    return
-  }
-
-  const invalid = validTableData.findIndex(row => !(Number(row.quantity)>0) ||
-    (row.available!=null && Number(row.quantity)>row.available) || Number(row.taxRate)>100)
-  if(invalid>=0){
-    ElMessage.warning('请检查第 ' + (invalid+1) + ' 行数量和税率，数量须大于零且不超过可开数量')
-    return
-  }
-
-  const missingTrace = validTableData.findIndex(row =>
-    (row.batchEnabled && (!row.batch?.trim() || !row.mfd)) || (row.serialEnabled && !row.serialText?.trim()))
-  if (missingTrace >= 0) {
-    ElMessage.warning('请核对第 ' + (missingTrace + 1) + ' 行的批次、生产日期或序列号')
-    return
-  }
-  const missingGoodsRow = validTableData.findIndex((row) => !row.goodsId || !warehouseOptions.value.some(w=>w.value===row.warehouse))
-  if (missingGoodsRow >= 0) {
-    ElMessage.warning(`第 ${missingGoodsRow + 1} 行请重新选择商品及本组织的仓库`)
     return
   }
 
@@ -602,12 +610,12 @@ async function handleSave() {
       nucleus: 0,
       cse: 0,
       invoice: 0,
-      items: validTableData.map((item) => ({
+      items: tableData.value.map((item) => ({
         id: item.id, pid: savedId.value || '',
         source: item.source,
         batch: item.batch?.trim(),
         mfd: item.mfd,
-        serial: item.serialEnabled ? JSON.stringify(item.serialText?.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)) : undefined,
+        serial: item.serialEnabled ? JSON.stringify(serialNumbers(item.serialText)) : undefined,
         discount: (10000-Math.round((item.discountPercent || 0)*100))/10000,
         goods: item.goodsId!,
         goodsName: item.productName,
@@ -631,7 +639,7 @@ async function handleSave() {
     if (response.code === 10000) {
       savedId.value = String(response.data?.id || savedId.value)
       savedVersion.value = response.data?.version || savedVersion.value
-      validTableData.forEach((row, index) => { row.id = response.data?.items?.[index]?.id })
+      tableData.value.forEach((row, index) => { row.id = response.data?.items?.[index]?.id })
 
       if (!savedId.value) {
         ElMessage.warning('未收到销售单编号，请先在销售单列表核实保存结果。')
@@ -696,8 +704,10 @@ async function refreshSalesChoices(){
     tableData.value=lines
   }
   if(customerId.value && !customers.value.some(c=>c.id===customerId.value))handleClearCustomer()
-  for(const row of tableData.value){
-    if(row.warehouse && !warehouseOptions.value.some(w=>w.value===row.warehouse))row.warehouse=''
+  if (!sourceOrder.value) {
+    for (const row of tableData.value) {
+      if (row.warehouse && !warehouseNames.value.has(row.warehouse)) row.warehouse = ''
+    }
   }
 }
 watch(()=>headerForm.frame, (frame)=>{

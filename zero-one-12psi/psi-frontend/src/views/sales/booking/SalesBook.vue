@@ -1,5 +1,5 @@
 <template>
-  <section class="sales-entry page-container" aria-label="销售订单录入">
+  <section ref="entry" class="sales-entry page-container" aria-label="销售订单录入">
     <div class="panel">
       <div ref="orderHeader" class="section-title">
         <h3>订单信息</h3>
@@ -25,7 +25,7 @@
         <el-button link @click="loadChoices()">重新加载客户和仓库</el-button>
       </el-alert>
       <div class="header-form">
-        <label
+        <SalesField tag="label" :message="attempted ? headerIssues.customer : undefined"
           ><span>客户 <small v-if="!locked && !customer">必选</small></span>
           <el-input
             class="customer-select"
@@ -37,25 +37,26 @@
             @keydown.enter="showCustomers = true"
             :suffix-icon="ArrowDown"
           />
-        </label>
-        <label
+        </SalesField>
+        <SalesField tag="label" :message="attempted ? headerIssues.date : undefined"
           >单据日期
           <el-date-picker
             v-model="date"
+            :automatic-dropdown="!attempted || !headerIssues.date"
             :disabled="locked"
             value-format="YYYY-MM-DD"
             placeholder="请选择日期"
             style="width: 100%"
           />
-        </label>
-        <label
+        </SalesField>
+        <SalesField tag="label" :message="attempted ? headerIssues.number : undefined"
           >订单编号
           <el-input
             readonly :title="number" :model-value="number"
             maxlength="32"
             placeholder="自动生成"
           />
-        </label>
+        </SalesField>
       </div>
       <OrderFulfillment
         v-if="approved && id && !loadError"
@@ -123,13 +124,13 @@
       />
       <div v-else v-show="!approved || showOrderLines" class="line-grid">
         <article v-for="(line, i) in lines" :key="line.key" class="sale-line">
-          <div class="product">
+          <SalesField :message="lineErrors[i]?.product" class="product">
             <strong>{{ i + 1 }}. {{ line.productName }}</strong>
             <small>{{
               [line.productCode, line.spec, line.attr, line.unit].filter(Boolean).join(' · ')
             }}</small>
-          </div>
-          <label class="warehouse"
+          </SalesField>
+          <SalesField tag="label" :message="lineErrors[i]?.warehouse" class="warehouse"
             >发货方式
             <span v-if="approved">{{ line.warehouse ? line.warehouseName || warehouseLabel(line.warehouse) : '按库存自动配货' }}</span>
             <el-select-v2
@@ -144,8 +145,8 @@
               aria-label="销售仓库"
               :loading="choiceLoading"
             />
-          </label>
-          <label
+          </SalesField>
+          <SalesField tag="label" :message="lineErrors[i]?.price"
             >单价（元）
             <el-input-number
               v-model="line.price"
@@ -156,8 +157,8 @@
               aria-label="单价"
               @change="value => { if (value) line.price = Number(value.toFixed(4)) }"
             />
-          </label>
-          <label
+          </SalesField>
+          <SalesField tag="label" :message="lineErrors[i]?.quantity"
             >订购数量
             <el-input-number
               v-model="line.quantity"
@@ -168,8 +169,8 @@
               aria-label="订购数量"
               @change="value => { if (value) line.quantity = Number(value.toFixed(4)) }"
             />
-          </label>
-          <label v-if="columns.includes('税率') || line.taxRate" class="line-tax"
+          </SalesField>
+          <SalesField tag="label" :message="lineErrors[i]?.taxRate" v-if="columns.includes('税率') || line.taxRate || lineErrors[i]?.taxRate" class="line-tax"
             >税率 %
             <el-input-number
               v-model="line.taxRate"
@@ -180,7 +181,7 @@
               :controls="false"
               aria-label="税率"
             />
-          </label>
+          </SalesField>
           <div class="line-total">
             价税合计（元）<strong>{{ money(totals[i].total) }}</strong>
           </div>
@@ -202,11 +203,11 @@
           </div>
           <div
             class="line-extras"
-            v-if="columns.some((c) => !approved || c !== '行备注') || line.discount || line.remark"
+            v-if="columns.some((c) => !approved || c !== '行备注') || line.discount || lineErrors[i]?.discount || line.remark"
           >
             <span v-if="columns.includes('未税金额')">未税 {{ money(totals[i].amount) }}</span>
             <span v-if="columns.includes('税额')">税额 {{ money(totals[i].taxAmount) }}</span>
-            <label v-if="columns.includes('折扣率') || line.discount"
+            <SalesField tag="label" :message="lineErrors[i]?.discount" v-if="columns.includes('折扣率') || line.discount || lineErrors[i]?.discount"
               >折扣率 %
               <el-input-number
                 v-model="line.discount"
@@ -217,7 +218,7 @@
                 :readonly="locked"
                 aria-label="折扣率"
               />
-            </label>
+            </SalesField>
             <el-input
               v-if="(!approved && columns.includes('行备注')) || line.remark"
               v-model="line.remark"
@@ -229,8 +230,10 @@
         </article>
       </div>
     </div>
-    <details v-show="lines.length" class="panel order-details" :open="footer.arrival.slice(0, 10) < date">
+    <details ref="extras" v-show="lines.length" class="panel order-details"
+      :class="{ 'field-error': attempted && footerIssue }" :open="!!footerIssue">
       <summary>交货日期、物流与备注<span>{{ footer.arrival.slice(0, 10) }}</span></summary>
+      <div v-if="attempted && footerIssue" class="error" role="alert">{{ footerIssue }}</div>
       <DocumentForm
         ref="documentFormRef"
         :key="footerKey"
@@ -258,7 +261,7 @@
       <el-button
         v-if="!approved && (!id || dirty)"
         type="primary"
-        :disabled="locked || !!issue"
+        :disabled="locked || choiceLoading || !!choiceError"
         :loading="saving"
         @click="save"
       >
@@ -313,6 +316,8 @@ import DocumentForm from '@/components/documentform/DocumentForm.vue'
 import OperationPopTable from '@/components/operationpoptable/OperationPopTable.vue'
 import SalesCustomerPicker from '../SalesCustomerPicker.vue'
 import OrderFulfillment from './OrderFulfillment.vue'
+import SalesField from './SalesField.vue'
+import { checkLine, focusSalesError } from './salesFields'
 import { usePageRevisit } from '@/composables/usePageRevisit'
 import { availability, useStockPlan, describePlan } from './stockPlan'
 import { orderAmounts, orderFooter, restoreOrderFooter, reviewedLines, orderProduct, type Product } from './orderEditor'
@@ -359,6 +364,9 @@ const optionalColumns = ['税率', '折扣率', '未税金额', '税额', '行�
 const columns = ref<string[]>([])
 const documentFormRef = ref<InstanceType<typeof DocumentForm>>()
 const orderHeader = ref<HTMLElement>()
+const entry = ref<HTMLElement>()
+const extras = ref<HTMLDetailsElement>()
+const attempted = ref(false)
 const footerKey = ref(0)
 const today = () => {
   const d = new Date()
@@ -447,32 +455,31 @@ const commonWarehouse = computed(() => {
   const first = lines.value[0]?.warehouse
   return first && lines.value.every((l) => l.warehouse === first) ? first : undefined
 })
-const warehouseLabel = (id: string) =>
-  warehouseOptions.value.find((w) => w.value === id)?.label || '仓库不可用'
+const warehouseNames = computed(() => new Map(warehouseOptions.value.map(w => [w.value, w.label])))
+const warehouseLabel = (id: string) => warehouseNames.value.get(id) || '仓库不可用'
+const customerIds = computed(() => new Set(customers.value.map(c => c.id)))
+const headerIssues = computed(() => ({
+  customer: customerIds.value.has(customer.value) ? '' : '请选择可用的客户',
+  date: date.value ? '' : '请选择单据日期',
+  number: number.value.trim() ? '' : '订单编号未生成，请重新开单'
+}))
+const footerIssue = computed(() => {
+  if (date.value && footer.value.arrival.slice(0, 10) < date.value) return '交货日期不能早于订单日期。'
+  return footer.value.pending ? '附件上传未完成，请重试或移除。' : ''
+})
+const lineIssues = computed(() => lines.value.map(row => checkLine(row, warehouseNames.value, 'booking')))
+const lineErrors = computed(() => attempted.value ? lineIssues.value : [])
+watch(() => lines.value.length, count => { if (!count) attempted.value = false })
 const issue = computed(() => {
   if (loadError.value) return '请先重新读取订单。'
   if (choiceLoading.value) return '正在读取客户和仓库…'
   if (choiceError.value) return '请先重新加载客户和仓库。'
-  if (!customer.value || !customers.value.some((c) => c.id === customer.value))
+  if (headerIssues.value.customer)
     return lines.value.length ? '商品已添加，请选择客户后保存。' : '请先选择客户，再添加要销售的商品。'
   if (!lines.value.length) return '点击“添加商品”，可以一次选择多种商品。'
-  if (!date.value || !number.value.trim()) return '请填写单据日期和订单编号。'
-  if (footer.value.arrival.slice(0, 10) < date.value) return '交货日期不能早于订单日期。'
-  if (footer.value.pending) return '附件上传未完成，请重试或移除。'
-  const warehouses = new Set(warehouseOptions.value.map((w) => w.value))
-  const count = lines.value.filter((row) => row.warehouse && !warehouses.has(row.warehouse)).length
-  if (count) return '还有 ' + count + ' 行指定仓库已失效，请清空后自动配货或重新选择。'
-  const i = lines.value.findIndex(
-    (l) =>
-      !l.goodsId ||
-      !l.unit ||
-      !Number.isFinite(l.price) ||
-      !Number.isFinite(l.quantity) ||
-      l.quantity <= 0 ||
-      !Number.isFinite(l.taxRate) ||
-      !Number.isFinite(l.discount)
-  )
-  return i < 0 ? '' : '请核对第 ' + (i + 1) + ' 行的商品、单位、单价、数量和税率。'
+  if (headerIssues.value.date || headerIssues.value.number) return headerIssues.value.date || headerIssues.value.number
+  const i = lineIssues.value.findIndex(errors => Object.keys(errors).length)
+  return i < 0 ? footerIssue.value : '第 ' + (i + 1) + ' 行' + Object.values(lineIssues.value[i])[0]
 })
 const hint = computed(() => {
   if (loading.value) return '正在读取订单…'
@@ -503,7 +510,7 @@ function addProducts(products: Product[]) {
   showProducts.value = false
 }
 function applyWarehouse(value: string) {
-  if (!locked.value && (!value || warehouseOptions.value.some((w) => w.value === value)))
+  if (!locked.value && (!value || warehouseNames.value.has(value)))
     lines.value.forEach((l) => (l.warehouse = value || ''))
 }
 function applyTax() {
@@ -511,7 +518,15 @@ function applyTax() {
   showTax.value = false
 }
 async function save() {
-  if (locked.value || issue.value) return
+  if (locked.value || choiceLoading.value || choiceError.value) return
+  if (issue.value) {
+    attempted.value = true
+    error.value = ''
+    if (footerIssue.value && extras.value) extras.value.open = true
+    await focusSalesError(entry.value)
+    return
+  }
+  attempted.value = false
   saving.value = true
   error.value = ''
   try {
@@ -600,6 +615,7 @@ async function newOrder() {
     loadError.value =
       ''
   lines.value = []
+  attempted.value = false
   date.value = today()
   number.value = newNumber()
   approved.value = false
@@ -742,6 +758,7 @@ small,
   box-shadow: none;
 }
 .order-details { padding-block: 14px; }
+.order-details.field-error { border-color: var(--el-color-danger); }
 .order-details summary { cursor: pointer; font-size: 14px; font-weight: 600; }
 .order-details summary span { margin-left: 12px; font-size:13px; font-weight:400; color:var(--el-text-color-regular); }
 .order-details[open] summary { margin-bottom: 14px; }

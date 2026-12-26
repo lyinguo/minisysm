@@ -3,7 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { defineComponent, reactive } from 'vue'
-import ElementPlus, { ElTreeSelect } from 'element-plus'
+import ElementPlus, { ElTreeSelect, ElSelectV2 } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import SalesOrder from './SalesOrder.vue'
 
@@ -79,6 +79,8 @@ describe('direct sales entry', () => {
     user.user = {id: 'staff', username: 'staff', roles: ['ROLE_STAFF']}
     const wrapper = mount(SalesOrder, {global: {plugins: [pinia, router, ElementPlus], stubs: {DocumentForm: Form}}})
     const oldScroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollTo')
+    const oldView = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView')
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {value: vi.fn(), configurable: true})
     // jsdom does not implement scrolling. Element Plus scrolls the table to the newly added row.
     const scrollTo = vi.fn()
     Object.defineProperty(HTMLElement.prototype, 'scrollTo', {value: scrollTo, configurable: true})
@@ -93,10 +95,29 @@ describe('direct sales entry', () => {
       wrapper.getComponent({name: 'OperationPopTable'}).vm.$emit('confirm', [{id: 'p', name: '测试商品', unit: '个', salePrice: 10}])
       await flushPromises()
       expect(wrapper.get('.sale-checkout').text()).toContain('商品已添加，请选择客户')
-      expect(wrapper.get('.sale-checkout .el-button--primary').attributes('disabled')).toBeDefined()
+      const save = wrapper.get('.sale-checkout .el-button--primary')
+      expect(save.attributes('disabled')).toBeUndefined()
       expect(scrollTo).toHaveBeenCalled()
+      const focus = vi.spyOn(wrapper.get<HTMLInputElement>('.customer-select input').element, 'focus')
+      await save.trigger('click')
+      await flushPromises()
+      expect(focus).toHaveBeenCalled()
+      expect(wrapper.find('.header-form .is-error').exists()).toBe(true)
+      expect(wrapper.get('.sale-warehouse .field-error').text()).toContain('请选择发货仓库')
+      wrapper.get('.dispatch').getComponent(ElSelectV2).vm.$emit('change', 'room')
+      await flushPromises()
+      expect(wrapper.find('.sale-warehouse .field-error').exists()).toBe(false)
+      await wrapper.findAll('button').find(button => button.text() === '继续添加商品')!.trigger('click')
+      wrapper.getComponent({name: 'OperationPopTable'}).vm.$emit('confirm', [{id: 'b', name: '第二件', unit: '个', batch: 1, serial: 1}])
+      await flushPromises()
+      expect(wrapper.findAll('.sale-warehouse .field-error')).toHaveLength(0)
+      expect(wrapper.get('.sale-lines').text()).toContain('请填写实际出库批次号')
+      expect(wrapper.get('.sale-lines').text()).toContain('请选择批次生产日期')
+      expect(wrapper.get('.sale-lines').text()).toContain('请填写出库序列号')
     } finally {
       wrapper.unmount()
+      if (oldView) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', oldView)
+      else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
       if (oldScroll) Object.defineProperty(HTMLElement.prototype, 'scrollTo', oldScroll)
       else Reflect.deleteProperty(HTMLElement.prototype, 'scrollTo')
     }

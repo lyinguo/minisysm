@@ -227,7 +227,7 @@ import {
 } from '@/utils/formValidation'
 import { storeToRefs } from 'pinia'
 import { usePurchaseStore, type PurchaseItem } from '../../stores/purchase'
-import { ElMessage, type FormInstance } from 'element-plus'
+import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import { ArrowDown } from '@element-plus/icons-vue'
 import Logistics from '@/components/lib/Logistics.vue'
 import PeopleList from '@/components/goodSearchConpoent/PeopleList.vue'
@@ -266,6 +266,7 @@ const props = defineProps({
   optionalFields: { type: Array as PropType<string[]>, default: () => [] },
   readonlyFields: { type: Array as PropType<string[]>, default: () => [] },
   computedAmounts: { type: Boolean, default: false },
+  settlementLimit: { type: Number, default: undefined },
   amountPrecision: { type: Number, default: 2 },
   amount: { type: Number, default: undefined },
   fields: {
@@ -355,7 +356,33 @@ const rules = reactive({
   settlementAccount: [{ required: true, message: '请选择结算账户', trigger: 'change' }]
 })
 
-const effectiveRules = computed(() => Object.fromEntries(Object.entries(rules).map(([field, value]) => [field, props.optionalFields.includes(field) ? [] : value])))
+// Only forms that supply the actual bill total opt into settlement checks.
+// Keep blank optional fields available for an unpaid sale or purchase.
+const checkAmounts = computed(() => props.settlementLimit !== undefined)
+const effectiveRules = computed<FormRules>(() => {
+  const result: FormRules = {}
+  for (const [field, required] of Object.entries(rules)) {
+    result[field] = props.optionalFields.includes(field) ? [] : required
+  }
+  if (checkAmounts.value) {
+    const names = { receivedAmount: '实收金额', paidAmount: '实付金额', documentFee: '单据费用' }
+    for (const [field, name] of Object.entries(names)) {
+      result[field] = [...(props.optionalFields.includes(field) ? [] : rules[field as keyof typeof names]), {
+        trigger: ['blur', 'change'],
+        validator: (_rule, value, done) => {
+          const input = String(value ?? '').trim()
+          if (!input) return done()
+          if (!/^\d{1,12}(?:\.\d{0,4})?$/.test(input))
+            return done(new Error(name + '须为非负数，最多 12 位整数、4 位小数'))
+          if (field !== 'documentFee' && Number(input) > Number(props.settlementLimit))
+            return done(new Error(name + '不能超过价税合计 ' + props.settlementLimit + ' 元'))
+          done()
+        }
+      }]
+    }
+  }
+  return result
+})
 
 // 上传配置
 const uploadAction = '/api/upload'

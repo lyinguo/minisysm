@@ -105,7 +105,7 @@
         {{ extrasOpen ? '收起' : '填写' }}付款、费用和备注（选填）<span v-if="Number(paid)"> · 本次实付 {{ paid }} 元</span>
       </el-button>
       <DocumentForm v-if="extrasUsed" v-show="extrasOpen" ref="documentFormRef" :fields="purchaseOrderFields" :amount="documentNetAmount"
-        :amount-precision="4" :computed-amounts="true" :disabled="savingPurchase"
+        :amount-precision="4" :computed-amounts="true" :settlement-limit="totalSum" :disabled="savingPurchase"
         :optional-fields="optionalFields" />
     </section>
     <footer v-if="hasProducts" class="entry-next">
