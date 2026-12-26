@@ -95,6 +95,38 @@ describe('收款单明确业务流', () => {
       expect(api.settle).not.toHaveBeenCalled()
     } finally { wrapper.unmount() }
   })
+  it('新建草稿金额留空，缺项逐行标记并将焦点移到首个未填字段', async () => {
+    const { wrapper } = await render('')
+    try {
+      await click(wrapper, '新建收款草稿')
+      await click(wrapper, '添加账户明细')
+      const editor = wrapper.get('.settlement-fields')
+      const numbers = editor.findAllComponents(ElInputNumber)
+      expect(numbers.map((input: { props(key: string): unknown }) => input.props('modelValue'))).toEqual([undefined, undefined])
+      const focus = vi.spyOn(editor.get<HTMLInputElement>('.el-form .el-select input').element, 'focus')
+      await click(wrapper, '保存收款草稿')
+      expect(focus).toHaveBeenCalled()
+      expect(editor.get('.el-form-item.cash-error').text()).toContain('请选择客户')
+      expect(editor.findAll('.cash-error')).toHaveLength(5)
+      const selects = editor.findAllComponents(ElSelect)
+      selects[0].vm.$emit('update:modelValue', 'partner')
+      selects[1].vm.$emit('update:modelValue', 'first-account')
+      numbers[0].vm.$emit('update:modelValue', 10)
+      numbers[1].vm.$emit('update:modelValue', -1)
+      await flushPromises()
+      expect(editor.findAll('.cash-error')).toHaveLength(2)
+      await click(wrapper, '保存收款草稿')
+      expect(api.save).not.toHaveBeenCalled()
+      selects[2].vm.$emit('update:modelValue', 'second-account')
+      numbers[1].vm.$emit('update:modelValue', 25)
+      await flushPromises()
+      expect(editor.find('.cash-error').exists()).toBe(false)
+      expect(wrapper.text()).toContain('实际收款合计：35.0000')
+      await click(wrapper, '保存收款草稿')
+      expect(api.save).toHaveBeenCalledOnce()
+      expect(api.settle).not.toHaveBeenCalled()
+    } finally { wrapper.unmount() }
+  })
   it('刷新按实际ID重开，不新增；保存稳定明细ID及已读版本', async () => {
     const { wrapper } = await render()
     try { expect(api.document).toHaveBeenCalledWith(id);await click(wrapper, '保存草稿修改');expect(api.save).toHaveBeenCalledWith(id, expect.objectContaining({ version, details: [expect.objectContaining({ id: 'line', pid: id, account: 'account', amount: 954, data: '' })] }));expect(api.save.mock.calls[0][1].details[0]).not.toHaveProperty('money');expect(api.settle).not.toHaveBeenCalled() } finally { wrapper.unmount() }

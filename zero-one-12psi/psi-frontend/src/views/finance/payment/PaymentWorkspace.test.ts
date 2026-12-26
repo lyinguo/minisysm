@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import ElementPlus, { ElMessageBox } from 'element-plus'
+import ElementPlus, { ElMessageBox, ElInputNumber, ElSelect } from 'element-plus'
 const api = vi.hoisted(() => ({ list: vi.fn(), document: vi.fn(), options: vi.fn(), save: vi.fn(), preview: vi.fn(), settle: vi.fn(), remove: vi.fn(), export: vi.fn() }))
 vi.mock('@/apis/finance/paymentWorkflow', () => ({ paymentWorkflow: api }))
 import Workspace from './PaymentWorkspace.vue'
@@ -46,6 +46,50 @@ describe('付款单明确业务流', () => {
       await click(wrapper, '确认付款并核销')
       expect(primary()).toEqual(['返回采购单'])
       expect(wrapper.get('.settlement-actions [role="status"]').text()).toContain('已核销')
+    } finally { wrapper.unmount() }
+  })
+  it('新建草稿金额留空，缺项逐行标记并将焦点移到首个未填字段', async () => {
+    const { wrapper } = await render('')
+    try {
+      await click(wrapper, '新建付款草稿')
+      await click(wrapper, '添加账户明细')
+      const editor = wrapper.get('.settlement-fields')
+      const numbers = editor.findAllComponents(ElInputNumber)
+      expect(numbers.map((input: { props(key: string): unknown }) => input.props('modelValue'))).toEqual([undefined, undefined])
+      const focus = vi.spyOn(editor.get<HTMLInputElement>('.el-form .el-select input').element, 'focus')
+      await click(wrapper, '保存付款草稿')
+      expect(focus).toHaveBeenCalled()
+      expect(editor.get('.el-form-item.cash-error').text()).toContain('请选择供应商')
+      expect(editor.findAll('.cash-error')).toHaveLength(5)
+      const selects = editor.findAllComponents(ElSelect)
+      selects[0].vm.$emit('update:modelValue', 'partner')
+      selects[1].vm.$emit('update:modelValue', 'first-account')
+      numbers[0].vm.$emit('update:modelValue', 10)
+      numbers[1].vm.$emit('update:modelValue', -1)
+      await flushPromises()
+      expect(editor.findAll('.cash-error')).toHaveLength(2)
+      await click(wrapper, '保存付款草稿')
+      expect(api.save).not.toHaveBeenCalled()
+      selects[2].vm.$emit('update:modelValue', 'second-account')
+      numbers[1].vm.$emit('update:modelValue', 25)
+      await flushPromises()
+      expect(editor.find('.cash-error').exists()).toBe(false)
+      expect(wrapper.text()).toContain('实际付款合计：35.0000')
+      await click(wrapper, '保存付款草稿')
+      expect(api.save).toHaveBeenCalledOnce()
+      expect(api.settle).not.toHaveBeenCalled()
+    } finally { wrapper.unmount() }
+  })
+  it('切换到不可访问的付款单时，不能继续审核上一单', async () => {
+    const { wrapper, router } = await render()
+    try {
+      await click(wrapper, '核对结算方案')
+      api.document.mockRejectedValueOnce(new Error('无法查看该付款单'))
+      await router.push('/payment-order-report?payment=blocked')
+      await flushPromises()
+      expect(wrapper.text()).toContain('无法查看该付款单')
+      expect(wrapper.find('.settlement-actions').exists()).toBe(false)
+      expect(api.settle).not.toHaveBeenCalled()
     } finally { wrapper.unmount() }
   })
   it('刷新按实际ID重开，不新增；保存稳定明细ID及已读版本', async () => {
