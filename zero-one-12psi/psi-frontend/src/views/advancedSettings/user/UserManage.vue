@@ -47,7 +47,9 @@
     />
 
     <!-- 用户详情/新增对话框 -->
-    <el-dialog v-model="dialogVisible" :title="dialogTitle" width="520px" :close-on-click-modal="false">
+    <el-dialog v-model="dialogVisible" :title="dialogTitle" width="min(520px, 94vw)" :close-on-click-modal="false">
+      <el-alert v-if="form.id && !form.roleId && !isEditingSelf" type="warning"
+        title="请先核实岗位，再选择有效角色。保存后才会变更权限。" :closable="false" />
       <el-form :model="form" :rules="rules" ref="formRef" label-width="100px">
         <el-form-item label="用户名称" prop="name">
           <el-input v-model="form.name" placeholder="请输入用户名称" />
@@ -392,7 +394,8 @@ const openDialogForEdit = (row: any) => {
         id: row.id,
         name: d.name || '',
         orgId: d.frame || '',
-        roleId: d.role || '',
+        roleId: String(d.role) === '0' || roleNameList.value.some(r => String(r.id) === String(d.role))
+          ? String(d.role) : '',
         username: d.user || '',
         tel: d.tel || '',
         pwd: '',
@@ -523,6 +526,8 @@ const handleAvatarUpload = async (options: UploadRequestOptions) => {
 onMounted(() => {
   // 先加载组织树和角色列表，然后加载用户列表
   Promise.all([fetchOrgTree(), fetchRoleNames()]).then(() => {
+    const reviewId = router.currentRoute?.value.query.reviewRole
+    if (typeof reviewId === 'string' && reviewId) openDialogForEdit({ id: reviewId })
     fetchUsers(1)
   })
 })

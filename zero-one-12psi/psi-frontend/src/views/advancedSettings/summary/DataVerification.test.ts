@@ -1,10 +1,13 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import ElementPlus from 'element-plus'
 import routes from '@/router/main/sysparams'
 import warehouseReports from '@/router/main/report'
 import DataVerification from './DataVerification.vue'
+
+const { get } = vi.hoisted(() => ({ get: vi.fn() }))
+vi.mock('@/plugins/http', () => ({ useHttp: () => ({ get }) }))
 
 describe('legacy data verification menu', () => {
   it('resolves the real menu URL and navigates to an implemented reconciliation report', async () => {
@@ -24,9 +27,31 @@ describe('legacy data verification menu', () => {
     expect(resolved.name).toBe('SystemSummary')
     expect(resolved.meta.label).toBe('数据核准')
     await router.push('/system/summary')
+    get
+      .mockResolvedValueOnce({
+        code: 10000,
+        data: {
+          total: 1,
+          rows: [{ subject: '库存', recordId: 'QA-TEST', label: '测试商品', reason: '仓库失联' }]
+        }
+      })
+      .mockRejectedValueOnce(new Error('unavailable'))
     const wrapper = mount(DataVerification, { global: { plugins: [router, ElementPlus] } })
     try {
-      expect(wrapper.text()).toContain('全量成本重算尚未接入')
+      await flushPromises()
+      expect(get).toHaveBeenCalledWith('/homepage/system/reconciliation', {
+        kind: 'stock',
+        page: 1
+      })
+      expect(wrapper.text()).toContain('仓库失联')
+      expect(wrapper.text()).toContain('不会改写')
+      await wrapper
+        .findAll('button')
+        .find((b) => b.text() === '重新核对')!
+        .trigger('click')
+      await flushPromises()
+      expect(wrapper.text()).toContain('未完成核对')
+      expect(wrapper.text()).not.toContain('仓库失联')
       await wrapper
         .findAll('button')
         .find((button) => button.text() === '查看库存余额')!
