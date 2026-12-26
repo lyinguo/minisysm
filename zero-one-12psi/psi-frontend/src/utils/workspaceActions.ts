@@ -43,3 +43,34 @@ export function actionsFor(paths: ReadonlySet<string>) {
 export function actionWords(path: string) {
   return actions.filter(action => action.path === path).map(action => action.title + ' ' + action.words).join(' ')
 }
+
+// Each item opens a workspace, never a posting action. A linked draft keeps its source context.
+const desks = {
+  采购: [
+    ['/purchase-booking', '先订货'], ['/purchase-booking-report', '按订单收货'],
+    ['/purchase-order', '无订单进货'], ['/purchase-order-report', '查入库与付款'],
+    ['/purchase-return', '退给供应商'], ['/purchase-return-report', '查退货进度']
+  ],
+  销售: [
+    ['/sales-booking', '客户订货'], ['/sales-booking-report', '按订单发货'],
+    ['/sales-order', '无订单卖货'], ['/sales-order-report', '查出库与收款'],
+    ['/sales-return', '客户退货'], ['/sales-return-report', '查退货进度']
+  ],
+  仓库: [
+    ['/inventory-query', '查库存'], ['/transfer-order', '跨仓调拨'],
+    ['/transfer-order-report', '查调拨进度'], ['/inventory-check', '盘点'],
+    ['/other-inbound', '其他入库'], ['/other-outbound', '其他出库']
+  ],
+  资金: [
+    ['/receipt-order', '客户回款'], ['/payment-order', '供应商付款'],
+    ['/writeoff-order-report', '查核销记录'], ['/purchase-sales-invoice', '登记发票'],
+    ['/purchase-sales-invoice-report', '查发票']
+  ]
+}
+
+export function deskLinks(current: string, allowed: ReadonlySet<string>) {
+  const desk = Object.values(desks).find(items => items.some(([path]) => path === current))
+  if (!desk || !allowed.has(current)) return []
+  const links = desk.filter(([path]) => allowed.has(path)).map(([path, label]) => ({ path, label }))
+  return links.length > 1 ? links : []
+}

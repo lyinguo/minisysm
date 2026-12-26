@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { QuestionFilled, Calendar, List, Tickets } from '@element-plus/icons-vue'
 import LogisticsArt from './LogisticsArt.vue'
 import { relatedAction } from '@/utils/workflowGuide'
+import { deskLinks } from '@/utils/workspaceActions'
 import { pageLabel } from '@/utils/documentTasks'
 import { navigationEntries, usageGuide } from '@/utils/workspaceNavigation'
 import { useUserStore } from '@/stores/user'
@@ -23,9 +24,12 @@ const entries = computed(() =>
     return match.matched.length > 0 && match.name !== 'NotFound'
   })
 )
-const relatedPage = computed(() =>
-  relatedAction(route.path, new Set(entries.value.map(entry => entry.path)))
-)
+const allowed = computed(() => new Set(entries.value.map(entry => entry.path)))
+const links = computed(() => Object.keys(route.query).length ? [] : deskLinks(route.path, allowed.value))
+const relatedPage = computed(() => {
+  const action = relatedAction(route.path, allowed.value)
+  return links.value.some(item => item.path === action?.path) ? undefined : action
+})
 const nextAction = computed(() => {
   if (Object.keys(route.query).length) return
   const options: Record<string, { path: string; label: string }> = {
@@ -88,6 +92,13 @@ watch(
         >
       </div>
     </div>
+    <nav v-if="links.length" class="desk-links" aria-label="切换业务办理方式">
+      <button v-for="item in links" :key="item.path" type="button"
+        :aria-current="route.path === item.path ? 'page' : undefined"
+        :disabled="route.path === item.path" @click="router.push(item.path)">
+        {{ item.label }}
+      </button>
+    </nav>
     <div v-if="open" id="page-operation-guide" class="page-guide__instructions">
       <ol>
         <li v-for="step in guide.steps" :key="step">{{ step }}</li>
@@ -97,6 +108,36 @@ watch(
   </section>
 </template>
 <style scoped>
+.desk-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 10px;
+  padding: 4px;
+  background: var(--el-fill-color-light);
+  border-radius: 10px;
+}
+.desk-links button {
+  flex: 1 0 auto;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 7px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+  background: transparent;
+  cursor: pointer;
+}
+.desk-links button:hover, .desk-links button:focus-visible {
+  color: var(--el-color-primary);
+  background: var(--el-bg-color);
+}
+.desk-links [aria-current="page"], .desk-links button:disabled {
+  background: var(--el-color-primary);
+  color: white;
+  font-weight: 600;
+  cursor: default;
+}
 .page-guide {
   flex: none;
   padding: 22px var(--psi-gutter) 0;

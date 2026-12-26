@@ -3,10 +3,18 @@ import { navigationEntries, sidebarGroups, usageGuide } from './workspaceNavigat
 import routes from '@/router/main'
 import { relatedAction } from './workflowGuide'
 import { documentTask, matchingEntries, pageLabel } from './documentTasks'
-import { actionsFor } from './workspaceActions'
+import { actionsFor, deskLinks } from './workspaceActions'
 import type { Menu } from '@/apis/login/type'
 
 describe('workspace navigation', () => {
+  it('keeps a single permitted workspace, without inventing an action or a source', () => {
+    const allowed = new Set(['/purchase-booking', '/purchase-order-report', '/sales-order'])
+    expect(deskLinks('/purchase-booking', allowed).map(item => item.path))
+      .toEqual(['/purchase-booking', '/purchase-order-report'])
+    expect(deskLinks('/purchase-order', allowed)).toEqual([])
+    expect(deskLinks('/sales-order', allowed)).toEqual([])
+    expect(deskLinks('/unknown', allowed)).toEqual([])
+  })
   it('offers only permitted actions and distinguishes an existing order from a direct purchase', () => {
     const routes = new Set(['/purchase-order', '/purchase-booking-report'])
     const choices = actionsFor(routes)
