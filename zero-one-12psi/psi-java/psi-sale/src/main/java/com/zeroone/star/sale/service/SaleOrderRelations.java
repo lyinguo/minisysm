@@ -6,6 +6,7 @@ import com.zeroone.star.project.dto.j4.sale.SaleDTO;
 import com.zeroone.star.project.dto.j4.sale.SaleInfoDTO;
 import com.zeroone.star.project.dto.j4.sale.SaleOrderListDTO;
 import org.springframework.jdbc.core.JdbcTemplate;
+import com.zeroone.star.project.components.document.DocumentWriteGate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -201,11 +202,11 @@ public class SaleOrderRelations {
     }
     private void validateLine(SaleOrderInfoDTO line, String frame) {
         if(line==null || blank(line.getGoods()) || blank(line.getUnit()) ||
-            db.queryForList("SELECT id FROM goods WHERE id=? FOR UPDATE",line.getGoods()).size()!=1)
+            db.queryForList("SELECT id FROM goods WHERE id=? LOCK IN SHARE MODE",line.getGoods()).size()!=1)
             throw new IllegalArgumentException("商品或单位不存在，请重新选择商品");
         // An empty order warehouse defers allocation until the user creates the shipment.
         if(blank(line.getWarehouse())) line.setWarehouse("");
-        else if(db.queryForList("SELECT id FROM warehouse WHERE id=? AND (frame=? OR frame='0') AND TRIM(name)<>'' FOR UPDATE",line.getWarehouse(),frame).size()!=1)
+        else if(db.queryForList("SELECT id FROM warehouse WHERE id=? AND (frame=? OR frame='0') AND TRIM(name)<>'' LOCK IN SHARE MODE",line.getWarehouse(),frame).size()!=1)
             throw new IllegalArgumentException("请选择本组织或公共仓库");
         BigDecimal price=amount(line.getPrice(),4,"销售单价");
         BigDecimal nums=amount(line.getNums(),4,"销售数量");
@@ -220,7 +221,7 @@ public class SaleOrderRelations {
         line.setDiscount(discount);line.setDsc(dsc);line.setTotal(net);line.setTax(tax);line.setTat(tat);line.setTpt(net.add(tat));
     }
 
-    @Transactional(rollbackFor=Exception.class)
+    @Transactional(rollbackFor=Exception.class,isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public String save(SaleOrderListDTO order, boolean update) {
         UserDTO actor=access.authorize(update?"/sale/order/saleOrdersUpdate":"/sale/order/saleOrdersAdd");
         if(order==null || blank(order.getNumber()) || order.getNumber().trim().length()>32 || order.getTime()==null)
@@ -230,10 +231,9 @@ public class SaleOrderRelations {
         if(order.getArrival()==null)order.setArrival(order.getTime());
         if(order.getArrival().toLocalDate().isBefore(order.getTime().toLocalDate()))
             throw new IllegalArgumentException("交货日期不能早于订单日期");
-        // Acquire the exclusive scope lock directly. INSERT IGNORE plus a lock upgrade
-        // can deadlock two concurrent writers on the same existing primary key.
-        db.update("INSERT INTO psi_document_write_lock(scope) VALUES('sor') "
-                + "ON DUPLICATE KEY UPDATE scope='sor'");
+        boolean parallel=!update && DocumentWriteGate.generated(order.getNumber().trim());
+        if(parallel) DocumentWriteGate.newNumber(db,"sor",order.getNumber().trim());
+        else DocumentWriteGate.exclusive(db,"sor");
         String frame=actor.getFrameId(), id=update?order.getId():uid();
         if(update){
             List<Map<String,Object>> heads=db.queryForList("SELECT frame FROM sor WHERE id=? AND examine=0 AND state=0 FOR UPDATE",id);
@@ -245,10 +245,10 @@ public class SaleOrderRelations {
         }
         requireFrame(frame);
         if(!blank(order.getFrame()) && !frame.equals(order.getFrame()))throw new IllegalArgumentException("制单组织不一致");
-        if(db.queryForList("SELECT id FROM customer WHERE id=? AND (frame=? OR frame='0') FOR UPDATE",order.getCustomer(),frame).size()!=1)
+        if(db.queryForList("SELECT id FROM customer WHERE id=? AND (frame=? OR frame='0') LOCK IN SHARE MODE",order.getCustomer(),frame).size()!=1)
             throw new IllegalArgumentException("请重新选择本组织或公共客户");
         String number=order.getNumber().trim();
-        if(!db.queryForList("SELECT id FROM sor WHERE number=? AND id<>? FOR UPDATE",number,id).isEmpty())
+        if(!db.queryForList("SELECT id FROM sor WHERE number=? AND id<>?"+(parallel?"":" FOR UPDATE"),number,id).isEmpty())
             throw new IllegalArgumentException("销售订单编号已存在");
         BigDecimal total=BigDecimal.ZERO,actual=BigDecimal.ZERO;
         for(SaleOrderInfoDTO line:order.getItems()){

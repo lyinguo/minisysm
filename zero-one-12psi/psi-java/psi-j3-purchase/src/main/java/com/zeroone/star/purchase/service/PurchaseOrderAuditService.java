@@ -3,6 +3,7 @@ package com.zeroone.star.purchase.service;
 import com.zeroone.star.project.components.user.UserDTO;
 import com.zeroone.star.project.dto.j3.purchase.*;
 import org.springframework.jdbc.core.JdbcTemplate;
+import com.zeroone.star.project.components.document.DocumentWriteGate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
@@ -87,6 +88,10 @@ public class PurchaseOrderAuditService {
         List<Map<String,Object>> rows=new ArrayList<>();
         rows.addAll(db.queryForList("SELECT b.*,CAST(b.examine AS SIGNED) AS version_approval,CAST(b.state AS SIGNED) AS version_execution FROM bor b WHERE b.id=?"+suffix,id));
         rows.addAll(db.queryForList("SELECT * FROM bor_info WHERE pid=? ORDER BY id"+suffix,id));
+        return withHistory(id,rows,locked);
+    }
+    private String withHistory(String id,List<Map<String,Object>> rows,boolean locked){
+        String suffix=locked?" FOR UPDATE":"";
         rows.addAll(db.queryForList("SELECT id FROM record WHERE type='bor' AND source=? ORDER BY id"+suffix,id));
         rows.addAll(attachments.versionRows(id,locked));
         return digest(rows);
@@ -152,7 +157,7 @@ public class PurchaseOrderAuditService {
         PurchaseNoteAddDTO request=new PurchaseNoteAddDTO();request.setPurchaseNoteBuyDTO(header);List<PurchaseNoteInfoDTO> items=new ArrayList<>();
         for(Map<String,Object> row:lines){
             supply.require(frame,text(row.get("goods")),supplier);
-            if(db.queryForList("SELECT id FROM warehouse WHERE id=? AND (frame=? OR frame='0') FOR UPDATE",row.get("warehouse"),frame).size()!=1)throw new IllegalArgumentException("订单仓库不存在或与组织不一致");
+            if(db.queryForList("SELECT id FROM warehouse WHERE id=? AND (frame=? OR frame='0') LOCK IN SHARE MODE",row.get("warehouse"),frame).size()!=1)throw new IllegalArgumentException("订单仓库不存在或与组织不一致");
             if(text(row.get("unit")).isEmpty())throw new IllegalArgumentException("订单商品单位不能为空");
             if(!text(row.get("attr")).isEmpty() && !"0".equals(text(row.get("attr"))) && count("SELECT COUNT(*) FROM attr WHERE pid=? AND name=?",row.get("goods"),row.get("attr"))!=1)throw new IllegalArgumentException("订单商品辅助属性不存在");
             if(decimal(row.get("handle")).signum()!=0)throw new IllegalArgumentException("已有接收数量，不能作为未执行订单审核");
@@ -172,7 +177,12 @@ public class PurchaseOrderAuditService {
             || size<1 || size>200)throw new IllegalArgumentException("采购批次编号或拆单数量无效");
         List<String> numbers=new ArrayList<>(size);
         for(int i=1;i<=size;i++)numbers.add(size==1?number:number+String.format(Locale.ROOT,"-%03d",i));
-        lock();
+        boolean parallel=DocumentWriteGate.generated(number);
+        if(parallel) {
+            DocumentWriteGate.shared(db,"buy");
+            // Every supplier in a split shares the root, including a replay with a different size.
+            DocumentWriteGate.newNumber(db,"bor",number);
+        } else lock();
         // Check every actual number and the batch root in one locked read. A replay may
         // have a different supplier count, so also reject any existing numbered child.
         List<Object> args=new ArrayList<>(numbers);
@@ -181,13 +191,13 @@ public class PurchaseOrderAuditService {
         String pattern=number.replace("!","!!").replace("%","!%").replace("_","!_")+"-___";
         args.add(pattern);
         if(!db.queryForList("SELECT id FROM bor WHERE number IN ("+exact+") OR (number LIKE ? ESCAPE '!' "
-            +"AND RIGHT(number,3) REGEXP '^[0-9]{3}$') LIMIT 1 FOR UPDATE",args.toArray()).isEmpty())
+            +"AND RIGHT(number,3) REGEXP '^[0-9]{3}$') LIMIT 1"+(parallel?"":" FOR UPDATE"),args.toArray()).isEmpty())
             throw new IllegalArgumentException("本次采购编号已保存，请按编号查询原订单，不要重复开单");
         return numbers;
     }
     private void lock(){
         for(String scope:Arrays.asList("buy","bor")) {
-            db.update("INSERT INTO psi_document_write_lock(scope) VALUES(?) ON DUPLICATE KEY UPDATE scope=VALUES(scope)",scope);db.queryForObject("SELECT scope FROM psi_document_write_lock WHERE scope=? FOR UPDATE",String.class,scope);
+            DocumentWriteGate.exclusive(db,scope);
         }
     }
     /** Called inside the attachment mutation transaction; shares the same lock order as editing/audit. */
@@ -227,7 +237,7 @@ public class PurchaseOrderAuditService {
         db.update("INSERT INTO record(id,type,source,time,`user`,info) VALUES(?,'bor',?,NOW(),?,?)",uid(),request.getId(),actor.getId(),"修改采购订单 "+request.getNumber());
         db.update("INSERT INTO log(id,time,`user`,info) VALUES(?,NOW(),?,?)",uid(),actor.getId(),"修改采购订单 "+request.getNumber());
     }
-    @Transactional(rollbackFor=Exception.class)
+    @Transactional(rollbackFor=Exception.class,isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public List<String> audit(AuditRequestDTO request){
         UserDTO actor=access.authorize("/purchase-order/audit");
         if(request==null || request.getType()==null || (request.getType()!=0 && request.getType()!=1))throw new IllegalArgumentException("审核操作必须为1，反审核必须为0");
@@ -239,19 +249,25 @@ public class PurchaseOrderAuditService {
             expected=Collections.singletonMap(ids.get(0),request.getVersion());
         }
         if(expected==null || !expected.keySet().equals(new HashSet<>(ids)) || expected.values().stream().anyMatch(value->value==null || !value.matches("[0-9a-f]{64}")))throw new IllegalArgumentException("请刷新列表后核对全部选中订单，提交完整版本后再审核");
-        lock();
+        // Approval only changes these order rows. Undo also inspects downstream receipts.
+        if(request.getType()==1) {
+            DocumentWriteGate.shared(db,"buy");
+            DocumentWriteGate.shared(db,"bor");
+        } else lock();
         List<String> ordered=new ArrayList<>(ids);Collections.sort(ordered);
         for(String id:ordered){
-            List<Map<String,Object>> found=db.queryForList("SELECT b.*,CAST(b.examine AS SIGNED) AS approval_state,CAST(b.state AS SIGNED) AS execution_state FROM bor b WHERE b.id=? FOR UPDATE",id);
+            List<Map<String,Object>> found=db.queryForList("SELECT b.*,CAST(b.examine AS SIGNED) AS version_approval,CAST(b.state AS SIGNED) AS version_execution FROM bor b WHERE b.id=? FOR UPDATE",id);
             if(found.size()!=1)throw new IllegalArgumentException("采购订单不存在");
             Map<String,Object> head=found.get(0);access.requireFrame(actor,text(head.get("frame")));
-            if(!expected.get(id).equals(version(id,true)))throw new IllegalStateException(request.getVersion()!=null?"采购订单已变化，请关闭详情重新打开，核对后再审核":"选中订单已变化，请刷新列表重新核对；本次整批未处理");
-            if(head.get("approval_state")==null || integer(head.get("approval_state"))<0 || integer(head.get("approval_state"))>1 || head.get("execution_state")==null || integer(head.get("execution_state"))<0 || integer(head.get("execution_state"))>3)throw new IllegalArgumentException("采购订单状态异常，请先核对原始业务记录");
-            head.put("examine",integer(head.remove("approval_state")));head.put("state",integer(head.remove("execution_state")));
+            List<Map<String,Object>> lines=db.queryForList("SELECT * FROM bor_info WHERE pid=? ORDER BY id FOR UPDATE",id);
+            List<Map<String,Object>> snapshot=new ArrayList<>(found);
+            snapshot.addAll(lines);
+            if(!expected.get(id).equals(withHistory(id,snapshot,true)))throw new IllegalStateException(request.getVersion()!=null?"采购订单已变化，请关闭详情重新打开，核对后再审核":"选中订单已变化，请刷新列表重新核对；本次整批未处理");
+            if(head.get("version_approval")==null || integer(head.get("version_approval"))<0 || integer(head.get("version_approval"))>1 || head.get("version_execution")==null || integer(head.get("version_execution"))<0 || integer(head.get("version_execution"))>3)throw new IllegalArgumentException("采购订单状态异常，请先核对原始业务记录");
+            head.put("examine",integer(head.remove("version_approval")));head.put("state",integer(head.remove("version_execution")));
             if(integer(head.get("examine"))==request.getType())continue;
             if(integer(head.get("state"))!=0)throw new IllegalArgumentException("已接收或关闭的订单不能审核或反审核");
             if(count("SELECT COUNT(*) FROM period WHERE date>=DATE(?)",head.get("time"))>0)throw new IllegalArgumentException("订单日期已结账，不能改变审核状态");
-            List<Map<String,Object>> lines=db.queryForList("SELECT * FROM bor_info WHERE pid=? ORDER BY id FOR UPDATE",id);
             if(request.getType()==1)validate(head,lines);
             else {
                 if(!db.queryForList("SELECT id FROM buy WHERE source=? OR source=? FOR UPDATE",id,head.get("number")).isEmpty() || !db.queryForList("SELECT i.id FROM buy_info i JOIN bor_info o ON o.id=i.source WHERE o.pid=? FOR UPDATE",id).isEmpty() || lines.stream().anyMatch(row->decimal(row.get("handle")).signum()!=0))throw new IllegalArgumentException("订单已生成采购单或存在接收记录，不能反审核");

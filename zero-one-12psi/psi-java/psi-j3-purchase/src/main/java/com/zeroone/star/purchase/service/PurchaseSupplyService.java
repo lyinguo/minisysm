@@ -200,8 +200,9 @@ public class PurchaseSupplyService {
         db.update("INSERT INTO log(id,time,`user`,info) VALUES(?,NOW(),?,?)",UUID.randomUUID().toString().replace("-",""),actor.getId(),(enabled?"建立":"停用")+"商品供货关系，商品："+goods+"，供应商："+supplier);
     }
     public void require(String frame,String goods,String supplier) {
-        lock(frame);
-        if(db.queryForList("SELECT c.supplier FROM psi_goods_supplier c JOIN supplier s ON s.id=c.supplier WHERE c.frame=? AND c.goods=? AND c.supplier=? AND c.enabled=1 AND (s.frame=? OR s.frame='0') FOR UPDATE",frame,goods,supplier,frame).size()!=1)
+        // Protect the referenced link and supplier from changes until commit.
+        // Other orders reading the same active link can proceed concurrently.
+        if(db.queryForList("SELECT c.supplier FROM psi_goods_supplier c JOIN supplier s ON s.id=c.supplier WHERE c.frame=? AND c.goods=? AND c.supplier=? AND c.enabled=1 AND (s.frame=? OR s.frame='0') LOCK IN SHARE MODE",frame,goods,supplier,frame).size()!=1)
             throw new IllegalArgumentException("商品未建立有效供货关系，请先维护该商品的供货商后重试");
     }
 }

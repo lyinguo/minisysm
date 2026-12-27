@@ -4,6 +4,7 @@ import com.zeroone.star.project.components.user.UserDTO;
 import com.zeroone.star.project.dto.j4.sale.SaleDTO;
 import com.zeroone.star.project.dto.j4.sale.SaleInfoDTO;
 import org.springframework.jdbc.core.JdbcTemplate;
+import com.zeroone.star.project.components.document.DocumentWriteGate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import javax.annotation.PostConstruct;
@@ -79,7 +80,7 @@ public class SaleDraftService {
         if (id==null || id.trim().isEmpty() || db.queryForObject("SELECT COUNT(*) FROM `"+table+"` WHERE id=?",Integer.class,id)!=1)
             throw new IllegalArgumentException(label+"不存在，请重新选择");
     }
-    private void prepare(SaleDTO dto,UserDTO actor) {
+    private void prepare(SaleDTO dto,UserDTO actor,boolean parallel) {
         if (dto==null) throw new IllegalArgumentException("销售单不能为空");
         access.requireFrame(actor,dto.getFrame());
         reference("frame",dto.getFrame(),"组织",false);
@@ -92,7 +93,7 @@ public class SaleDraftService {
         String number=text(dto.getNumber()).trim();
         if (number.isEmpty() || number.length()>32) throw new IllegalArgumentException("单据编号须为1到32个字符");
         dto.setNumber(number);
-        if (!db.queryForList("SELECT id FROM sell WHERE number=? AND id<>? FOR UPDATE",number,text(dto.getId())).isEmpty())
+        if (!db.queryForList("SELECT id FROM sell WHERE number=? AND id<>?"+(parallel?"":" FOR UPDATE"),number,text(dto.getId())).isEmpty())
             throw new IllegalArgumentException("销售单编号已存在");
         if (Boolean.TRUE.equals(dto.getExamine()) || Boolean.TRUE.equals(dto.getCheck()) || (dto.getNucleus()!=null && dto.getNucleus()!=0)
                 || (dto.getInvoice()!=null && dto.getInvoice()!=0 && dto.getInvoice()!=3)) throw new IllegalArgumentException("保存不能设置审核、核对、核销或已开票状态");
@@ -139,7 +140,11 @@ public class SaleDraftService {
     @Transactional(rollbackFor=Exception.class)
     public void save(SaleDTO dto,boolean update) {
         UserDTO actor=access.authorize(update ? "/sale/form/updateSale" : "/sale/form/addSale");
-        lockWrites();
+        // Linked shipments reserve order quantities. Keep them and all edits exclusive.
+        boolean parallel=!update && dto!=null && !SaleOrderRelations.linked(dto.getSource())
+                && DocumentWriteGate.generated(text(dto.getNumber()).trim());
+        if(parallel) DocumentWriteGate.newNumber(db,"sell",dto.getNumber().trim());
+        else lockWrites();
         Map<String,Object> original=null;
         List<Map<String,Object>> previous=Collections.emptyList();
         if (update) {
@@ -156,7 +161,7 @@ public class SaleDraftService {
         } else {
             if (dto.getId()!=null && !dto.getId().isEmpty()) throw new IllegalArgumentException("新增销售单不能指定ID");
         }
-        prepare(dto,actor);
+        prepare(dto,actor,parallel);
         relations.validateSource(dto,original,previous);
         String id=update ? dto.getId() : uid();
         dto.setId(id);dto.setUser(update ? text(original.get("user")) : actor.getId());

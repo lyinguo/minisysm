@@ -50,8 +50,7 @@ public class SalePostingService {
             if(found.size()!=1) throw new IllegalArgumentException("销售单不存在");
             Map<String,Object> head=found.get(0);
             access.requireFrame(actor,s(head.get("frame")));
-            snapshots.require(id,expected.get(id));
-            List<Map<String,Object>> lines=db.queryForList("SELECT * FROM sell_info WHERE pid=? ORDER BY id FOR UPDATE",id);
+            List<Map<String,Object>> lines=snapshots.requireLocked(head,expected.get(id));
             boolean audited=n(head.get("examine"))==1;
             List<String> markers=db.queryForList("SELECT fingerprint FROM psi_sale_posting WHERE sale_id=? FOR UPDATE",String.class,id);
             if(audited==target) {

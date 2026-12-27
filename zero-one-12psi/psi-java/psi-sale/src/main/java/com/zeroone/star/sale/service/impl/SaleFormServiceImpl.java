@@ -121,7 +121,7 @@ public class SaleFormServiceImpl implements SaleFormService {
      * @param saleDTO 销售单数据
      */
 
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor=Exception.class,isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     @Override
     public void addSale(SaleDTO saleDTO) {
         saleDrafts.save(saleDTO, false);
@@ -195,7 +195,7 @@ public class SaleFormServiceImpl implements SaleFormService {
      * @return 核对/反核对个数
      */
 
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor=Exception.class,isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     @Override
     public Integer checkSales(com.zeroone.star.project.dto.j4.sale.SaleReviewCommand command, boolean check) {
         return saleChecks.check(command,check);

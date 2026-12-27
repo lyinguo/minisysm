@@ -54,6 +54,18 @@ class SplitSuite(BookingDraftSuite):
             assert self.split(body).get('code')!=10000 and self.count(body)==2
             self.unchanged();return ['Two actual same-batch concurrent requests persist exactly one complete group, repeat creates no extra drafts']
         self.case('split.concurrent_duplicate_atomic',concurrent_requests)
+        def mixed_replay():
+            self.setup()
+            body=self.body()
+            single=dict(body,number=body['number'].lower(),rows=body['rows'][:1])
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                results=list(pool.map(self.split,[body,single]))
+            winners=[r['data'] for r in results if r.get('code')==10000]
+            assert len(winners)==1 and self.count(body)==len(winners[0])
+            assert self.split(body).get('code')!=10000 and self.split(single).get('code')!=10000
+            self.unchanged()
+            return ['Concurrent single/split replay with a case variant commits only one complete purchase batch']
+        self.case('split.concurrent_root_and_children',mixed_replay)
         def auth():
             self.setup();role=self.success('POST','/role/add-role',dict(name='QA Split '+uuid.uuid4().hex[:8],data='',root='[]',auth='{}'));keyword=sql(self.state,'SELECT keyword FROM role WHERE id='+literal(role)+';')
             _,user,_=self.new_user(role=role);admin=self.token;self.token=PurchaseUiSuite.login(self,user)

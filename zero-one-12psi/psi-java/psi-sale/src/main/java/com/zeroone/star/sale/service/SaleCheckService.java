@@ -3,6 +3,7 @@ package com.zeroone.star.sale.service;
 import com.zeroone.star.project.components.user.UserDTO;
 import com.zeroone.star.project.dto.j4.sale.SaleReviewCommand;
 import org.springframework.jdbc.core.JdbcTemplate;
+import com.zeroone.star.project.components.document.DocumentWriteGate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.util.*;
@@ -12,10 +13,9 @@ import java.util.*;
 public class SaleCheckService {
     private final JdbcTemplate db;
     private final SaleDocumentAccess access;
-    private final SaleDraftService drafts;
     private final SaleSnapshotService snapshots;
-    public SaleCheckService(JdbcTemplate db,SaleDocumentAccess access,SaleDraftService drafts,SaleSnapshotService snapshots){
-        this.db=db;this.access=access;this.drafts=drafts;this.snapshots=snapshots;
+    public SaleCheckService(JdbcTemplate db,SaleDocumentAccess access,SaleSnapshotService snapshots){
+        this.db=db;this.access=access;this.snapshots=snapshots;
     }
     private int status(Object value){return value instanceof Boolean?((Boolean)value?1:0):value==null?-1:((Number)value).intValue();}
     private String uid(){return UUID.randomUUID().toString().replace("-","");}
@@ -24,13 +24,14 @@ public class SaleCheckService {
         UserDTO actor=access.authorize("/sale/form/check");
         if(command==null)throw new IllegalArgumentException("请重新读取销售单后操作");
         Map<String,String> expected=snapshots.expected(command.getIds(),command.getVersion(),command.getVersions());
-        drafts.lockWrites();
+        // Row locks are acquired in order below. Posting and returns stay exclusive.
+        DocumentWriteGate.shared(db,"sell");
         List<String> ids=new ArrayList<>(command.getIds());Collections.sort(ids);int changed=0;
         for(String id:ids){
             List<Map<String,Object>> found=db.queryForList("SELECT * FROM sell WHERE id=? FOR UPDATE",id);
             if(found.size()!=1)throw new IllegalArgumentException("销售单不存在，本次整批未处理");
             Map<String,Object> head=found.get(0);access.requireFrame(actor,Objects.toString(head.get("frame"),""));
-            snapshots.require(id,expected.get(id));
+            snapshots.requireLocked(head,expected.get(id));
             if(status(head.get("examine"))!=0 || status(head.get("nucleus"))!=0)
                 throw new IllegalArgumentException("已审核或核销的销售单不能核对或反核对");
             int checked=status(head.get("check"));

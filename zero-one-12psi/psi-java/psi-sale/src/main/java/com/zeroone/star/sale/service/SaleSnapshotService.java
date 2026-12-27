@@ -45,6 +45,17 @@ public class SaleSnapshotService {
         if(batch==null || !batch.keySet().equals(new HashSet<>(ids)) || batch.values().stream().anyMatch(value->value==null || !value.matches("[0-9a-f]{64}")))throw new IllegalArgumentException("请刷新并核对全部选中销售单，提交完整版本后再操作");
         return batch;
     }
+    /** The caller already holds the SELECT * head lock; use the same locked rows for posting. */
+    public List<Map<String,Object>> requireLocked(Map<String,Object> head,String expected){
+        String id=head.get("id").toString();
+        List<Map<String,Object>> lines=db.queryForList("SELECT * FROM sell_info WHERE pid=? ORDER BY id FOR UPDATE",id);
+        List<Map<String,Object>> rows=new ArrayList<>();
+        rows.add(head);
+        rows.addAll(lines);
+        rows.addAll(db.queryForList("SELECT id FROM record WHERE type='sell' AND source=? ORDER BY id FOR UPDATE",id));
+        if(!expected.equals(digest(rows)))throw new IllegalStateException("销售单已变化，请关闭详情重新打开，或刷新列表重新核对；本次整批未处理");
+        return lines;
+    }
     public void require(String id,String expected){
         if(!expected.equals(version(id,true)))throw new IllegalStateException("销售单已变化，请关闭详情重新打开，或刷新列表重新核对；本次整批未处理");
     }

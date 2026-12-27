@@ -18,7 +18,7 @@ public class PurchaseSplitService {
     public PurchaseSplitService(PurchaseOrderDraftService drafts,PurchaseDocumentAccess access,PurchaseOrderAuditService orders) {
         this.drafts=drafts;this.access=access;this.orders=orders;
     }
-    @Transactional(rollbackFor=Exception.class)
+    @Transactional(rollbackFor=Exception.class,isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public List<Map<String,Object>> save(Entry entry) {
         access.authorize("/purchase-order/add");
         if(entry==null || entry.rows==null || entry.rows.isEmpty() || entry.rows.size()>200)throw new IllegalArgumentException("请填写1到200条商品明细");

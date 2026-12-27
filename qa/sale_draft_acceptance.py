@@ -85,6 +85,20 @@ class SaleDraftSuite(WarehouseSuite):
             assert sql(self.state, 'SELECT COUNT(*) FROM sell WHERE number=' + literal(body['number']) + ';') == '1'
             return ['Actual repeated create cannot duplicate the same business number']
         self.case('sale.draft_number_unique', duplicate_number)
+        def parallel_create():
+            body = self.body()
+            other = self.body()
+            numbers = [body['number'], body['number'].lower(), other['number']]
+            def add(number):
+                return self.request('POST', '/sale/form/addSale', dict(body, number=number), service='sale')
+            with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+                results = list(pool.map(add, numbers))
+            assert sum(row.get('code') == 10000 for row in results[:2]) == 1
+            assert results[2].get('code') == 10000
+            for number in numbers[::2]:
+                assert sql(self.state, 'SELECT COUNT(*) FROM sell WHERE number=' + literal(number)) == '1'
+            return ['A case variant races the same generated number while an independent draft also commits']
+        self.case('sale.concurrent_generated_numbers', parallel_create)
         self.write_report()
 
     def lifecycle(self):
