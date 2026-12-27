@@ -1,3 +1,4 @@
+import { ServiceBusyError } from '@/apis/serviceBusy'
 import { useHttp, DataUpType } from '@/plugins/http'
 import type { ApiResponse, PageDTO } from '@/apis/type'
 
@@ -713,11 +714,7 @@ export class PurchaseOrderAPI {
       )
       return result
     } catch (error: any) {
-      console.error('批量审核/反审核采购订单失败:', error)
-      if (error.response) {
-        console.error('响应数据:', error.response.data)
-        console.error('响应状态:', error.response.status)
-      }
+      if (error instanceof ServiceBusyError) throw error
       throw this.orderError(error, '订单审核失败，请重新打开详情核对')
     }
   }

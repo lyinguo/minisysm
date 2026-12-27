@@ -16,6 +16,7 @@
         pending.length === 1 ? '审核本单' : '批量审核（' + pending.length + ' 张）'
       }}</el-button>
     </div>
+    <el-alert v-if="notice" class="review-throttle" type="warning" :closable="false" :title="notice" show-icon />
     <el-alert v-if="error" type="error" :closable="false" :title="error" show-icon />
     <article v-for="order in items" :key="order.id" class="saved-row">
       <div class="actions">
@@ -33,7 +34,7 @@
           <OrderSubmission v-else-if="!order.approved" :id="order.id" :number="order.number" :supplier="order.supplierName"
             :version="order.version" :submitted="order.submitted" :disabled="busy"
             :link="order.submitted" :plain="!order.submitted && drafts.length > 1"
-            @busy="changing = $event" @changed="value => Object.assign(order, value)" />
+            @busy="changing = $event" @changed="value => { clearThrottle(); Object.assign(order, value) }" />
         </template>
       </div>
       <details v-if="order.lines.length">
@@ -60,6 +61,7 @@
 </template>
 
 <script setup lang="ts">
+import { useReviewThrottle } from '@/components/trade/useReviewThrottle'
 import { computed, defineAsyncComponent, onDeactivated, ref, watch } from 'vue'
 import { useDocumentNavigation } from '@/composables/useDocumentNavigation'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -98,9 +100,10 @@ const openDocument = useDocumentNavigation()
 const items = ref(props.orders.map(order => ({
   ...order, approved: false, stale: false, delivery: '', closed: false
 })))
+const { notice, waiting, rejected, reset: clearThrottle } = useReviewThrottle()
 const changing = ref(false)
 const checking = ref(false)
-const busy = computed(() => changing.value || checking.value || loadingDetail.value)
+const busy = computed(() => waiting.value || changing.value || checking.value || loadingDetail.value)
 const approved = computed(() => items.value.every(o => o.approved && !o.stale))
 const stale = computed(() => items.value.some(o => o.stale))
 const pending = computed(() => items.value.filter(o => !o.approved && !o.stale && o.submitted))
@@ -147,6 +150,7 @@ async function runBatch(audit: boolean) {
   if (!selected.length) return
   const command = selected.map(({ id, version }) => ({ id, version }))
   changing.value = true
+  clearThrottle()
   error.value = ''
   try {
     const action = audit ? '审核' : '提交审批'
@@ -174,6 +178,8 @@ async function runBatch(audit: boolean) {
     }
   } catch (e) {
     if (e !== 'cancel' && e !== 'close') {
+      const step = audit ? (command.length === 1 ? '审核本单' : '批量审核') : '批量提交审批'
+      if (rejected(e, step)) return
       error.value = e instanceof Error ? e.message : '操作未确认，请查看最新订单状态'
       await refresh()
     }
@@ -192,6 +198,7 @@ watch(detailVisible, (open, previous) => {
 let sequence = 0
 // Never attach a fresh version to the old preview after an edit in another page.
 async function refresh() {
+  clearThrottle()
   const request = ++sequence
   checking.value = true
   try {

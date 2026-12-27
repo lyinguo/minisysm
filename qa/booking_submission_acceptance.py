@@ -563,7 +563,19 @@ def browser_flow(page, suite, direct=False):
     def confirm(row, action):
         row.get_by_role('button', name=action, exact=True).click()
         page.locator('.el-message-box:visible').get_by_role('button', name=action, exact=True).click()
-    entry.get_by_role('button',name='批量审核（2 张）').click()
+    audit=entry.get_by_role('button',name='批量审核（2 张）')
+    page.route('**/purchase-order/audit',lambda route:route.fulfill(status=429,
+               headers={'Retry-After':'2'},json={'message':'Test rate limit'}),times=1)
+    audit.click()
+    with page.expect_response('**/purchase-order/audit') as rejected:
+        page.locator('.el-message-box:visible').get_by_role('button',name='确认审核').click()
+    assert rejected.value.status==429
+    expect(entry.locator('.review-throttle')).to_contain_text('批量审核请求未受理')
+    expect(audit).to_be_disabled()
+    expect(audit).to_be_enabled()
+    assert len(suite.select(master,'待审核'))==2
+    print('PASS 429 leaves both submitted orders pending without replay')
+    audit.click()
     with page.expect_response('**/purchase-order/audit') as approved:
         page.locator('.el-message-box:visible').get_by_role('button',name='确认审核').click()
     assert approved.value.json()['code']==10000

@@ -47,13 +47,20 @@ def api(s):
         assert save(body)['code']!=10000 and count()=='0'
     finally:
         sql(s.state,'DROP TRIGGER IF EXISTS '+trigger)
-    order=save(body)['data']
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results=list(pool.map(save,[body,dict(body,number=body['number'].lower())]))
+    order,=[r['data'] for r in results if r.get('code')==10000]
     assert count()=='1'
     assert save(body)['code']!=10000
     listed=s.sale('POST','/sale/order/saleOrdersList',dict(pageIndex=1,pageSize=10,customer=customer,number=body['number']))['rows']
     row,=listed
     assert row['id']==order and row['customer']==s.customer and row['customerName']==customer
     assert row['user']==s.actor and row['total']==220 and row['actual']==246
+    # The lower-case concurrent request may have won. Continue with the exact
+    # stored number; the database forbids even case-only edits of a document ID.
+    assert row['number'] in (body['number'],body['number'].lower())
+    body['number']=row['number']
     edit=dict(body,id=order,version=row['version'],items=body['items'][:1])
     assert save(edit)['code']==10000
     assert save(edit)['code']!=10000
@@ -335,11 +342,32 @@ def ui_posting(page,s,order,number,sale,second,origin):
         assert update.value.json()['code']==10000
     expect(sale_note).to_have_value('QA dispatch change')
     assert sql(s.state,'SELECT data FROM sell WHERE id='+literal(sale))=='QA dispatch change'
+    def reject_once(label,endpoint):
+        pattern='**/sale/form/'+endpoint+'?*'
+        page.route(pattern,lambda route:route.fulfill(status=429,headers={'Retry-After':'2'},
+                   json={'message':'Test rate limit'}),times=1)
+        button=dialog.get_by_role('button',name=label,exact=True).first
+        button.click()
+        with page.expect_response(pattern) as rejected:
+            page.locator('.el-message-box:visible button.el-button--primary').click()
+        assert rejected.value.status==429
+        notice=dialog.locator('.review-throttle')
+        expect(notice).to_contain_text(label+'请求未受理')
+        expect(button).to_be_disabled()
+        expect(button).to_be_enabled()
+        expect(notice).to_contain_text('再次点击')
+        expected='0' if endpoint=='check' else '1'
+        assert sql(s.state,'SELECT CAST(`check` AS SIGNED) FROM sell WHERE id='+literal(sale))==expected
+        check(0,4,0)
+    reject_once('核对','check')
     action('核对','check')
     check(0,4,0)
     reopen_from_order('去审核出库')
     expect(dialog.get_by_role('button',name='反核对',exact=True)).to_be_visible()
+    reject_once('审核','examine')
     action('审核','examine')
+    expect(dialog.locator('.review-throttle')).to_have_count(0)
+    print('PASS 429 at check and posting, manual continuation on original shipment')
     check(2,3,55)
     dialog.get_by_role('button',name='去收款',exact=True).click()
     receipt=inside_workspace(page,origin,'.receipt-editor')

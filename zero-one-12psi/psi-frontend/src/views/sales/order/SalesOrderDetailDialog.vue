@@ -12,8 +12,9 @@
   >
     <el-alert v-if="orgTreeError" :title="orgTreeError" type="error" :closable="false" show-icon><el-button link @click="loadOrgOptions">重新加载组织</el-button></el-alert>
     <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" show-icon><el-button link @click="loadDocument">重新加载单据</el-button></el-alert>
+    <el-alert v-if="notice && !hasUnsavedChanges" class="review-throttle" :title="notice" type="warning" :closable="false" show-icon />
     <DocumentReviewStep v-if="currentDocument && !loading && !loadError"
-      :approved="isApproved" :settled="Number(currentDocument.header.nucleus) === 2" :checked="isChecked" :dirty="hasUnsavedChanges" :busy="saving"
+      :approved="isApproved" :settled="Number(currentDocument.header.nucleus) === 2" :checked="isChecked" :dirty="hasUnsavedChanges" :busy="saving || waiting"
       @save="save" @check="toggleCheck" @audit="toggleApprove">
       <template #posted>
         <strong>已出库 · {{ receiptStatus }}</strong>
@@ -118,7 +119,7 @@
 
       <div v-if="currentDocument && !loading && !loadError && isApproved" class="right">
         <el-button :loading="returnPreviewLoading" :disabled="saving" @click="generateSalesReturn">查看可退明细</el-button>
-        <el-button :loading="saving" :disabled="saving || returnPreviewLoading" @click="toggleApprove">反审核</el-button>
+        <el-button :loading="saving" :disabled="saving || waiting || returnPreviewLoading" @click="toggleApprove">反审核</el-button>
       </div>
     </div>
 
@@ -373,6 +374,7 @@
 </template>
 
 <script setup lang="ts">
+import { useReviewThrottle } from '@/components/trade/useReviewThrottle'
 import DocumentPanel from '@/components/trade/DocumentPanel.vue'
 import { ref, reactive, computed, watch, onBeforeUnmount, onMounted, getCurrentInstance } from 'vue'
 import { ArrowDown } from '@element-plus/icons-vue'
@@ -400,6 +402,7 @@ import { receivingAmounts } from '@/utils/receivingAmounts'
 import { saleEditorRows, saleEditorPayload } from '@/utils/saleDraft'
 const loading = ref(false)
 const saving = ref(false)
+const { notice, waiting, rejected, reset: clearThrottle } = useReviewThrottle()
 const loadError = ref('')
 const currentDocument = ref<SaleDocumentDetail | null>(null)
 const linkedOrder = computed(() => {
@@ -418,6 +421,7 @@ function editorSnapshot() {
 }
 const hasUnsavedChanges = computed(() => !!loadedSnapshot.value && editorSnapshot() !== loadedSnapshot.value)
 async function loadDocument() {
+  clearThrottle()
   const sequence = ++documentSequence
   returnPreviewVisible.value = false
   returnPreview.value = null
@@ -521,7 +525,7 @@ const isApproved = ref(false)
 // 审核/反审核
 const toggleApprove = async () => { await reviewCommand(true) }
 async function reviewCommand(audit: boolean) {
-  if (loading.value || saving.value || loadError.value || !currentDocument.value) return
+  if (waiting.value || loading.value || saving.value || loadError.value || !currentDocument.value) return
   if (hasUnsavedChanges.value) { ElMessage.warning('请先保存修改，再核对销售单'); return }
   const reviewed = currentDocument.value
   const id = String(reviewed.header.id)
@@ -531,6 +535,7 @@ async function reviewCommand(audit: boolean) {
   try { await ElMessageBox.confirm(audit ? (target ? '审核将实际出库、登记应收并记录本单收款，是否继续？' : '反审核将撤销本单出库、收款和应收，是否继续？') : (target ? '确认商品、发货数量和收款金额无误？核对后还需审核才会出库。' : '反核对后可重新修改销售单，是否继续？'), '确认销售单操作', { type: 'warning' }) } catch { return }
   if (saving.value || loading.value || currentDocument.value !== reviewed || String(props.record?.id) !== id || !props.visible) return
   if (hasUnsavedChanges.value) { ElMessage.warning('确认期间内容发生变化，请先保存后重新核对'); return }
+  clearThrottle()
   saving.value = true
   try {
     const response = audit ? await saleOrderApi.examineSales([id], target, version) : await saleOrderApi.checkSales([id], target, version)
@@ -539,7 +544,11 @@ async function reviewCommand(audit: boolean) {
     emit('changed')
     if (loadError.value) { ElMessage.warning('操作已提交，请重新加载销售单确认状态'); return }
     ElMessage.success(audit ? (target ? '销售单已审核出库' : '销售单已反审核') : (target ? '销售单已核对' : '销售单已反核对'))
-  } catch (error) { ElMessage.error(extractApiErrorMessage(error, '操作失败，请重新打开单据核对')) }
+  } catch (error) {
+    if (currentDocument.value !== reviewed || !props.visible) return
+    const step = (target ? '' : '反') + (audit ? '审核' : '核对')
+    if (!rejected(error, step)) ElMessage.error(extractApiErrorMessage(error, '操作失败，请重新打开单据核对'))
+  }
   finally { saving.value = false }
 }
 
