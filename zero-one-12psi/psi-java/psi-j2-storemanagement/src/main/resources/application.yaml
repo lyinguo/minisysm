@@ -9,7 +9,7 @@ spring:
         #控制台地址
         dashboard: ${sentinel.dashboard}
       eager: true
-      # BundledSentinelRules 从 JAR 读取内置示例。外部 datasource 按规则类型优先。
+      # BundledSentinelRules 从 JAR 加载查询和导出规则，外部 datasource 按规则类型优先。
 
 #开启sentinel服务熔断
 feign:

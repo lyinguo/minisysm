@@ -1,9 +1,15 @@
 [
-  {
-    "resource": "GET:http://localhost:8090/sample",
-    "grade": 0,
-    "count": 1000.0,
-    "timeWindow": 10,
-    "minRequestAmount": 1
-  }
+  { "resource": "/inventory/query/list/select", "grade": 0, "count": 2000, "slowRatioThreshold": 0.6, "minRequestAmount": 20, "statIntervalMs": 10000, "timeWindow": 10 },
+  { "resource": "/inventory/query/list/select/detail", "grade": 0, "count": 2000, "slowRatioThreshold": 0.6, "minRequestAmount": 20, "statIntervalMs": 10000, "timeWindow": 10 },
+  { "resource": "/batch/list", "grade": 0, "count": 2000, "slowRatioThreshold": 0.6, "minRequestAmount": 20, "statIntervalMs": 10000, "timeWindow": 10 },
+  { "resource": "/batch/detail", "grade": 0, "count": 2000, "slowRatioThreshold": 0.6, "minRequestAmount": 20, "statIntervalMs": 10000, "timeWindow": 10 },
+  { "resource": "/serial/list", "grade": 0, "count": 2000, "slowRatioThreshold": 0.6, "minRequestAmount": 20, "statIntervalMs": 10000, "timeWindow": 10 },
+  { "resource": "/inventory/export", "grade": 0, "count": 8000, "slowRatioThreshold": 0.75, "minRequestAmount": 4, "statIntervalMs": 30000, "timeWindow": 15 },
+  { "resource": "/inventory/exportDetail", "grade": 0, "count": 8000, "slowRatioThreshold": 0.75, "minRequestAmount": 4, "statIntervalMs": 30000, "timeWindow": 15 },
+  { "resource": "/batch/export", "grade": 0, "count": 8000, "slowRatioThreshold": 0.75, "minRequestAmount": 4, "statIntervalMs": 30000, "timeWindow": 15 },
+  { "resource": "/batch/exportDetail", "grade": 0, "count": 8000, "slowRatioThreshold": 0.75, "minRequestAmount": 4, "statIntervalMs": 30000, "timeWindow": 15 },
+  { "resource": "/otherin/exportEasyExcel", "grade": 0, "count": 8000, "slowRatioThreshold": 0.75, "minRequestAmount": 4, "statIntervalMs": 30000, "timeWindow": 15 },
+  { "resource": "/otherin/exportDetailExcel", "grade": 0, "count": 8000, "slowRatioThreshold": 0.75, "minRequestAmount": 4, "statIntervalMs": 30000, "timeWindow": 15 },
+  { "resource": "/otherout/exportEasyExcel", "grade": 0, "count": 8000, "slowRatioThreshold": 0.75, "minRequestAmount": 4, "statIntervalMs": 30000, "timeWindow": 15 },
+  { "resource": "/otherout/exportDetailExcel", "grade": 0, "count": 8000, "slowRatioThreshold": 0.75, "minRequestAmount": 4, "statIntervalMs": 30000, "timeWindow": 15 }
 ]
