@@ -32,8 +32,10 @@ public class SaleDraftService {
     }
     public void lockWrites() {
         if (!org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) throw new IllegalStateException("销售单写入必须位于事务中");
-        db.update("INSERT IGNORE INTO psi_document_write_lock(scope) VALUES('sell')");
-        db.queryForObject("SELECT scope FROM psi_document_write_lock WHERE scope='sell' FOR UPDATE",String.class);
+        // Acquire the exclusive scope lock directly. INSERT IGNORE plus a lock upgrade
+        // can deadlock two concurrent writers on the same existing primary key.
+        db.update("INSERT INTO psi_document_write_lock(scope) VALUES('sell') "
+                + "ON DUPLICATE KEY UPDATE scope='sell'");
     }
     private static String uid() { return UUID.randomUUID().toString().replace("-",""); }
     private static String text(Object value) { return value==null ? "" : value.toString(); }

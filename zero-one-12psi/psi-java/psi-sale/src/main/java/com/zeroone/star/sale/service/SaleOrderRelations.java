@@ -230,8 +230,10 @@ public class SaleOrderRelations {
         if(order.getArrival()==null)order.setArrival(order.getTime());
         if(order.getArrival().toLocalDate().isBefore(order.getTime().toLocalDate()))
             throw new IllegalArgumentException("交货日期不能早于订单日期");
-        db.update("INSERT IGNORE INTO psi_document_write_lock(scope) VALUES('sor')");
-        db.queryForObject("SELECT scope FROM psi_document_write_lock WHERE scope='sor' FOR UPDATE",String.class);
+        // Acquire the exclusive scope lock directly. INSERT IGNORE plus a lock upgrade
+        // can deadlock two concurrent writers on the same existing primary key.
+        db.update("INSERT INTO psi_document_write_lock(scope) VALUES('sor') "
+                + "ON DUPLICATE KEY UPDATE scope='sor'");
         String frame=actor.getFrameId(), id=update?order.getId():uid();
         if(update){
             List<Map<String,Object>> heads=db.queryForList("SELECT frame FROM sor WHERE id=? AND examine=0 AND state=0 FOR UPDATE",id);
