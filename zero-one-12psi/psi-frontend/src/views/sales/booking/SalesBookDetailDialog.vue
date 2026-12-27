@@ -1,11 +1,13 @@
 <template>
-  <el-dialog
-    v-model="innerVisible"
-    fullscreen
-    :close-on-click-modal="false"
-    :before-close="closeDetail"
-    class="sb-detail-dialog"
-    title="销售订单详情" :show-close="!verifyLoading && !saveLoading" :close-on-press-escape="!verifyLoading && !saveLoading"
+  <DocumentPanel
+    v-if="innerVisible"
+    class="sales-book-detail"
+    title="销售订单详情"
+    back="返回销售订单列表"
+    :data-order-id="record?.id"
+    :busy="verifyLoading || saveLoading"
+    :dirty="changed"
+    @close="innerVisible = false"
   >
     <!-- 顶部工具栏 -->
     <div class="toolbar">
@@ -48,7 +50,7 @@
       </div>
     </div>
     <OrderFulfillment v-if="isApproved && ready && record?.id" :order-id="record.id" :disabled="verifyLoading || saveLoading"
-      @reverse="toggleApprove" @leave="innerVisible=false" />
+      @reverse="toggleApprove" @leave="innerVisible=false" @resume="emit('resume')" />
     <el-alert v-else-if="ready" :title="changed ? '订单有未保存的修改，请先保存再审核。' : '可直接修改客户、商品和数量。核对后点击“审核订单”，再开销售单。'" type="info" :closable="false" />
 
     <div v-if="isApproved && ready" class="order-lines-toggle">
@@ -243,16 +245,12 @@
       <DocumentForm ref="documentFormRef" :key="footerKey" :fields="salesBookFields" :amount="netAmount" :amount-precision="4" :computed-amounts="true" :disabled="readOnlyOrder" />
     </div>
 
-    <template #footer>
-      <div class="dialog-footer">
-        <el-button :disabled="verifyLoading || saveLoading" @click="closeDetail()">关闭</el-button>
-      </div>
-    </template>
-  </el-dialog>
+  </DocumentPanel>
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, watch, nextTick } from 'vue'
+import DocumentPanel from '@/components/trade/DocumentPanel.vue'
+import { ref, reactive, computed, watch, onBeforeUnmount, nextTick } from 'vue'
 import DocumentForm from '@/components/documentform/DocumentForm.vue'
 import OrderFulfillment from './OrderFulfillment.vue'
 import SalesCustomerPicker from '../SalesCustomerPicker.vue'
@@ -321,19 +319,6 @@ function currentFields() {
 }
 
 const changed = computed(() => ready.value && !isApproved.value && currentFields()!==savedFields.value)
-async function closeDetail() {
-  if (saveLoading.value || verifyLoading.value) return
-  if (changed.value) {
-    try {
-      await ElMessageBox.confirm('订单修改尚未保存，关闭后将丢失。', '关闭销售订单', {
-        confirmButtonText: '放弃修改', cancelButtonText: '继续编辑'
-      })
-    } catch {
-      return
-    }
-  }
-  innerVisible.value = false
-}
 const toggleApprove = async () => {
   if(!ready.value || verifyLoading.value || saveLoading.value)return
   if(savedFields.value!==currentFields()){
@@ -537,7 +522,7 @@ interface Props {
   record?: SaleOrderData | null
 }
 const props = defineProps<Props>()
-const emit = defineEmits(['update:visible', 'changed'])
+const emit = defineEmits(['update:visible', 'changed', 'resume'])
 
 /* v-model:visible */
 const innerVisible = computed({
@@ -574,6 +559,7 @@ watch([totalSum,documentFormRef], () => {
 })
 
 let loadSequence = 0
+onBeforeUnmount(() => { loadSequence++ })
 watch(
   () => props.visible ? props.record : null,
   async (newRecord) => {
@@ -739,16 +725,6 @@ const save = async () => {
   gap: 6px;
 }
 
-/* ===== 弹窗整体布局 ===== */
-.sb-detail-dialog :deep(.el-dialog__body) {
-  display: flex;
-  flex-direction: column;
-  height: 100vh; /* 全屏高度 */
-  padding: 0 16px;
-  box-sizing: border-box;
-}
-
-/* 顶部工具栏固定 */
 .toolbar {
   display: flex;
   gap: 12px;
@@ -759,10 +735,21 @@ const save = async () => {
   flex-shrink: 0;
   border-bottom: 1px solid #ebeef5;
 }
-.toolbar .left {
+.toolbar .left,
+.toolbar .right {
   display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
   align-items: center;
   gap: 12px;
+}
+.toolbar .compact-item {
+  margin: 0;
+  max-width: 100%;
+}
+.toolbar .compact-item :deep(.el-form-item__content) {
+  min-width: 0;
 }
 .square-btn {
   width: 36px;
@@ -797,9 +784,8 @@ const save = async () => {
 }
 /* el-table 区域允许滚动 */
 .table-wrap :deep(.el-table) {
-  flex: 1;
-  overflow-y: auto;
-  min-height: 300px;
+  width: 100%;
+  min-height: 150px;
 }
 
 /* 表格底部统计栏 */
@@ -850,12 +836,5 @@ const save = async () => {
   align-items: center;
   margin: 14px 0;
   color: var(--el-text-color-regular);
-}
-/* 底部按钮 */
-.dialog-footer {
-  display: flex;
-  justify-content: flex-end;
-  padding: 10px 0;
-  gap: 10px;
 }
 </style>

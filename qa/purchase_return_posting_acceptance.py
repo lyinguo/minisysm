@@ -28,7 +28,8 @@ class PurchaseReturnPostingSuite(PurchaseReturnReviewSuite):
         from playwright.sync_api import sync_playwright, expect
         from navigation_browser_acceptance import ROOT, sign_in
 
-        _, identifier = self.ready()
+        source, identifier = self.ready()
+        receipt_number = self.document(source)['header']['number']
         number = self.return_doc(identifier)['header']['number']
         prefix = '/api/j3-purchase'
         form = '/purchase-return-form'
@@ -46,8 +47,12 @@ class PurchaseReturnPostingSuite(PurchaseReturnReviewSuite):
                     if endpoint == form + '/list':
                         endpoint += '?pageIndex=1&pageSize=10&number=' + number
                     elif endpoint == '/purchase-note/list':
-                        endpoint += '?pageIndex=1&pageSize=10&examine=1'
-                    elif endpoint != form + '/document/' + identifier:
+                        endpoint += '?pageIndex=1&pageSize=10&examine=1&number=' + receipt_number
+                    elif endpoint == '/purchase-note/getBuildBre':
+                        endpoint += '?id=' + source
+                    elif endpoint == form + '/accounts':
+                        endpoint += '?source=' + source + '&updating=false'
+                    elif endpoint not in (form + '/document/' + identifier, '/purchase-note/document/' + source):
                         return route.abort()
                     return route.fulfill(json=self.request('GET', endpoint, service='purchase'))
                 if request.method == 'PUT' and endpoint == form + '/approve':
@@ -69,15 +74,55 @@ class PurchaseReturnPostingSuite(PurchaseReturnReviewSuite):
             page.goto(ROOT + '/login', wait_until='domcontentloaded')
             sign_in(page)
             page.locator('.dashboard-section-heading').first.wait_for()
+            sidebar = page.locator('.sidebar-menu')
+            tabs = page.locator('.main > .el-tabs [role=tab]')
+            editor = page.locator('.routerPage .purchase-return-panel:visible')
+            receipt = page.locator('.routerPage .po-detail-dialog:visible')
+            preview = page.locator('.routerPage .purchase-return-preview:visible')
+            receipt_url = ROOT + '/purchase-order-report?receipt=' + source
+            page.goto(receipt_url, wait_until='domcontentloaded')
+            view_source = receipt.get_by_role('button', name='查看可退明细', exact=True)
+            expect(view_source).to_be_enabled()
+            menu, count = sidebar.element_handle(), tabs.count()
+
+            def same_workspace(target, url):
+                expect(target).to_be_visible()
+                expect(page).to_have_url(url)
+                expect(sidebar).to_be_visible()
+                assert menu.evaluate('node => node.isConnected')
+                expect(tabs).to_have_count(count)
+                expect(page.locator('.el-dialog:visible')).to_have_count(0)
+
+            view_source.click()
+            expect(preview).to_contain_text(receipt_number)
+            same_workspace(preview, receipt_url)
+            preview.get_by_role('button', name='继续填写退货单', exact=True).click()
+            expect(editor).to_contain_text(receipt_number)
+            same_workspace(editor, receipt_url)
+            note = editor.locator('textarea[aria-label="退货备注"]')
+            note.fill('仅验证退货表单，放弃修改')
+            back = editor.get_by_role('button', name='返回原单', exact=True)
+            back.click()
+            page.locator('.el-message-box:visible').get_by_role('button', name='继续编辑').click()
+            expect(note).to_have_value('仅验证退货表单，放弃修改')
+            back.click()
+            page.locator('.el-message-box:visible').get_by_role('button', name='放弃修改').click()
+            same_workspace(receipt, receipt_url)
+            expect(view_source).to_be_enabled()
+            assert not actions
+            self.unchanged()
+            print('PASS receipt, source preview, draft and unsaved changes stay in one workspace')
+
             url = ROOT + '/purchase-return?draft=' + identifier
             page.goto(url, wait_until='domcontentloaded')
-            dialog = page.locator('.el-dialog:visible').filter(has_text='采购退货单详情')
+            expect(editor).to_contain_text('采购退货单详情')
+            expect(sidebar).to_be_visible()
             def confirm(label):
-                dialog.get_by_text(label, exact=True).click()
+                editor.get_by_role('button', name=label, exact=True).click()
                 page.locator('.el-message-box:visible .el-button--primary').click()
 
             confirm('审核并入账')
-            expect(dialog.get_by_text('反审核退货单', exact=True)).to_be_visible(timeout=12000)
+            expect(editor.get_by_text('反审核退货单', exact=True)).to_be_visible(timeout=12000)
             assert self.inventory() == 1 and self.balance('account', self.account) == 100
             other = uuid.uuid4().hex
             def move(old, new):
@@ -89,15 +134,19 @@ class PurchaseReturnPostingSuite(PurchaseReturnReviewSuite):
                 row = page.locator('.return-workspace .el-table__row:visible').filter(has_text=number)
                 expect(row).to_contain_text('仅供查阅', timeout=10000)
                 expect(row.locator('input[type=checkbox]').first).to_be_disabled()
+                menu, count = sidebar.element_handle(), tabs.count()
                 row.get_by_text('查看原因', exact=True).click()
-                expect(dialog).to_contain_text('缺少当时的入账记录', timeout=10000)
-                expect(dialog.get_by_text('反审核退货单', exact=True)).to_have_count(0)
+                same_workspace(editor, ROOT + '/purchase-return-report')
+                expect(editor).to_contain_text('缺少当时的入账记录', timeout=10000)
+                expect(editor.get_by_text('反审核退货单', exact=True)).to_have_count(0)
+                editor.get_by_role('button', name='返回退货单列表', exact=True).click()
+                same_workspace(row, ROOT + '/purchase-return-report')
                 assert actions == [1]
             finally:
                 move(other, identifier)
             page.goto(url, wait_until='domcontentloaded')
             confirm('反审核退货单')
-            expect(dialog.get_by_text('审核并入账', exact=True)).to_be_visible(timeout=12000)
+            expect(editor.get_by_text('审核并入账', exact=True)).to_be_visible(timeout=12000)
             assert actions == [1, 0] and not errors, errors
             self.unchanged()
             browser.close()

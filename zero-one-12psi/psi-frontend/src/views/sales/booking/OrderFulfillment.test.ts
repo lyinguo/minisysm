@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import OrderFulfillment from './OrderFulfillment.vue'
+import { documentNavigationKey } from '@/composables/useDocumentNavigation'
 import type { StockPlan } from './stockPlan'
 
 const { get, push, copy } = vi.hoisted(() => ({ get: vi.fn(), push: vi.fn(), copy: vi.fn() }))
@@ -15,7 +16,7 @@ const draft = { id: 'd', number: 'D1', checked: 0, posted: 0 }
 const checked = { id: 'c', number: 'C1', checked: 1, posted: 0 }
 const posted = { id: 'p', number: 'P1', checked: 1, posted: 1 }
 
-async function show(plan: StockPlan, docs: typeof draft[] = [], hasShipments = !!docs.length) {
+async function show(plan: StockPlan, docs: typeof draft[] = [], hasShipments = !!docs.length, navigate?: ReturnType<typeof vi.fn>) {
   get.mockResolvedValue({
     code: 10000,
     data: {
@@ -25,7 +26,10 @@ async function show(plan: StockPlan, docs: typeof draft[] = [], hasShipments = !
   })
   const view = mount(OrderFulfillment, {
     props: { orderId: 'order', disabled: false },
-    global: { plugins: [ElementPlus] }
+    global: {
+      plugins: [ElementPlus],
+      provide: navigate ? { [documentNavigationKey]: Object.assign(navigate, { inPlace: true }) } : {}
+    }
   })
   await flushPromises()
   return view
@@ -66,6 +70,51 @@ describe('sales order next step', () => {
         path: '/sales-order-report', query: { number: chosen.number, sale: chosen.id }
       })
       expect(copy).not.toHaveBeenCalled()
+    } finally { view.unmount() }
+  })
+
+  it('keeps the order visible in its own workspace and refreshes progress when a shipment closes', async () => {
+    const navigate = vi.fn().mockResolvedValue(undefined)
+    const view = await show(ready, [draft], true, navigate)
+    try {
+      await view.get(primary).trigger('click')
+      await flushPromises()
+      expect(navigate).toHaveBeenCalledWith({
+        path: '/sales-order-report', query: { number: draft.number, sale: draft.id }
+      }, expect.any(Function))
+      expect(push).not.toHaveBeenCalled()
+      expect(view.emitted('leave')).toBeUndefined()
+      get.mockResolvedValueOnce({ code: 10000, data: {
+        state: 2, availableLines: 0, pending: [], documents: [posted], hasShipments: true
+      } })
+      await navigate.mock.calls[0]![1]()
+      await flushPromises()
+      expect(view.emitted('resume')).toHaveLength(1)
+      expect(view.text()).toContain('已全部出库')
+      expect(view.text()).toContain('查看出库单')
+      expect(view.text()).not.toContain('去核对销售单')
+    } finally { view.unmount() }
+  })
+
+  it.each([
+    { label: '开销售单', path: '/sales-order' },
+    { label: '开调拨单', path: '/transfer-order' },
+    { label: '缺货转采购订单', path: '/purchase-booking' }
+  ])('opens $label in place and ignores stale returns', async ({ label, path }) => {
+    const navigate = vi.fn().mockResolvedValue(undefined)
+    const view = await show({ ...ready, moves: [pick] }, [], false, navigate)
+    try {
+      await view.findAll('button').find(b => b.text() === label)!.trigger('click')
+      await flushPromises()
+      expect(view.emitted('leave')).toBeUndefined()
+      await copy.mock.calls[0]![4](path)
+      expect(navigate).toHaveBeenCalledWith(path, expect.any(Function))
+      await view.setProps({ orderId: 'new-order' })
+      await flushPromises()
+      get.mockClear()
+      await navigate.mock.calls[0]![1]()
+      expect(get).not.toHaveBeenCalled()
+      expect(view.emitted('resume')).toBeUndefined()
     } finally { view.unmount() }
   })
 

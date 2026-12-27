@@ -57,6 +57,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onDeactivated, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { useDocumentNavigation } from '@/composables/useDocumentNavigation'
 import { useHttp } from '@/plugins/http'
 import { usePageRevisit } from '@/composables/usePageRevisit'
 import { describePlan, type StockPlan } from './stockPlan'
@@ -71,8 +73,9 @@ type Progress = {
   documents: Shipment[]
 }
 const props = defineProps<{ orderId: string; disabled: boolean }>()
-const emit = defineEmits<{ reverse: []; leave: [] }>()
+const emit = defineEmits<{ reverse: []; leave: []; resume: [] }>()
 const router = useRouter()
+const openDocument = useDocumentNavigation()
 const progress = ref<Progress>()
 const loading = ref(false),
   opening = ref(false),
@@ -153,6 +156,11 @@ watch(() => props.orderId, () => {
 onDeactivated(invalidate)
 onBeforeUnmount(invalidate)
 usePageRevisit(load)
+function resumeOrder(seq: number) {
+  if (seq !== action) return
+  emit('resume')
+  return load()
+}
 async function copy(kind: 'sale' | 'purchase' | 'transfer') {
   if (busy.value) return
   const seq = ++action
@@ -161,21 +169,31 @@ async function copy(kind: 'sale' | 'purchase' | 'transfer') {
   const current = () => seq === action && id === props.orderId && !props.disabled
   opening.value = true
   try {
-    const moved = await copyApprovedOrder(router, id, kind, current)
+    const moved = openDocument.inPlace
+      ? await copyApprovedOrder(router, id, kind, current, path => openDocument(path, () => resumeOrder(seq)))
+      : await copyApprovedOrder(router, id, kind, current)
     if (!current()) return
-    if (moved) emit('leave')
-    else if (router.currentRoute.value === source) await load()
+    if (moved && !openDocument.inPlace) emit('leave')
+    else if (!moved && router.currentRoute.value === source) await load()
   } finally {
     if (seq === action) opening.value = false
   }
 }
 async function open(doc: Shipment) {
   if (busy.value) return
-  const failure = await router.push({
-    path: '/sales-order-report',
-    query: { number: doc.number, sale: doc.id }
-  })
-  if (!failure) emit('leave')
+  const seq = ++action
+  opening.value = true
+  try {
+    const failure = await openDocument({
+      path: '/sales-order-report',
+      query: { number: doc.number, sale: doc.id }
+    }, () => resumeOrder(seq))
+    if (seq === action && !failure && !openDocument.inPlace) emit('leave')
+  } catch (error) {
+    if (seq === action) ElMessage.error(error instanceof Error ? error.message : '销售单打开失败，请重试')
+  } finally {
+    if (seq === action) opening.value = false
+  }
 }
 </script>
 <style scoped>

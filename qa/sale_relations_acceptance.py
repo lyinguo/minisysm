@@ -272,13 +272,33 @@ def allocation(s):
     print('PASS real 6+3 of 10, fixed warehouse transfer gap, duplicate SKU, drafts, stale stock, split shipment and reversal')
 
 
-def ui_posting(page,s,order,number,sale,second):
+def workspace(page):
+    menu=page.locator('.sidebar-menu')
+    expect(menu).to_be_visible()
+    tabs=page.locator('.el-tabs__item[id^="tab-/"]').evaluate_all('nodes => nodes.map(n => n.id)')
+    assert 'tab-'+urlsplit(page.url).path in tabs, tabs
+    return page.url,tabs,menu.element_handle()
+
+
+def inside_workspace(page,origin,selector):
+    url,tabs,menu=origin
+    panel=page.locator('.routerPage '+selector+':visible')
+    expect(panel).to_be_visible()
+    expect(page.locator('.el-dialog.is-fullscreen:visible')).to_have_count(0)
+    assert page.url==url,(page.url,url)
+    assert menu.evaluate('el => el.isConnected && el.offsetWidth > 0 && el.offsetHeight > 0')
+    assert page.locator('.el-tabs__item[id^="tab-/"]').evaluate_all('nodes => nodes.map(n => n.id)')==tabs
+    assert panel.evaluate('el => !el.closest(".el-overlay") && el.getBoundingClientRect().left >= document.querySelector(".sidebar-menu").getBoundingClientRect().right - 1')
+    return panel
+
+
+def ui_posting(page,s,order,number,sale,second,origin):
     from decimal import Decimal
     original=s.goods
     bill=sql(s.state,'SELECT number FROM sell WHERE id='+literal(sale))
-    page.wait_for_url('**/sales-order-report?**')
-    assert sale in page.url
-    dialog=page.locator('.sb-detail-dialog:visible')
+    sale_selector='.sales-order-detail[data-sale-id="'+sale+'"]'
+    order_selector='.sales-book-detail[data-order-id="'+order+'"]'
+    dialog=inside_workspace(page,origin,sale_selector)
     expect(dialog).to_contain_text('来源订单 '+number)
     expect(dialog.get_by_role('button',name='审核',exact=True)).to_have_count(0)
     expect(dialog.get_by_role('button',name='核对',exact=True)).to_be_enabled()
@@ -299,12 +319,12 @@ def ui_posting(page,s,order,number,sale,second):
         assert Decimal(sql(s.state,'SELECT COALESCE(balance,0) FROM customer WHERE id='+literal(s.customer)))==receivable
     def reopen_from_order(label):
         dialog.get_by_role('button',name='返回销售订单').click()
-        panel=page.locator('.sales-entry .fulfillment')
+        panel=inside_workspace(page,origin,order_selector).locator('.fulfillment')
         expect(panel).to_contain_text(bill)
         expect(panel.get_by_role('button',name='开销售单',exact=True)).to_have_count(0)
         panel.get_by_role('button',name=label).click()
         expect(dialog).to_contain_text('来源订单 '+number)
-        assert sale in page.url
+        inside_workspace(page,origin,sale_selector)
     reopen_from_order('去核对销售单')
     sale_note=dialog.get_by_placeholder('请输入备注信息')
     sale_note.fill('QA dispatch change')
@@ -322,18 +342,18 @@ def ui_posting(page,s,order,number,sale,second):
     action('审核','examine')
     check(2,3,55)
     dialog.get_by_role('button',name='去收款',exact=True).click()
-    page.wait_for_url('**/receipt-order?sale='+sale)
-    receipt=page.locator('.el-dialog:visible').filter(has_text='来源销售单 '+bill)
+    receipt=inside_workspace(page,origin,'.receipt-editor')
+    expect(receipt).to_contain_text('来源销售单 '+bill)
     expect(receipt).to_contain_text('实际收款合计：0.0000')
     expect(receipt.locator('.el-form-item').filter(has_text='客户').first).to_contain_text(
         sql(s.state,'SELECT name FROM customer WHERE id='+literal(s.customer)))
     receipt.get_by_role('button',name='返回销售单',exact=True).click()
     expect(dialog).to_contain_text('来源订单 '+number)
-    assert sale in page.url
+    inside_workspace(page,origin,sale_selector)
     check(2,3,55)
     expect(dialog.get_by_role('button',name='反审核',exact=True)).to_be_visible()
     dialog.get_by_role('button',name='返回销售订单').click()
-    entry=page.locator('.sales-entry')
+    entry=inside_workspace(page,origin,order_selector)
     expect(entry).to_contain_text('已全部出库')
     expect(entry).to_contain_text(bill)
     expect(entry.get_by_role('button',name='开销售单')).to_have_count(0)
@@ -453,8 +473,9 @@ def allocation_ui(page,s):
     expect(panel.locator('.allocation')).to_contain_text('发 6 unit')
     expect(panel.locator('.allocation')).to_contain_text('发 3 unit')
     expect(panel.get_by_text('开调拨单')).to_have_count(0)
+    origin=workspace(page)
     panel.get_by_role('button',name='开销售单',exact=True).click()
-    page.wait_for_url('**/sales-order')
+    inside_workspace(page,origin,'.sales-issue')
     entries=page.locator('.el-table__row:visible').filter(has_text=product)
     expect(entries).to_have_count(2)
     expect(entries.first).to_contain_text('可开 6')
@@ -463,15 +484,24 @@ def allocation_ui(page,s):
         page.get_by_role('button',name='保存草稿并去核对',exact=True).first.click()
     doc=saved.value.json()['data']['id']
     assert s.scalar('SELECT COUNT(DISTINCT warehouse)=2 AND COUNT(DISTINCT source)=1 AND SUM(nums)=9 FROM sell_info WHERE pid='+literal(doc))=='1'
-    page.wait_for_url('**/sales-order-report?**')
-    show(order)
+    details=inside_workspace(page,origin,'.sales-order-detail[data-sale-id="'+doc+'"]')
+    details.get_by_role('button',name='返回销售订单',exact=True).click()
+    inside_workspace(page,origin,'.sales-entry')
+    expect(panel.locator('.allocation')).to_contain_text('还缺 1 unit')
+    expect(panel.get_by_role('button',name='去核对销售单',exact=True)).to_be_enabled()
     expect(panel.get_by_role('button',name='开销售单',exact=True)).to_have_count(0)
     panel.get_by_text('缺货转采购订单',exact=True).click()
-    page.wait_for_url('**/purchase-booking')
-    purchase=page.locator('.purchase-entry')
+    purchase=inside_workspace(page,origin,'.purchase-entry')
     expect(purchase.locator('.line')).to_have_count(1)
     expect(purchase.locator('.line input[aria-label="数量"]')).to_have_value('1.0000')
     expect(purchase.get_by_text('＋ 选择或关联供货商')).to_have_count(1)
+    back_to_sale = page.get_by_role('button',name='返回上一步',exact=True)
+    back_to_sale.click()
+    page.locator('.el-message-box:visible').get_by_role('button',name='继续编辑').click()
+    expect(purchase.locator('.line input[aria-label="数量"]')).to_have_value('1.0000')
+    back_to_sale.click()
+    page.locator('.el-message-box:visible').get_by_role('button',name='放弃修改').click()
+    expect(panel).to_be_visible()
     print('PASS browser multi-bin shipment from one source and only missing quantity copied to purchase')
 
     s.fixture(0)
@@ -479,8 +509,9 @@ def allocation_ui(page,s):
     order=allocation_order(s,10,a)
     show(order)
     expect(panel.locator('.allocation')).to_contain_text('调入 3 unit')
+    origin=workspace(page)
     panel.get_by_text('开调拨单',exact=True).click()
-    move=page.locator('.movement-workspace')
+    move=inside_workspace(page,origin,'.movement-workspace')
     expect(move.locator('input[aria-label="调拨数量"]')).to_have_value('3')
     with page.expect_response('**/transfer/documents') as created:
         move.get_by_role('button',name='保存草稿',exact=True).click()
@@ -495,6 +526,7 @@ def allocation_ui(page,s):
         page.locator('.el-message-box:visible .el-button--primary').click()
     assert posted.value.json()['code']==10000,posted.value.json().get('message')
     move.get_by_text('返回销售订单配货',exact=True).click()
+    inside_workspace(page,origin,'.sales-entry')
     expect(panel.locator('.allocation')).to_contain_text('发 9 unit')
     expect(panel.locator('.allocation')).to_contain_text('还缺 1 unit')
     expect(panel.get_by_text('开调拨单')).to_have_count(0)
@@ -600,10 +632,9 @@ def direct_sale_ui(page,s,customer,goods,warehouse,second):
         entry.get_by_role('button',name='保存修改',exact=True).click()
     assert updated.value.json()['code']==10000
     assert read()['header']['actual']==85
+    origin=workspace(page)
     review.click()
-    page.wait_for_url('**/sales-order-report?**')
-    assert identifier in page.url
-    dialog=page.locator('.sb-detail-dialog:visible')
+    dialog=inside_workspace(page,origin,'.sales-order-detail[data-sale-id="'+identifier+'"]')
     expect(dialog).to_contain_text(goods+'A')
     expect(dialog).to_contain_text(goods+'B')
     def action(label,endpoint):
@@ -625,6 +656,9 @@ def direct_sale_ui(page,s,customer,goods,warehouse,second):
     stock((4,4,0))
     action('反核对','check')
     expect(dialog.get_by_role('button',name='核对',exact=True).first).to_be_enabled()
+    dialog.get_by_role('button',name='返回销售开单',exact=True).click()
+    inside_workspace(page,origin,'.sales-issue')
+    expect(entry.locator('.sale-lines .el-table__row')).to_have_count(0)
     page.wait_for_load_state('networkidle')
     print('PASS direct sale: multi-search and quantities, cancel/re-add, customer and warehouses, edit, review, post, reverse and balances')
 
@@ -763,14 +797,16 @@ def ui(page,s,allocation_only=False,direct_only=False):
         assert sql(s.state,'SELECT examine FROM sor WHERE id='+literal(order))=='0'
         expect(qty_input).to_be_editable()
         print('PASS unified warehouse, qty 1-2-1, total 55-85-55, cancel leaving, refresh, approve and unlock')
+        origin=workspace(page)
         entry.get_by_role('button',name='销售订单列表').click()
-        query=page.locator('.quick-field input[placeholder="请输入单据编号"]').first
+        register=inside_workspace(page,origin,'.sales-book-form')
+        query=register.locator('.quick-field input[placeholder="请输入单据编号"]').first
         query.fill(number)
         query.press('Enter')
         row=page.locator('.el-table__row:visible').filter(has_text=number).first
         expect(row).to_contain_text(customer)
         row.get_by_text('编辑 / 审核',exact=True).click()
-        dialog=page.locator('.el-dialog:visible').last
+        dialog=inside_workspace(page,origin,'.sales-book-detail[data-order-id="'+order+'"]')
         for suffix in 'AB':
             expect(dialog).to_contain_text(goods+suffix)
         expect(dialog).to_contain_text(warehouse)
@@ -798,6 +834,8 @@ def ui(page,s,allocation_only=False,direct_only=False):
         expect(dialog.get_by_role('button',name='审核订单')).to_be_enabled()
         dialog.get_by_role('button',name='关闭',exact=True).last.click()
         expect(dialog).to_have_count(0)
+        inside_workspace(page,origin,'.sales-book-form')
+        expect(query).to_have_value(number)
         assert sql(s.state,'SELECT arrival FROM sor WHERE id='+literal(order))==arrival
         assert sql(s.state,'SELECT data FROM sor WHERE id='+literal(order))==note
         row.get_by_text('编辑 / 审核',exact=True).click()
@@ -807,7 +845,7 @@ def ui(page,s,allocation_only=False,direct_only=False):
         print('PASS browser customer and two goods, warehouse, sale price and persisted list/detail')
         dialog.get_by_role('button',name='审核订单').click()
         dialog.get_by_role('button',name='开销售单',exact=True).click()
-        page.wait_for_url('**/sales-order')
+        inside_workspace(page,origin,'.sales-issue')
         expect(page.locator('.customer-select input:visible').first).to_have_value(customer)
         for suffix in 'AB':
             expect(page.locator('.el-table__row:visible').filter(has_text=goods+suffix).first).to_contain_text(warehouse)
@@ -822,7 +860,14 @@ def ui(page,s,allocation_only=False,direct_only=False):
         assert sql(s.state,'SELECT COUNT(*) FROM sell_info si JOIN sor_info oi ON oi.id=si.source AND oi.goods=si.goods '
                    'WHERE oi.pid='+literal(order)+' AND si.pid='+literal(sale))=='2'
         print('PASS downstream draft preserves both order and line identities')
-        ui_posting(page,s,order,number,sale,second)
+        ui_posting(page,s,order,number,sale,second,origin)
+        order_panel=inside_workspace(page,origin,'.sales-book-detail[data-order-id="'+order+'"]')
+        order_panel.get_by_role('button',name='返回销售订单列表',exact=True).click()
+        inside_workspace(page,origin,'.sales-book-form')
+        expect(query).to_have_value(number)
+        page.get_by_role('button',name='返回上一步',exact=True).click()
+        inside_workspace(page,origin,'.sales-entry')
+        expect(entry.get_by_role('button',name='去核对销售单',exact=True)).to_be_enabled()
         expect(entry.get_by_role('button',name='缺货转采购订单')).to_have_count(0)
         assert not errors,errors
         print('PASS covered or reserved lines cannot be accidentally repurchased')

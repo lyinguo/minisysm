@@ -1,5 +1,5 @@
 <template>
-  <div v-show="!receiptId && !detailVisible" class="result">
+  <div v-show="!receiptId && !detailVisible && !receiving" class="result">
     <div class="actions">
       <h3>{{ orders.length === 1 ? '采购订单编号' : '本次采购主编号' }} <span>{{ batchNumber }}</span></h3>
       <el-button link @click="copyNumber">复制编号</el-button>
@@ -27,8 +27,8 @@
         <el-button class="view-order" :link="!stale" type="primary" :disabled="busy"
           @click="openDetail({ id: order.id })">查看本单</el-button>
         <template v-if="!stale">
-          <PurchaseReceiptHandoff v-if="approved" :order-id="order.id"
-            v-model:receipt="receipts[order.id]" :disabled="busy" @open="receiptId = $event" />
+          <PurchaseReceiptHandoff v-if="approved" :receipt="receipts[order.id]" :disabled="busy"
+            @receive="receiving = order.id" @open="receiptId = $event" />
           <OrderSubmission v-else :id="order.id" :number="order.number" :supplier="order.supplierName"
             :version="order.version" :submitted="order.submitted" :disabled="busy"
             :link="order.submitted" :plain="!order.submitted && drafts.length > 1"
@@ -46,10 +46,12 @@
       </details>
     </article>
     <footer class="actions">
-      <el-button link :disabled="busy" @click="router.push('/purchase-booking-report')">查看全部订单</el-button>
+      <el-button link :disabled="busy" @click="openDocument('/purchase-booking-report')">查看全部订单</el-button>
       <el-button link type="primary" :disabled="busy" @click="emit('new-order')">新建下一单</el-button>
     </footer>
   </div>
+  <PurchaseReceiveDialog v-if="receiving" visible :order-id="receiving"
+    @update:visible="receiving = ''" @created="received" @open-draft="openDraft" />
   <PurchaseBookDetailDialog v-if="detailVisible" v-model:visible="detailVisible"
     :record="currentRow" back-label="返回本次采购" @audit="refresh" @save="refresh" />
   <PurchaseOrderDetailDialog v-if="receiptId" :key="receiptId" visible
@@ -58,12 +60,13 @@
 
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onDeactivated, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useDocumentNavigation } from '@/composables/useDocumentNavigation'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { PurchaseOrderAPI } from '@/apis/purchase/PurchaseBooking/order'
 import type { BatchOrder } from '@/utils/purchaseEntry'
 import { usePageRevisit } from '@/composables/usePageRevisit'
 import OrderSubmission from './OrderSubmission.vue'
+import PurchaseReceiveDialog from './PurchaseReceiveDialog.vue'
 import PurchaseReceiptHandoff from './PurchaseReceiptHandoff.vue'
 
 import { usePurchaseOrderDetail } from './usePurchaseOrderDetail'
@@ -76,11 +79,21 @@ const PurchaseOrderDetailDialog = defineAsyncComponent(() =>
   import('../order/PurchaseOrderDetailDialog.vue').then(module => module.default)
 )
 const receiptId = ref('')
-onDeactivated(() => { receiptId.value = '' })
+const receiving = ref('')
+onDeactivated(() => { receiptId.value = ''; receiving.value = '' })
+function received(document: { id: string; number: string }) {
+  if (receiving.value) receipts.value[receiving.value] = document
+  receiving.value = ''
+}
+function openDraft(_number: string, id: string) {
+  if (!id) return
+  receiptId.value = id
+  receiving.value = ''
+}
 
 const props = defineProps<{ batchNumber: string; orders: BatchOrder[] }>()
 const emit = defineEmits<{ 'new-order': [] }>()
-const router = useRouter()
+const openDocument = useDocumentNavigation()
 const items = ref(props.orders.map(order => ({ ...order })))
 const changing = ref(false)
 const checking = ref(false)

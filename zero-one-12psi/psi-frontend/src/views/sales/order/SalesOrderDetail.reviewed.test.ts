@@ -13,12 +13,66 @@ vi.mock('@/components/goodSearchConpoent/Warehouse.vue',()=>({default:{template:
 vi.mock('@/components/operationpoptable/OperationPopTable.vue',()=>({default:{template:'<div />'}}))
 import {useUserStore} from '@/stores/user'
 import Detail from './SalesOrderDetailDialog.vue'
+import { documentNavigationKey, type DocumentNavigation } from '@/composables/useDocumentNavigation'
 const Form=defineComponent({setup(_,{expose}){const formdata=reactive<Record<string,any>>({});expose({formdata});return {formdata}},template:'<input aria-label="qa-remarks" v-model="formdata.remarks" />'})
 function document(checked=0,approved=0){return {version:'a'.repeat(64),header:{id:'sale-a',frame:'frame-a',number:'QA-SALE-REVIEW',time:'2026-11-15 12:00:00',customer:'customer-a',customerName:'QA customer',total:200,actual:226,money:0,cost:0,file:'[]',check:checked,examine:approved},items:[{id:'line-a',goods:'goods-a',goodsName:'QA goods',warehouse:'warehouse-a',warehouseName:'QA warehouse',unit:'unit',price:100,nums:2,discount:1,total:200,tax:.13,tat:26,tpt:226,serial:'[]'}]}}
-async function open(checked=0,approved=0){api.getDocument.mockResolvedValue({code:10000,data:document(checked,approved)});const router=createRouter({history:createMemoryHistory(),routes:[{path:'/',component:{template:'<div />'}}]});await router.push('/');const wrapper=mount(Detail,{props:{visible:true,record:{id:'sale-a'}},global:{plugins:[createPinia(),router,ElementPlus],stubs:{DocumentForm:Form,ElDialog:{props:['modelValue'],template:'<div v-if="modelValue"><slot /><slot name="footer" /></div>'}}}});await flushPromises();return wrapper}
+async function open(checked=0, approved=0, navigate?: DocumentNavigation) {
+  api.getDocument.mockResolvedValue({code: 10000, data: document(checked, approved)})
+  const router = createRouter({history: createMemoryHistory(), routes: [{path: '/', component: {template: '<div />'}}]})
+  await router.push('/')
+  const wrapper = mount(Detail, {
+    props: {visible: true, record: {id: 'sale-a'}},
+    global: {
+      plugins: [createPinia(), router, ElementPlus],
+      provide: navigate ? {[documentNavigationKey]: navigate} : {},
+      stubs: {DocumentForm: Form, ElDialog: {props: ['modelValue'], template: '<div v-if="modelValue"><slot /><slot name="footer" /></div>'}}
+    }
+  })
+  await flushPromises()
+  return wrapper
+}
 async function button(wrapper:Awaited<ReturnType<typeof open>>,name:string){await wrapper.findAll('button').find(b=>b.text()===name)!.trigger('click');await flushPromises()}
 describe('reviewed sales detail actions',()=>{
  beforeEach(()=>{vi.restoreAllMocks();vi.clearAllMocks();vi.spyOn(ElMessageBox,'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>);api.checkSales.mockResolvedValue({code:10000});api.examineSales.mockResolvedValue({code:10000})})
+ it('uses an in-place panel and keeps unsaved input if the close is cancelled', async () => {
+   const wrapper = await open()
+   try {
+     expect(wrapper.get('.document-panel.sales-order-detail').attributes('data-sale-id')).toBe('sale-a')
+     expect(wrapper.find('.el-dialog.is-fullscreen').exists()).toBe(false)
+     const remarks = wrapper.get<HTMLInputElement>('input[aria-label="qa-remarks"]')
+     await remarks.setValue('尚未保存')
+     vi.mocked(ElMessageBox.confirm).mockRejectedValueOnce('cancel')
+     await button(wrapper, '返回销售单列表')
+     expect(wrapper.emitted('update:visible')).toBeUndefined()
+     expect(remarks.element.value).toBe('尚未保存')
+     await button(wrapper, '关闭')
+     expect(wrapper.emitted('update:visible')).toEqual([[false]])
+   } finally { wrapper.unmount() }
+ })
+ it('returns to the same sale after receiving money and reloads the actual balance', async () => {
+   const navigate = Object.assign(vi.fn().mockResolvedValue(undefined), {
+     inPlace: true, embedded: true, parentPath: '/sales-booking', back: vi.fn()
+   })
+   const source = document(1, 1)
+   const header = { ...source.header, source: 'order-id', sourceNumber: 'SO1' }
+   api.getDocument.mockResolvedValueOnce({code: 10000, data: { ...source, header: { ...header, nucleus: 0 } }})
+   const wrapper = await open(1, 1, navigate)
+   try {
+     expect(wrapper.findAll('button').filter(b => b.text() === '返回销售订单')).toHaveLength(1)
+     useUserStore().menus = [{id: 'receipt', text: '收款单', icon: '', href: '/receipt-order'}]
+     await flushPromises()
+     await button(wrapper, '去收款')
+     expect(navigate).toHaveBeenCalledWith({path: '/receipt-order', query: {sale: 'sale-a'}}, expect.any(Function))
+     expect(wrapper.emitted('update:visible')).toBeUndefined()
+     expect(wrapper.vm.$router.currentRoute.value.path).toBe('/')
+     api.getDocument.mockResolvedValueOnce({code: 10000, data: { ...source, header: { ...header, nucleus: 2, money: 226 } }})
+     await navigate.mock.calls[0]![1]()
+     await flushPromises()
+     expect(wrapper.text()).toContain('本单已结清')
+     expect(wrapper.text()).not.toContain('去收款')
+     expect(wrapper.emitted('changed')).toHaveLength(1)
+   } finally { wrapper.unmount() }
+ })
  it('checks exactly the displayed version',async()=>{const wrapper=await open();try{await button(wrapper,'核对');expect(api.checkSales).toHaveBeenCalledWith(['sale-a'],true,'a'.repeat(64))}finally{wrapper.unmount()}})
  it('posts exactly the displayed checked version',async()=>{const wrapper=await open(1);try{await button(wrapper,'审核');expect(api.examineSales).toHaveBeenCalledWith(['sale-a'],true,'a'.repeat(64))}finally{wrapper.unmount()}})
  it('keeps dirty fields without automatically saving or checking them',async()=>{const wrapper=await open();try{await wrapper.find('input[aria-label="qa-remarks"]').setValue('unsaved remark');await button(wrapper,'核对');expect(api.updateSale).not.toHaveBeenCalled();expect(api.checkSales).not.toHaveBeenCalled();expect((wrapper.find('input[aria-label="qa-remarks"]').element as HTMLInputElement).value).toBe('unsaved remark')}finally{wrapper.unmount()}})

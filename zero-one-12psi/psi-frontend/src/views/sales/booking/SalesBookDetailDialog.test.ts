@@ -50,6 +50,8 @@ describe('销售订单详情', () => {
   it('已审核时优先配货进度，原订单明细可展开且只读', async () => {
     const wrapper = await open(1)
     try {
+      expect(wrapper.get('.document-panel.sales-book-detail').attributes('data-order-id')).toBe('order')
+      expect(wrapper.find('.el-dialog.is-fullscreen').exists()).toBe(false)
       expect(wrapper.text()).toContain('配货进度')
       expect(wrapper.text()).not.toContain('添加商品')
       expect(wrapper.find('.el-switch').exists()).toBe(false)
@@ -60,6 +62,9 @@ describe('销售订单详情', () => {
       expect(wrapper.find('[contenteditable="true"]').exists()).toBe(false)
       await wrapper.get('.order-lines-toggle button').trigger('click')
       expect(wrapper.get('.main').isVisible()).toBe(false)
+      await wrapper.get('.detail-heading button').trigger('click')
+      await flushPromises()
+      expect(wrapper.emitted('update:visible')).toEqual([[false]])
     } finally { wrapper.unmount() }
   })
 

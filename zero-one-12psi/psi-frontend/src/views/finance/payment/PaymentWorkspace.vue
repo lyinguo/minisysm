@@ -1,10 +1,13 @@
 <template>
   <section class="payment-workspace settlement-workspace">
-    <SettlementRegister ref="register" type="payment" :api="api" :busy="busy"
-      :register="workspacePath.endsWith('-report')" @create="newDraft" @open="openDocument" @import="importVisible = true" />
-    <el-alert v-if="listError" :title="listError" type="error" :closable="false" show-icon />
-
-    <el-dialog v-model="editorVisible" :title="id ? '付款单详情' : '新建付款草稿'" width="min(1200px, 96vw)" :before-close="closeEditor" :close-on-click-modal="false" :close-on-press-escape="!busy" destroy-on-close>
+    <div v-show="!editorVisible" class="settlement-list">
+      <SettlementRegister ref="register" type="payment" :api="api" :busy="busy"
+        :register="workspacePath.endsWith('-report')" @create="newDraft" @open="openDocument" @import="importVisible = true" />
+      <el-alert v-if="listError" :title="listError" type="error" :closable="false" show-icon />
+    </div>
+    <DocumentPanel v-if="editorVisible" class="settlement-editor payment-editor" :data-payment-id="id"
+      :title="id ? '付款单详情' : '新建付款草稿'" :busy="busy" managed hide-close
+      :back="navigate.embedded ? '返回上一步' : '返回付款单列表'" @close="closeEditor">
       <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
       <strong v-if="target">指定采购单 {{ target.number }}</strong>
       <div ref="editor" class="settlement-fields">
@@ -55,22 +58,22 @@
         <p v-if="!target">系统按先旧后新建议分配。可调整每张原单的本次金额；采购核销减退货抵扣必须等于实际付款。结清净应付时应同时处理全部剩余退货抵扣。</p>
         <el-table :data="allocationRows" border>
           <el-table-column label="原单类型" width="130"><template #default="{ row }">{{ row.type === 'buy' ? '采购单' : '采购退货单' }}</template></el-table-column>
-          <el-table-column label="原单编号" min-width="190"><template #default="{ row }"><el-button link type="primary" @click="viewOriginal(row)">{{ row.number }}</el-button></template></el-table-column>
+          <el-table-column label="原单编号" min-width="190"><template #default="{ row }"><el-button link type="primary" :disabled="busy" @click="viewOriginal(row)">{{ row.number }}</el-button></template></el-table-column>
           <el-table-column prop="remaining" label="剩余可核销 / 抵扣" width="170" />
           <el-table-column label="本次核销 / 抵扣" min-width="190"><template #default="{ row }"><el-input-number v-model="row.chosen" :min="0" :max="Number(row.remaining)" :precision="4" :controls="false" :disabled="busy || !!target" /></template></el-table-column>
         </el-table>
         <p class="amount">采购核销减退货抵扣：{{ allocationNet.toFixed(4) }}；实际付款：{{ cash.toFixed(4) }}</p>
       </template>
-      <template v-if="document?.allocations.length"><h3>已入账原单核销记录</h3><el-table :data="document.allocations" border><el-table-column label="原单编号" min-width="210"><template #default="{ row }"><el-button link @click="viewOriginal({ type: row.type, number: row.sourceNumber, id: row.source })">{{ row.sourceNumber }}</el-button></template></el-table-column><el-table-column label="来源类型"><template #default="{ row }">{{ row.type === 'buy' ? '采购单' : row.type === 'bre' ? '采购退货单' : '历史关联单据' }}</template></el-table-column><el-table-column prop="money" label="核销金额（负数为退货抵扣）" min-width="220" /></el-table></template>
+      <template v-if="document?.allocations.length"><h3>已入账原单核销记录</h3><el-table :data="document.allocations" border><el-table-column label="原单编号" min-width="210"><template #default="{ row }"><el-button link :disabled="busy" @click="viewOriginal({ type: row.type, number: row.sourceNumber, id: row.source })">{{ row.sourceNumber }}</el-button></template></el-table-column><el-table-column label="来源类型"><template #default="{ row }">{{ row.type === 'buy' ? '采购单' : row.type === 'bre' ? '采购退货单' : '历史关联单据' }}</template></el-table-column><el-table-column prop="money" label="核销金额（负数为退货抵扣）" min-width="220" /></el-table></template>
       <template v-if="document?.expenses?.length"><h3>关联费用（需先处理后才能反审核）</h3><el-table :data="document.expenses" border><el-table-column prop="id" label="费用记录ID" min-width="230" /><el-table-column prop="expenseName" label="费用类别" /><el-table-column prop="money" label="金额" /><el-table-column prop="data" label="备注" /></el-table></template>
       <template v-if="document?.invoices?.length"><h3>关联发票</h3><el-table :data="document.invoices" border><el-table-column prop="number" label="发票号码" /><el-table-column prop="title" label="发票抬头" /><el-table-column prop="money" label="金额" /></el-table></template>
-      <template #footer>
+      <template #actions>
         <div class="settlement-actions">
           <span role="status">{{ nextStep }}</span>
           <el-button v-if="approved && !rereadRequired" type="warning" link :disabled="busy" @click="settle(0)">反审核并撤销本次付款</el-button>
           <el-button v-if="id && !approved && !rereadRequired" type="danger" link :disabled="busy || dirty" @click="remove">删除草稿</el-button>
           <el-button v-if="id" :type="rereadRequired ? 'primary' : 'default'" :link="!rereadRequired" :disabled="busy" @click="reloadDocument">重新读取</el-button>
-          <el-button :type="approved && !target && !rereadRequired ? 'primary' : 'default'" :disabled="busy" @click="closeEditor(() => editorVisible = false)">关闭</el-button>
+          <el-button :type="approved && !target && !rereadRequired ? 'primary' : 'default'" :disabled="busy" @click="closeEditor">关闭</el-button>
           <el-button v-if="target" :type="approved && !rereadRequired ? 'primary' : 'default'" :disabled="busy" @click="backToPurchase">返回采购单</el-button>
           <template v-if="!approved && !rereadRequired">
             <el-button v-if="!plan || dirty" :type="!id || dirty ? 'primary' : 'default'" :loading="busy" @click="save">{{ id ? '保存草稿修改' : '保存付款草稿' }}</el-button>
@@ -79,7 +82,7 @@
           </template>
         </div>
       </template>
-    </el-dialog>
+    </DocumentPanel>
     <PaymentImportDialog v-model="importVisible" @saved="importSaved" />
   </section>
 </template>
@@ -91,6 +94,8 @@ import { useRoute, useRouter, onBeforeRouteUpdate, onBeforeRouteLeave, type Rout
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { paymentWorkflow as api, type PaymentDocument, type PaymentPlan, type PaymentAllocation } from '@/apis/finance/paymentWorkflow'
 import { extractErrorMessage } from '@/apis/utils/jsonResponse'
+import DocumentPanel from '@/components/trade/DocumentPanel.vue'
+import { useDocumentNavigation } from '@/composables/useDocumentNavigation'
 import SettlementRegister from '../SettlementRegister.vue'
 import { useSettlementFields } from '../settlementFields'
 import PaymentImportDialog from './PaymentImportDialog.vue'
@@ -99,6 +104,7 @@ type Line = { id?: string; pid?: string; account: string; money?: number; settle
 type Option = { id: string; name: string; number: string }
 type AllocationRow = PaymentAllocation & { chosen: number }
 const route = useRoute(), router = useRouter()
+const navigate = useDocumentNavigation()
 const workspacePath = route.path
 const target = ref<{id:string; number:string}>()
 const register = ref<InstanceType<typeof SettlementRegister>>()
@@ -173,7 +179,16 @@ async function openDocument(identifier: string) {
   }
   finally { busy.value = false }
 }
-async function closeEditor(done: () => void) { if (busy.value) return;if (dirty.value) { try { await ElMessageBox.confirm('有未保存的修改，关闭将放弃这些输入。', '关闭付款单', { type: 'warning' }) } catch { return } } clean.value = snapshot();done();if(route.query.payment || route.query.purchase) await router.replace({ path: route.path, query: {} }) }
+async function closeEditor() {
+  if (busy.value || await navigate.back()) return
+  if (dirty.value) {
+    try { await ElMessageBox.confirm('有未保存的修改，关闭将放弃这些输入。', '关闭付款单', { type: 'warning' }) }
+    catch { return }
+  }
+  clean.value = snapshot()
+  editorVisible.value = false
+  if (route.query.payment || route.query.purchase) await router.replace({ path: route.path, query: {} })
+}
 async function reloadDocument() { if (busy.value || !id.value) return;if (dirty.value) { try { await ElMessageBox.confirm('重新读取将放弃未保存输入，请确认。', '读取最新付款单') } catch { return } } await openDocument(id.value) }
 async function searchOptions(kind: 'supplier' | 'account', keyword: string) {
   const current = kind === 'supplier' ? ++supplierRequest : ++accountRequest
@@ -223,11 +238,20 @@ async function remove() {
   try { await ElMessageBox.confirm('将删除这张未入账付款草稿，保留操作历史。', '删除付款草稿', { type: 'warning' }) } catch { return }
   if (busy.value || id.value !== identifier || document.value?.version !== reviewed || dirty.value) return
   busy.value = true;error.value = ''
-  try { await api.remove(identifier, reviewed);editorVisible.value = false;id.value = '';document.value = undefined;await router.replace({ path: route.path, query: {} });ElMessage.success('付款草稿已删除');await register.value?.loadList() }
+  try { await api.remove(identifier, reviewed);editorVisible.value = false;id.value = '';document.value = undefined;busy.value = false;await router.replace({ path: route.path, query: {} });ElMessage.success('付款草稿已删除');await register.value?.loadList() }
   catch (failure) { error.value = extractErrorMessage(failure) }
   finally { busy.value = false }
 }
-function viewOriginal(row: { type: string; number: string; id: string }) { const target = row.type === 'buy' ? { name: 'PurchaseOrderReport', query: { number: row.number } } : { name: 'PurchaseReturnReport', query: { draft: row.id } };window.open(router.resolve(target).href, '_blank', 'noopener') }
+function viewOriginal(row: { type: string; number: string; id: string }) {
+  if (busy.value) return
+  if (!row.id || !['buy', 'bre'].includes(row.type)) {
+    ElMessage.warning('缺少有效的原单关联，请按编号核实。')
+    return
+  }
+  void navigate(row.type === 'buy'
+    ? { path: '/purchase-order-report', query: { receipt: row.id, number: row.number } }
+    : { path: '/purchase-return-report', query: { draft: row.id } })
+}
 async function importSaved(ids: string[]) {
   if (ids.length === 1) {
     await register.value?.loadList()
@@ -271,9 +295,10 @@ async function fromPurchase(purchase: string) {
   }
 }
 
-function backToPurchase() {
+async function backToPurchase() {
   if (!target.value || busy.value) return
-  void router.push({ path: '/purchase-order-report', query: { receipt: target.value.id, number: target.value.number } })
+  if (await navigate.back()) return
+  await navigate({ path: '/purchase-order-report', query: { receipt: target.value.id, number: target.value.number } })
 }
 function syncEditor() {
   if (route.path !== workspacePath) { editorVisible.value = false; return }

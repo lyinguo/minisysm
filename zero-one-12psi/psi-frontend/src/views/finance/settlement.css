@@ -12,7 +12,8 @@
   align-items: center;
   gap: 10px;
 }
-.settlement-actions { justify-content: flex-end; }
+.settlement-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.settlement-actions { flex: 1 1 100%; min-width: 0; justify-content: flex-end; }
 .settlement-actions [role="status"] { flex: 1 1 280px; text-align: left; color: var(--el-text-color-regular); line-height: 1.5; }
 .settlement-actions .el-button { margin: 0; }
 .settlement-actions .el-button--primary { order: 1; }

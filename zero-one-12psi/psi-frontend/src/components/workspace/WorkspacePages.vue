@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import DocumentWorkspace from './DocumentWorkspace.vue'
 import RoutePageBoundary from '@/components/RoutePageBoundary.vue'
 import { provideTabMemory } from '@/composables/useTabMemory'
 import { entryPages, salesReturnPages, useTabStore } from '@/stores/tab'
@@ -26,6 +27,11 @@ const cacheable = new Set([
   '/sales-order-report',
   ...entryPages
 ])
+// The active editor handles its own deep link; saving must not remount its list.
+const editorPages = new Set([
+  ...salesReturnPages, '/purchase-return', '/purchase-return-report',
+  '/payment-order', '/payment-order-report', '/receipt-order', '/receipt-order-report'
+])
 const listLimit = 8
 const recent = ref<{ path: string; version: number }[]>([])
 const retained = computed(() => recent.value.filter((item) => store.getTabIndex(item.path) >= 0))
@@ -48,7 +54,7 @@ watch(
     const oldAddress = previous[0] ?? ''
     const oldPath = oldAddress.split(/[?#]/)[0]
     // 退货页自行处理来源和草稿参数，保存、关闭弹窗时保留当前视图和滚动位置。
-    if (salesReturnPages.has(path) && path === oldPath && version === previous[1]) return
+    if (editorPages.has(path) && path === oldPath && version === previous[1]) return
     if (oldPath && viewport.value && oldPath !== path) {
       offsets.set(oldPath, {
         address: oldAddress,
@@ -114,14 +120,14 @@ watch(
       <!-- 每个缓存只属于一个打开的标签，关闭标签时释放对应的组件和监听器。 -->
       <KeepAlive v-for="item in retained" :key="item.path + ':' + item.version">
         <RoutePageBoundary v-if="page.path === item.path">
-          <component :is="Component" />
+          <DocumentWorkspace><component :is="Component" /></DocumentWorkspace>
         </RoutePageBoundary>
       </KeepAlive>
       <RoutePageBoundary
         v-if="!activeCached"
-        :key="(salesReturnPages.has(page.path) ? page.path : page.fullPath) + ':' + store.viewKey"
+        :key="(editorPages.has(page.path) ? page.path : page.fullPath) + ':' + store.viewKey"
       >
-        <component :is="Component" />
+        <DocumentWorkspace><component :is="Component" /></DocumentWorkspace>
       </RoutePageBoundary>
     </router-view>
   </div>

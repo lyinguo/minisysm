@@ -141,7 +141,7 @@
           <el-button v-if="id && !posted && !dirty" type="danger" link :disabled="busy" @click="remove">删除草稿</el-button>
           <el-button v-if="posted" type="warning" plain :disabled="busy" @click="audit">反审核并回滚</el-button>
           <el-button v-if="saleOrigin && posted" type="primary" :disabled="busy"
-            @click="router.push({path:'/sales-booking', query:{orderId:saleOrigin}})">返回销售订单配货</el-button>
+            @click="backToOrder">返回销售订单配货</el-button>
           <el-button v-if="!posted && (!id || dirty)" type="primary" :loading="busy" @click="save">保存草稿</el-button>
           <el-button v-else-if="!posted" type="primary" :disabled="busy" @click="audit">{{
             counting ? '审核并调整库存' : '审核调拨'
@@ -201,7 +201,8 @@ import { usePageRevisit } from '@/composables/usePageRevisit'
 import { generateBillNumber } from '@/utils/billNumber'
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { serialNumbers, validateMovement } from './movementValidation'
-import { useRoute, useRouter } from 'vue-router'
+import { useDocumentNavigation } from '@/composables/useDocumentNavigation'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useHttp } from '@/plugins/http'
 import { extractApiErrorMessage } from '@/utils/formValidation'
@@ -235,6 +236,10 @@ const id = ref(''),
   page = ref(1),
   total = ref(0)
 const saleOrigin = ref('')
+const openDocument = useDocumentNavigation()
+async function backToOrder() {
+  if (!await openDocument.back()) await openDocument({ path: '/sales-booking', query: { orderId: saleOrigin.value } })
+}
 const original = ref('')
 const entry = ref<HTMLElement>()
 const listLoading = ref(false)
@@ -291,6 +296,17 @@ function reset() {
   adjustments.value = []
   error.value = ''
   original.value = signature()
+}
+if (openDocument.embedded) {
+  onBeforeRouteLeave(async () => {
+    if (busy.value) return false
+    try {
+      await discard()
+      return !busy.value
+    } catch {
+      return false
+    }
+  })
 }
 async function discard() {
   if (dirty.value && !retryId.value)

@@ -12,7 +12,7 @@ const item = { id: 'line', source: 'original', goodsName: '商品', nums: 1, ava
 async function render(query = '') {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/purchase-return', component: { template: '<div />' } }] })
   await router.push('/purchase-return' + query)
-  const wrapper = mount(Workspace, { global: { plugins: [router, ElementPlus], stubs: { ElDialog: { props: ['modelValue'], template: '<div v-if="modelValue"><slot /><slot name="footer" /></div>' } } } })
+  const wrapper = mount(Workspace, { global: { plugins: [router, ElementPlus] } })
   await flushPromises(); return { wrapper, router }
 }
 async function click(wrapper: Awaited<ReturnType<typeof render>>['wrapper'], text: string) { await wrapper.findAll('button').find(b => b.text() === text)!.trigger('click'); await flushPromises() }
@@ -28,6 +28,41 @@ describe('persisted purchase return workspace', () => {
     api.document.mockResolvedValue({ version, sourceVersion, header: { id, source: 'source', number: '采购退货', supplierName: '供应商', timeText: '2026-11-16 00:00:00', money: 0, cost: 0, examine: 0, check: 0, nucleus: 0 }, items: [item] })
     api.sourceOptions.mockResolvedValue({ version, sourceVersion, items: [item] })
     api.accounts.mockResolvedValue([]); api.save.mockResolvedValue(id)
+  })
+  it('在工作区内开单，返回时保护输入并保留原采购单筛选', async () => {
+    const confirm = vi.spyOn(ElMessageBox, 'confirm').mockRejectedValueOnce('cancel')
+      .mockResolvedValueOnce('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+    const { wrapper, router } = await render()
+    try {
+      const filter = 'input[aria-label="来源采购单编号"]'
+      await wrapper.get(filter).setValue('原采购单')
+      await click(wrapper, '选择此来源')
+      expect(wrapper.get('.purchase-return-panel h2').text()).toBe('新建采购退货草稿')
+      expect(wrapper.get('.el-tabs').attributes('style')).toContain('display: none')
+      const note = 'textarea[aria-label="退货备注"]'
+      await wrapper.get(note).setValue('保留备注')
+      await click(wrapper, '返回采购单列表')
+      expect(wrapper.get<HTMLTextAreaElement>(note).element.value).toBe('保留备注')
+      await click(wrapper, '关闭')
+      expect(confirm).toHaveBeenCalledTimes(2)
+      expect(wrapper.find('.purchase-return-panel').exists()).toBe(false)
+      expect(wrapper.get<HTMLInputElement>(filter).element.value).toBe('原采购单')
+      expect(router.currentRoute.value.fullPath).toBe('/purchase-return')
+      expect(api.save).not.toHaveBeenCalled()
+    } finally { wrapper.unmount() }
+  })
+  it('从定位链接关闭已保存退单时只移除单据参数，再次定位能打开新来源', async () => {
+    const { wrapper, router } = await render('?filter=kept&draft=' + id)
+    try {
+      expect(wrapper.get('.purchase-return-panel h2').text()).toBe('采购退货单详情')
+      await click(wrapper, '返回退货单列表')
+      expect(router.currentRoute.value.query).toEqual({ filter: 'kept' })
+      expect(wrapper.find('.purchase-return-panel').exists()).toBe(false)
+      await router.push('/purchase-return?source=source&sourceVersion=' + sourceVersion)
+      await flushPromises()
+      expect(wrapper.get('.purchase-return-panel h2').text()).toBe('新建采购退货草稿')
+      expect(api.preview).toHaveBeenCalledWith('source')
+    } finally { wrapper.unmount() }
   })
   it('saves original line identity then reopens actual persisted UUID and binds refresh URL', async () => {
     const { wrapper, router } = await render()

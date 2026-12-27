@@ -1,38 +1,18 @@
 <script setup lang="ts">
-import { onDeactivated, ref } from 'vue'
-import PurchaseReceiveDialog from './PurchaseReceiveDialog.vue'
-
-type Receipt = { id: string; number: string }
-defineProps<{ orderId: string; disabled: boolean }>()
-const receipt = defineModel<Receipt>('receipt')
-const emit = defineEmits<{ open: [id: string] }>()
-const receiving = ref(false)
-onDeactivated(() => { receiving.value = false })
-
-function created(draft: Receipt) {
-  receipt.value = draft
-  receiving.value = false
-}
-
-function openReceipt(_number: string, id: string) {
-  if (!id) return
-  receiving.value = false
-  emit('open', id)
-}
+defineProps<{ receipt?: { id: string; number: string }; disabled: boolean }>()
+const emit = defineEmits<{ open: [id: string]; receive: [] }>()
 </script>
 
 <template>
   <div class="receipt-handoff">
     <template v-if="receipt">
       <span>已生成采购单 {{ receipt.number }}</span>
-      <el-button type="primary" :disabled="disabled" @click="openReceipt(receipt.number, receipt.id)">
+      <el-button type="primary" :disabled="disabled" @click="emit('open', receipt.id)">
         打开采购单
       </el-button>
     </template>
     <el-button :link="!!receipt" type="primary" :disabled="disabled"
-      @click="receiving = true">收货及入库进度</el-button>
-    <PurchaseReceiveDialog v-if="receiving" v-model:visible="receiving" :order-id="orderId"
-      @created="created" @open-draft="openReceipt" />
+      @click="emit('receive')">收货及入库进度</el-button>
   </div>
 </template>
 

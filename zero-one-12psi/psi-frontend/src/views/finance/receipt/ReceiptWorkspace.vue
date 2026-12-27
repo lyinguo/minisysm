@@ -1,10 +1,13 @@
 <template>
   <section class="receipt-workspace settlement-workspace">
-    <SettlementRegister ref="register" type="receipt" :api="api" :busy="busy"
-      :register="workspacePath.endsWith('-report')" @create="newDraft" @open="openDocument" @import="importVisible = true" />
-    <el-alert v-if="listError" :title="listError" type="error" :closable="false" show-icon />
-
-    <el-dialog v-model="editorVisible" :title="id ? '收款单详情' : '新建收款草稿'" width="min(1200px, 96vw)" :before-close="closeEditor" :close-on-click-modal="false" :close-on-press-escape="!busy" destroy-on-close>
+    <div v-show="!editorVisible" class="settlement-list">
+      <SettlementRegister ref="register" type="receipt" :api="api" :busy="busy"
+        :register="workspacePath.endsWith('-report')" @create="newDraft" @open="openDocument" @import="importVisible = true" />
+      <el-alert v-if="listError" :title="listError" type="error" :closable="false" show-icon />
+    </div>
+    <DocumentPanel v-if="editorVisible" class="settlement-editor receipt-editor"
+      :title="id ? '收款单详情' : '新建收款草稿'" :busy="busy" managed hide-close
+      :back="navigate.embedded ? '返回上一步' : '返回收款单列表'" @close="closeEditor">
       <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
       <strong v-if="saleSource">来源销售单 {{ saleSource.number }}</strong>
       <div ref="editor" class="settlement-fields">
@@ -54,22 +57,22 @@
         <p>{{ saleSource ? '优先核对来源销售单 ' + saleSource.number + ' 的本次金额。' : '系统按先旧后新建议分配，可调整各单金额。' }}结清净应收时请同时核对全部退货抵扣。</p>
         <el-table :data="allocationRows" border>
           <el-table-column label="原单类型" width="130"><template #default="{ row }">{{ row.type === 'sell' ? '销售单' : '销售退货单' }}</template></el-table-column>
-          <el-table-column label="原单编号" min-width="190"><template #default="{ row }"><el-button link type="primary" @click="viewOriginal(row)">{{ row.number }}</el-button></template></el-table-column>
+          <el-table-column label="原单编号" min-width="190"><template #default="{ row }"><el-button link type="primary" :disabled="busy" @click="viewOriginal(row)">{{ row.number }}</el-button></template></el-table-column>
           <el-table-column prop="remaining" label="剩余可核销 / 抵扣" width="170" />
           <el-table-column label="本次核销 / 抵扣" min-width="190"><template #default="{ row }"><el-input-number v-model="row.chosen" :min="0" :max="Number(row.remaining)" :precision="4" :controls="false" :disabled="busy" /></template></el-table-column>
         </el-table>
         <p class="amount">销售核销减退货抵扣：{{ allocationNet.toFixed(4) }}；实际收款：{{ cash.toFixed(4) }}</p>
       </template>
-      <template v-if="document?.allocations.length"><h3>已入账原单核销记录</h3><el-table :data="document.allocations" border><el-table-column label="原单编号" min-width="210"><template #default="{ row }"><el-button link @click="viewOriginal({ type: row.type, number: row.sourceNumber, id: row.source })">{{ row.sourceNumber }}</el-button></template></el-table-column><el-table-column label="来源类型"><template #default="{ row }">{{ row.type === 'sell' ? '销售单' : row.type === 'sre' ? '销售退货单' : '历史关联单据' }}</template></el-table-column><el-table-column prop="money" label="核销金额（负数为退货抵扣）" min-width="220" /></el-table></template>
+      <template v-if="document?.allocations.length"><h3>已入账原单核销记录</h3><el-table :data="document.allocations" border><el-table-column label="原单编号" min-width="210"><template #default="{ row }"><el-button link :disabled="busy" @click="viewOriginal({ type: row.type, number: row.sourceNumber, id: row.source })">{{ row.sourceNumber }}</el-button></template></el-table-column><el-table-column label="来源类型"><template #default="{ row }">{{ row.type === 'sell' ? '销售单' : row.type === 'sre' ? '销售退货单' : '历史关联单据' }}</template></el-table-column><el-table-column prop="money" label="核销金额（负数为退货抵扣）" min-width="220" /></el-table></template>
       <template v-if="document?.expenses?.length"><h3>关联费用（需先处理后才能反审核）</h3><el-table :data="document.expenses" border><el-table-column prop="id" label="费用记录ID" min-width="230" /><el-table-column prop="expenseName" label="费用类别" /><el-table-column prop="money" label="金额" /><el-table-column prop="data" label="备注" /></el-table></template>
       <template v-if="document?.invoices?.length"><h3>关联发票</h3><el-table :data="document.invoices" border><el-table-column prop="number" label="发票号码" /><el-table-column prop="title" label="发票抬头" /><el-table-column prop="money" label="金额" /></el-table></template>
-      <template #footer>
+      <template #actions>
         <div class="settlement-actions">
           <span role="status">{{ nextStep }}</span>
           <el-button v-if="approved && !rereadRequired" type="warning" link :disabled="busy" @click="settle(0)">反审核并撤销本次收款</el-button>
           <el-button v-if="id && !approved && !rereadRequired" type="danger" link :disabled="busy || dirty" @click="remove">删除草稿</el-button>
           <el-button v-if="id" :type="rereadRequired ? 'primary' : 'default'" :link="!rereadRequired" :disabled="busy" @click="reloadDocument">重新读取</el-button>
-          <el-button :type="approved && !saleSource && !rereadRequired ? 'primary' : 'default'" :disabled="busy" @click="closeEditor(() => editorVisible = false)">关闭</el-button>
+          <el-button :type="approved && !saleSource && !rereadRequired ? 'primary' : 'default'" :disabled="busy" @click="closeEditor">关闭</el-button>
           <el-button v-if="saleSource" :type="approved && !rereadRequired ? 'primary' : 'default'" :disabled="busy" @click="backToSale">返回销售单</el-button>
           <template v-if="!approved && !rereadRequired">
             <el-button v-if="!plan || dirty" :type="!id || dirty ? 'primary' : 'default'" :loading="busy" @click="save">{{ id ? '保存草稿修改' : '保存收款草稿' }}</el-button>
@@ -78,7 +81,7 @@
           </template>
         </div>
       </template>
-    </el-dialog>
+    </DocumentPanel>
     <ReceiptImportDialog v-model="importVisible" @saved="importSaved" />
   </section>
 </template>
@@ -91,6 +94,8 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { receiptWorkflow as api, type ReceiptDocument, type ReceiptPlan, type ReceiptAllocation } from '@/apis/finance/receiptWorkflow'
 import { saleOrderApi } from '@/apis/sales/order'
 import { extractErrorMessage } from '@/apis/utils/jsonResponse'
+import DocumentPanel from '@/components/trade/DocumentPanel.vue'
+import { useDocumentNavigation } from '@/composables/useDocumentNavigation'
 import SettlementRegister from '../SettlementRegister.vue'
 import { useSettlementFields } from '../settlementFields'
 import ReceiptImportDialog from './ReceiptImportDialog.vue'
@@ -99,6 +104,7 @@ type Line = { id?: string; pid?: string; account: string; money?: number; settle
 type Option = { id: string; name: string; number: string }
 type AllocationRow = ReceiptAllocation & { chosen: number }
 const route = useRoute(), router = useRouter()
+const navigate = useDocumentNavigation()
 const workspacePath = route.path
 const saleSource = ref<{ id: string; number: string; customer: string; customerName: string }>()
 const register = ref<InstanceType<typeof SettlementRegister>>()
@@ -181,9 +187,10 @@ async function fromSale(sale: string) {
   } catch (failure) { listError.value = extractErrorMessage(failure) }
   finally { busy.value = false }
 }
-function backToSale() {
+async function backToSale() {
   if (!saleSource.value || busy.value) return
-  void router.push({ path: '/sales-order-report', query: { sale: saleSource.value.id, number: saleSource.value.number } })
+  if (await navigate.back()) return
+  await navigate({ path: '/sales-order-report', query: { sale: saleSource.value.id, number: saleSource.value.number } })
 }
 async function openDocument(identifier: string) {
   if (busy.value) return
@@ -218,11 +225,14 @@ async function openDocument(identifier: string) {
   }
   finally { busy.value = false }
 }
-async function closeEditor(done: () => void) {
-  if (busy.value) return
-  if (dirty.value) { try { await ElMessageBox.confirm('有未保存的修改，关闭将放弃这些输入。', '关闭收款单', { type: 'warning' }) } catch { return } }
+async function closeEditor() {
+  if (busy.value || await navigate.back()) return
+  if (dirty.value) {
+    try { await ElMessageBox.confirm('有未保存的修改，关闭将放弃这些输入。', '关闭收款单', { type: 'warning' }) }
+    catch { return }
+  }
   clean.value = snapshot()
-  done()
+  editorVisible.value = false
   if (route.query.receipt || route.query.sale) await router.replace({ path: route.path, query: {} })
 }
 async function reloadDocument() { if (busy.value || !id.value) return;if (dirty.value) { try { await ElMessageBox.confirm('重新读取将放弃未保存输入，请确认。', '读取最新收款单') } catch { return } } await openDocument(id.value) }
@@ -305,11 +315,20 @@ async function remove() {
   try { await ElMessageBox.confirm('将删除这张未入账收款草稿，保留操作历史。', '删除收款草稿', { type: 'warning' }) } catch { return }
   if (busy.value || id.value !== identifier || document.value?.version !== reviewed || dirty.value) return
   busy.value = true;error.value = ''
-  try { await api.remove(identifier, reviewed);editorVisible.value = false;id.value = '';document.value = undefined;await router.replace({ path: route.path, query: {} });ElMessage.success('收款草稿已删除');await register.value?.loadList() }
+  try { await api.remove(identifier, reviewed);editorVisible.value = false;id.value = '';document.value = undefined;busy.value = false;await router.replace({ path: route.path, query: {} });ElMessage.success('收款草稿已删除');await register.value?.loadList() }
   catch (failure) { error.value = extractErrorMessage(failure) }
   finally { busy.value = false }
 }
-function viewOriginal(row: { type: string; number: string; id: string }) { const target = row.type === 'sell' ? { name: 'SalesOrderReport', query: { number: row.number } } : { name: 'SalesReturnReport', query: { draft: row.id } };window.open(router.resolve(target).href, '_blank', 'noopener') }
+function viewOriginal(row: { type: string; number: string; id: string }) {
+  if (busy.value) return
+  if (!row.id || !['sell', 'sre'].includes(row.type)) {
+    ElMessage.warning('缺少有效的原单关联，请按编号核实。')
+    return
+  }
+  void navigate(row.type === 'sell'
+    ? { path: '/sales-order-report', query: { sale: row.id, number: row.number } }
+    : { path: '/sales-return-report', query: { draft: row.id } })
+}
 async function importSaved(ids: string[]) {
   if (ids.length === 1) {
     await register.value?.loadList()

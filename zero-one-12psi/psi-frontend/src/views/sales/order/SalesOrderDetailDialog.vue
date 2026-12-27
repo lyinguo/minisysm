@@ -1,13 +1,14 @@
 <template>
-  <el-dialog
-    v-model="innerVisible"
-    fullscreen
-    :close-on-click-modal="false"
-    :close-on-press-escape="!saving"
-    :show-close="!saving"
-    class="sb-detail-dialog"
+  <DocumentPanel
+    v-if="innerVisible"
+    v-show="!returnPreviewVisible"
+    class="sb-detail-dialog sales-order-detail"
     title="销售单详情"
-    :before-close="closeDetail"
+    :back="backLabel"
+    :data-sale-id="record?.id"
+    :busy="saving"
+    :dirty="hasUnsavedChanges && !isApproved && !isChecked"
+    @close="innerVisible = false"
   >
     <el-alert v-if="orgTreeError" :title="orgTreeError" type="error" :closable="false" show-icon><el-button link @click="loadOrgOptions">重新加载组织</el-button></el-alert>
     <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" show-icon><el-button link @click="loadDocument">重新加载单据</el-button></el-alert>
@@ -24,7 +25,7 @@
       <el-button v-if="returnOrigin" :disabled="saving" @click="backToReturn">返回退货单</el-button>
       <template v-if="linkedOrder">
         <span>来源订单 {{ currentDocument.header.sourceNumber }}</span>
-        <el-button :disabled="saving" link type="primary" @click="backToOrder">返回销售订单</el-button>
+        <el-button v-if="!fromOrder" :disabled="saving" link type="primary" @click="backToOrder">返回销售订单</el-button>
       </template>
     </DocumentReviewStep>
     <!-- 顶部工具栏 -->
@@ -343,34 +344,37 @@
       </div>
     </div>
 
-    <template #footer>
-      <div class="dialog-footer">
-        <el-button :disabled="saving" @click="closeDetail()">关闭</el-button>
-      </div>
+  </DocumentPanel>
+  <DocumentPanel
+    v-if="innerVisible && returnPreviewVisible && returnPreview"
+    class="sale-return-preview"
+    title="销售退货来源预览"
+    back="关闭预览"
+    hide-close
+    @close="returnPreviewVisible = false"
+  >
+    <el-alert title="此页仅核对可退明细，尚未保存退货单或办理退款。可退数量需在保存时再次核对。" type="info" :closable="false" show-icon />
+    <p>来源销售单：{{ returnPreview.sourceNumber }}</p>
+    <el-table :data="returnPreview.items" border max-height="420">
+      <el-table-column prop="goodsName" label="商品" min-width="150" />
+      <el-table-column prop="warehouseName" label="仓库" min-width="140" />
+      <el-table-column prop="unit" label="单位" width="80" />
+      <el-table-column prop="sourceQuantity" label="原销售数量" width="110" />
+      <el-table-column prop="returned" label="已退数量" width="100" />
+      <el-table-column prop="reserved" label="退货草稿占用" width="120" />
+      <el-table-column prop="available" label="可退数量" width="100" />
+      <el-table-column prop="tpt" label="可退价税合计" min-width="130" />
+    </el-table>
+    <p>可退金额（含税）：{{ returnPreview.actual }}；本次预览不会自动退款。</p>
+    <template #actions>
+      <el-button type="primary" @click="continueReturnDraft">继续填写退货草稿</el-button>
     </template>
-  </el-dialog>
-  <el-dialog v-model="returnPreviewVisible" title="销售退货来源预览" width="960px" append-to-body :close-on-click-modal="false" destroy-on-close>
-    <template v-if="returnPreview">
-      <el-alert title="此页仅核对可退明细，尚未保存退货单或办理退款。可退数量需在保存时再次核对。" type="info" :closable="false" show-icon />
-      <p>来源销售单：{{ returnPreview.sourceNumber }}</p>
-      <el-table :data="returnPreview.items" border max-height="420">
-        <el-table-column prop="goodsName" label="商品" min-width="150" />
-        <el-table-column prop="warehouseName" label="仓库" min-width="140" />
-        <el-table-column prop="unit" label="单位" width="80" />
-        <el-table-column prop="sourceQuantity" label="原销售数量" width="110" />
-        <el-table-column prop="returned" label="已退数量" width="100" />
-        <el-table-column prop="reserved" label="退货草稿占用" width="120" />
-        <el-table-column prop="available" label="可退数量" width="100" />
-        <el-table-column prop="tpt" label="可退价税合计" min-width="130" />
-      </el-table>
-      <p>可退金额（含税）：{{ returnPreview.actual }}；本次预览不会自动退款。</p>
-    </template>
-    <template #footer><el-button @click="returnPreviewVisible = false">关闭预览</el-button><el-button type="primary" @click="continueReturnDraft">继续填写退货草稿</el-button></template>
-  </el-dialog>
+  </DocumentPanel>
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, watch, onMounted, getCurrentInstance } from 'vue'
+import DocumentPanel from '@/components/trade/DocumentPanel.vue'
+import { ref, reactive, computed, watch, onBeforeUnmount, onMounted, getCurrentInstance } from 'vue'
 import { ArrowDown } from '@element-plus/icons-vue'
 import Customer from '@/components/goodSearchConpoent/Customer.vue'
 import OperationPopTable from '@/components/operationpoptable/OperationPopTable.vue'
@@ -380,6 +384,7 @@ import type { FormInstance, FormRules } from 'element-plus'
 import { nextTick } from 'vue'
 import DocumentForm from '@/components/documentform/DocumentForm.vue'
 import { useRouter } from 'vue-router'
+import { useDocumentNavigation } from '@/composables/useDocumentNavigation'
 import DocumentReviewStep from '@/components/trade/DocumentReviewStep.vue'
 import { navigationEntries } from '@/utils/workspaceNavigation'
 import Warehouse from '@/components/goodSearchConpoent/Warehouse.vue'
@@ -402,6 +407,10 @@ const linkedOrder = computed(() => {
   return !!source && source !== '0'
 })
 let documentSequence = 0
+onBeforeUnmount(() => {
+  documentSequence++
+  currentDocument.value = null
+})
 const loadedSnapshot = ref('')
 function editorSnapshot() {
   const form = documentFormRef.value?.formdata
@@ -410,6 +419,8 @@ function editorSnapshot() {
 const hasUnsavedChanges = computed(() => !!loadedSnapshot.value && editorSnapshot() !== loadedSnapshot.value)
 async function loadDocument() {
   const sequence = ++documentSequence
+  returnPreviewVisible.value = false
+  returnPreview.value = null
   loadedSnapshot.value = ''
   currentDocument.value = null
   loadError.value = ''
@@ -420,6 +431,7 @@ async function loadDocument() {
     const response = await saleOrderApi.getDocument(String(props.record.id))
     if (sequence !== documentSequence || !props.visible) return
     if (response.code !== 10000 || !response.data) throw new Error(response.message || '销售单读取失败')
+    if (String(response.data.header?.id) !== String(props.record.id)) throw new Error('销售单与所选单据不符，请重新打开')
     currentDocument.value = response.data
     const source = response.data.header
     header.frame = String(source.frame || '')
@@ -436,6 +448,7 @@ async function loadDocument() {
     }
     rowPopoverVisible.value = tableData.value.map(() => false)
     await nextTick()
+    if (sequence !== documentSequence || !props.visible) return
     const form = documentFormRef.value?.formdata
     if (form) {
       let logistics: any = source.logistics || ''
@@ -455,7 +468,7 @@ async function loadDocument() {
       })
     }
     await nextTick()
-    loadedSnapshot.value = editorSnapshot()
+    if (sequence === documentSequence && props.visible) loadedSnapshot.value = editorSnapshot()
   } catch (error) {
     if (sequence === documentSequence) loadError.value = extractApiErrorMessage(error, '销售单读取失败，请重试')
   } finally { if (sequence === documentSequence) loading.value = false }
@@ -534,7 +547,18 @@ const returnPreviewLoading = ref(false)
 const returnPreviewVisible = ref(false)
 const returnPreview = ref<SaleReturnGenerateData | null>(null)
 const returnRouter = useRouter()
+const openDocument = useDocumentNavigation()
+const fromOrder = ['/sales-booking', '/sales-booking-report'].includes(openDocument.parentPath)
+const fromReturn = ['/sales-return', '/sales-return-report'].includes(openDocument.parentPath)
+const resumeReturn = computed(() => fromReturn && returnRouter.currentRoute.value.query.resumeReturn === '1')
+const backLabel = computed(() => {
+  if (fromOrder) return '返回销售订单'
+  if (fromReturn) return resumeReturn.value ? '返回退货单' : '返回退货单列表'
+  if (openDocument.embedded) return '返回来源页'
+  return props.backLabel || '返回销售单列表'
+})
 const returnOrigin = computed(() => {
+  if (openDocument.embedded) return
   const sale = returnRouter?.currentRoute?.value.query.sale
   if (!sale || sale !== props.record?.id) return
   const state = returnRouter.options.history.state
@@ -549,17 +573,39 @@ function backToReturn() {
   }
   returnRouter.back()
 }
-async function backToOrder(){
-  if(!currentDocument.value || !linkedOrder.value || saving.value || loading.value)return
-  if(hasUnsavedChanges.value){ElMessage.warning('请先保存销售单修改，再返回来源订单');return}
-  const failure=await returnRouter.push({path:'/sales-booking',query:{orderId:String(currentDocument.value.header.source)}})
-  if(!failure)innerVisible.value=false
+async function refreshSale() {
+  if (!props.visible || !currentDocument.value) return
+  await loadDocument()
+  emit('changed')
+}
+async function backToOrder() {
+  if (!currentDocument.value || !linkedOrder.value || saving.value || loading.value) return
+  if (hasUnsavedChanges.value) {
+    ElMessage.warning('请先保存销售单修改，再返回来源订单')
+    return
+  }
+  try {
+    const failure = await openDocument({
+      path: '/sales-booking', query: { orderId: String(currentDocument.value.header.source) }
+    }, refreshSale)
+    if (!failure && !openDocument.inPlace) innerVisible.value = false
+  } catch (error) { ElMessage.error(extractApiErrorMessage(error, '无法打开来源订单，请重试')) }
 }
 async function continueReturnDraft() {
   const preview = returnPreview.value
   if (!preview) return
+  if (resumeReturn.value) {
+    returnPreviewVisible.value = false
+    await openDocument.back()
+    return
+  }
   if (returnOrigin.value?.resumeReturn) return backToReturn()
-  await returnRouter.push({ path: '/sales-return', query: { source: preview.source, sourceVersion: preview.sourceVersion } })
+  try {
+    const failure = await openDocument({
+      path: '/sales-return', query: { source: preview.source, sourceVersion: preview.sourceVersion }
+    }, refreshSale)
+    if (!failure) returnPreviewVisible.value = false
+  } catch (error) { ElMessage.error(extractApiErrorMessage(error, '无法打开退货单，请重试')) }
 }
 async function generateSalesReturn() {
   if (loading.value || saving.value || returnPreviewLoading.value || !currentDocument.value || !isApproved.value) return
@@ -828,6 +874,7 @@ const purchaseBookFields = [
 interface Props {
   visible: boolean
   record?: any
+  backLabel?: string
 }
 const props = defineProps<Props>()
 const emit = defineEmits(['update:visible', 'changed'])
@@ -977,20 +1024,11 @@ const receiptStatus = computed(() => {
 async function toReceipt() {
   if (!canReceive.value || !receiptAccess.value || loading.value || saving.value || returnPreviewLoading.value || !currentDocument.value) return
   try {
-    const failure = await returnRouter.push({ path: '/receipt-order', query: { sale: String(currentDocument.value.header.id) } })
-    if (!failure) innerVisible.value = false
+    const failure = await openDocument({
+      path: '/receipt-order', query: { sale: String(currentDocument.value.header.id) }
+    }, refreshSale)
+    if (!failure && !openDocument.inPlace) innerVisible.value = false
   } catch (error) { ElMessage.error(extractApiErrorMessage(error, '无法打开收款单，请重试')) }
-}
-async function closeDetail() {
-  if (saving.value) return
-  if (hasUnsavedChanges.value && !isApproved.value && !isChecked.value) {
-    try {
-      await ElMessageBox.confirm('销售单修改尚未保存，关闭后将丢失。', '关闭销售单', {
-        confirmButtonText: '放弃修改', cancelButtonText: '继续编辑'
-      })
-    } catch { return }
-  }
-  innerVisible.value = false
 }
 async function save(): Promise<boolean> {
   if (saving.value || loading.value || !currentDocument.value || isApproved.value || isChecked.value) return false
@@ -1095,16 +1133,6 @@ async function save(): Promise<boolean> {
   width: 180px;
 }
 
-/* ===== 弹窗整体布局 ===== */
-.sb-detail-dialog :deep(.el-dialog__body) {
-  display: flex;
-  flex-direction: column;
-  height: 100vh; /* 全屏高度 */
-  padding: 0 16px;
-  box-sizing: border-box;
-}
-
-/* 顶部工具栏固定 */
 .toolbar {
   display: flex;
   gap: 12px;
@@ -1115,8 +1143,12 @@ async function save(): Promise<boolean> {
   flex-shrink: 0;
   border-bottom: 1px solid #ebeef5;
 }
-.toolbar .left {
+.toolbar .left,
+.toolbar .right {
   display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
   align-items: flex-start;
   gap: 16px;
 }
@@ -1125,6 +1157,20 @@ async function save(): Promise<boolean> {
   scroll-margin-top: 16px;
 }
 
+.header-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+.header-form .el-form-item {
+  margin: 0;
+  max-width: 100%;
+}
+.header-form .org-select {
+  width: 200px;
+}
 .square-btn {
   width: 36px;
   height: 30px;
@@ -1158,9 +1204,8 @@ async function save(): Promise<boolean> {
 }
 /* el-table 区域允许滚动 */
 .table-wrap :deep(.el-table) {
-  flex: 1;
-  overflow-y: auto;
-  min-height: 300px;
+  width: 100%;
+  min-height: 150px;
 }
 
 /* 表格底部统计栏 */
@@ -1204,11 +1249,4 @@ async function save(): Promise<boolean> {
   height: 36px;
 }
 
-/* 底部按钮 */
-.dialog-footer {
-  display: flex;
-  justify-content: flex-end;
-  padding: 10px 0;
-  gap: 10px;
-}
 </style>

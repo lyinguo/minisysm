@@ -6,6 +6,7 @@ import { defineComponent, reactive } from 'vue'
 import ElementPlus, { ElTreeSelect, ElSelectV2 } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import SalesOrder from './SalesOrder.vue'
+import { documentNavigationKey } from '@/composables/useDocumentNavigation'
 
 const { takeOrder, addSale, load } = vi.hoisted(() => ({
   takeOrder: vi.fn(), addSale: vi.fn(), load: vi.fn().mockResolvedValue(true)
@@ -30,6 +31,11 @@ vi.mock('../salesChoices', async () => {
   }}
 })
 vi.mock('../orderCopy', () => ({takeOrder}))
+vi.mock('./SalesOrderDetailDialog.vue', () => ({__esModule: true, default: {
+  props: ['record', 'visible'],
+  emits: ['update:visible'],
+  template: `<button class="review" @click="$emit('update:visible', false)">{{ record.id }}</button>`
+}}))
 vi.mock('@/apis/sales/order', () => ({saleOrderApi: {addSale}}))
 vi.mock('@/components/operationpoptable/OperationPopTable.vue', () => ({default: {name: 'OperationPopTable', template: '<div />'}}))
 vi.mock('@/components/documentform/DocumentForm.vue', () => ({default: {name: 'DocumentForm', template: '<div />'}}))
@@ -40,6 +46,39 @@ const Form = defineComponent({
 })
 
 describe('direct sales entry', () => {
+  it('reviews the new shipment in the same layer and returns straight to the order', async () => {
+    const router = createRouter({history: createMemoryHistory(), routes: [{path: '/sales-order', component: SalesOrder}]})
+    await router.push('/sales-order')
+    const navigation = Object.assign(vi.fn(), {
+      inPlace: true, embedded: true, parentPath: '/sales-booking', back: vi.fn().mockResolvedValue(true)
+    })
+    takeOrder.mockReturnValueOnce({
+      id: 'source-order', number: 'XSDD-1', frame: 'org', customer: 'buyer',
+      items: [{id: 'item', goods: 'p', name: '水杯', number: 'SP-1', unit: '个', price: 20, tax: 0,
+        plan: {}, warehouse: 'room', available: 2}]
+    })
+    addSale.mockClear().mockResolvedValueOnce({code: 10000, data: {id: 'shipment', version: 'v2', items: [{id: 'sale-line'}]}})
+    const wrapper = mount({ template: '<router-view />' }, {global: {
+      plugins: [createPinia(), router, ElementPlus], stubs: {DocumentForm: Form},
+      provide: {[documentNavigationKey]: navigation}
+    }})
+    try {
+      await flushPromises()
+      await wrapper.get('.sale-checkout .el-button--primary').trigger('click')
+      await flushPromises()
+      expect(addSale).toHaveBeenCalledTimes(1)
+      expect(wrapper.find('.sales-issue').exists()).toBe(false)
+      // The review component loads asynchronously after the save request resolves.
+      await vi.waitFor(() => expect(wrapper.get('.review').text()).toBe('shipment'))
+      expect(router.currentRoute.value.fullPath).toBe('/sales-order')
+      expect(navigation).not.toHaveBeenCalled()
+      await wrapper.get('.review').trigger('click')
+      await flushPromises()
+      expect(navigation.back).toHaveBeenCalledTimes(1)
+      expect(wrapper.find('.review').exists()).toBe(false)
+      expect(wrapper.find('.sale-checkout').exists()).toBe(false)
+    } finally { wrapper.unmount() }
+  })
   it('keeps the source across a choices failure and never redirects a different tab on delayed save', async () => {
     const pinia = createPinia()
     const router = createRouter({history: createMemoryHistory(),

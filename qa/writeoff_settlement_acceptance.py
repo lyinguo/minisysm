@@ -73,22 +73,33 @@ def run():
             row=workspace.locator('.el-table__row').filter(has_text=number)
             expect(row).to_have_count(1)
             row.get_by_text('查看 / 处理',exact=True).click()
+            editor=workspace.locator('.document-panel.settlement-editor:visible')
+            expect(editor).to_be_visible()
+            expect(workspace.locator('.settlement-list')).to_be_hidden()
+            expect(page.locator('.sidebar-menu')).to_be_visible()
+            expect(editor.get_by_label(title+'单编号',exact=True)).to_have_value(number)
             if approve:
                 with page.expect_response('**/settlement-preview*') as preview:
-                    page.get_by_text('核对结算方案',exact=True).click()
+                    editor.get_by_text('核对结算方案',exact=True).click()
                 plan=preview.value.json()['data']
                 assert Decimal(str(plan['cash']))==(954 if k=='payment' else 151)
                 assert len(plan['allocations'])==(3 if k=='payment' else 2)
                 action='确认'+title+'并核销'
             else:
                 action='反审核并撤销本次'+title
-            page.get_by_text(action,exact=True).click()
+            editor.get_by_text(action,exact=True).click()
             dialog=page.locator('.el-message-box:visible')
             with page.expect_response('**/settle') as saved:
                 dialog.locator('button.el-button--primary').click()
             assert saved.value.json()['code']==10000,errors
             check(paid,received)
-            assert not errors,errors
+            next_action='反审核并撤销本次'+title if approve else '核对结算方案'
+            expect(editor.get_by_text(next_action,exact=True)).to_be_enabled()
+            editor.get_by_role('button',name='关闭',exact=True).click()
+            expect(workspace.locator('.settlement-list')).to_be_visible()
+            expect(workspace.get_by_placeholder(title+'单编号')).to_have_value(number)
+            expect(row).to_be_visible()
+            assert len(page.context.pages)==1 and not errors,errors
             print('PASS settlement via UI',k,approve,'cash',2125-954*paid+151*received,flush=True)
         app.close()
 

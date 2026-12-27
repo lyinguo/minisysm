@@ -1,5 +1,5 @@
 <template>
-  <div ref="entry" class="page-container sales-issue" aria-label="销售单录入">
+  <div v-if="!reviewId" ref="entry" class="page-container sales-issue" aria-label="销售单录入">
     <el-alert v-if="orgTreeError" :title="orgTreeError" type="error" :closable="false" show-icon><el-button link @click="loadOrgOptions">重新加载组织</el-button></el-alert>
     <el-alert v-if="sourceOrder" type="info" :closable="false" show-icon
       :title="'来源订单 ' + sourceOrder.number + (tableData.length ? ' · 未发部分保留在订单中，审核销售单后才扣库存。' : ' · 需核实组织、客户和发货仓库后才能开单。')" />
@@ -250,17 +250,26 @@
       }}</el-button>
     </footer>
   </div>
+  <SalesOrderDetailDialog
+    v-else
+    :key="reviewId"
+    visible
+    :record="{ id: reviewId }"
+    back-label="返回销售开单"
+    @update:visible="closeReview"
+  />
 </template>
 
 <script setup lang="ts">
+import { useDocumentNavigation } from '@/composables/useDocumentNavigation'
 import { usePageRevisit } from '@/composables/usePageRevisit'
 import { tradeDocumentDefaults } from '@/utils/tradeDocumentDefaults'
 import DocumentForm from '@/components/documentform/DocumentForm.vue'
 import OrderItemsEmpty from '@/components/workspace/OrderItemsEmpty.vue'
 import OperationPopTable from '@/components/operationpoptable/OperationPopTable.vue'
-import { ref, shallowRef, reactive, computed, onMounted, onDeactivated, nextTick, watch } from 'vue'
+import { defineAsyncComponent, ref, shallowRef, reactive, computed, onMounted, onDeactivated, nextTick, watch } from 'vue'
 import { invalidateOptions } from '@/apis/optionCache'
-import { useRouter } from 'vue-router'
+import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import { ArrowDown, Plus, Setting } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
@@ -282,6 +291,9 @@ import type { SaleDTO } from '@/apis/sales/order/type'
 // 客户选择对话框
 const showCustomerDialog = ref(false)
 // The handoff is consumed once. Keep the original order until its choices load or the user discards it.
+const openDocument = useDocumentNavigation()
+const SalesOrderDetailDialog = defineAsyncComponent(() => import('./SalesOrderDetailDialog.vue'))
+const reviewId = ref('')
 const sourceOrder = shallowRef<ReturnType<typeof takeOrder>>()
 const formRevision = ref(0)
 const customerId = ref('')
@@ -446,10 +458,21 @@ const nextStep = computed(() => {
   if (savedId.value && !changedSinceSave.value) return '草稿已保存，核对并审核销售单后才会扣减库存。'
   return missingStep.value || '核实商品、数量和收款信息后保存草稿。审核销售单后才会扣库存。'
 })
+async function closeReview() {
+  // Unmount the editor after it has confirmed a discard, before running the parent leave guard.
+  reviewId.value = ''
+  await nextTick()
+  if (openDocument.embedded) await openDocument.back()
+}
 async function openCurrentDraft() {
   if (!savedId.value || changedSinceSave.value) return
   try {
-    const failure = await router.push({
+    if (openDocument.inPlace) {
+      reviewId.value = savedId.value
+      await clearSale()
+      return
+    }
+    const failure = await openDocument({
       path: '/sales-order-report',
       query: { sale: savedId.value, number: headerForm.documentNumber }
     })
@@ -668,17 +691,37 @@ async function handleSave() {
   } finally { posting.value = saving.value = false }
 }
 
+// A copied order opens in a temporary workspace. Protect edits when using its Back button
+// or a sidebar link, but let a user leave an untouched allocation without confirmation.
+const sourceSnapshot = ref('')
+if (openDocument.embedded) {
+  onBeforeRouteLeave(async () => {
+    if (saving.value) {
+      ElMessage.warning('正在保存销售单，请稍后再返回')
+      return false
+    }
+    if (reviewId.value || !tableData.value.length ||
+        (savedId.value ? !changedSinceSave.value : currentInput.value === sourceSnapshot.value)) return true
+    try {
+      await ElMessageBox.confirm('离开后会丢失尚未保存的出库信息。', '离开销售单',
+        { confirmButtonText: '放弃修改', cancelButtonText: '继续编辑' })
+      return !saving.value
+    } catch { return false }
+  })
+}
+
 async function returnToSource() {
   const orderId = sourceOrder.value?.id
   if (!orderId || savedId.value || saving.value) return
+  if (openDocument.embedded) return openDocument.back()
   if (tableData.value.length) {
     try {
       await ElMessageBox.confirm('返回后需重新配货，当前未保存的出库输入将清空。', '返回来源订单',
         { confirmButtonText: '返回订单', cancelButtonText: '继续编辑' })
     } catch { return }
   }
-  const failed = await router.push({ path: '/sales-booking', query: { orderId } })
-  if (!failed && router.currentRoute.value.query.orderId === orderId) await clearSale()
+  const failed = await openDocument({ path: '/sales-booking', query: { orderId } })
+  if (!failed && (openDocument.inPlace || router.currentRoute.value.query.orderId === orderId)) await clearSale()
 }
 
 async function startNewSale() {
@@ -697,7 +740,7 @@ async function clearSale() {
   handleClearCustomer()
   Object.assign(headerForm,tradeDocumentDefaults('sale'))
   tableData.value=[]
-  draftSnapshot.value=''
+  draftSnapshot.value = sourceSnapshot.value = ''
   formRevision.value++
   await nextTick()
   headerFormRef.value?.clearValidate()
@@ -745,7 +788,9 @@ async function refreshSalesChoices() {
       recalculate(row)
       return row
     })
-    tableData.value=lines
+    tableData.value = lines
+    await nextTick()
+    if (source === sourceOrder.value && !savedId.value) sourceSnapshot.value = currentInput.value
     return
   }
   const current = customers.value.find(c => c.id === customerId.value)
@@ -764,6 +809,7 @@ watch(()=>headerForm.frame, (frame)=>{
 onMounted(loadOrgOptions)
 onMounted(refreshSalesChoices)
 onDeactivated(() => {
+  reviewId.value = ''
   showProductPopup.value = false
   showCustomerDialog.value = false
   showColumnSetting.value = false

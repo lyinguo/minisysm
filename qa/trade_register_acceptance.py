@@ -45,6 +45,25 @@ def check_export(page, rows, booking):
     expect(page.locator('.batch-content:visible')).to_have_count(0)
 
 
+def check_document(page, grid, rows, path, number):
+    address = page.url
+    rows.first.locator('.op-row button').first.click()
+    panel = page.locator('.document-panel:visible')
+    expect(panel).to_be_visible(timeout=15000)
+    expect(grid).to_be_hidden()
+    expect(page.locator('.sidebar-menu')).to_be_visible()
+    if path == 'purchase-booking-report':
+        expect(panel.locator('.order-summary .number-input')).to_have_text(number)
+    else:
+        expect(panel.get_by_placeholder('自动生成', exact=True).first).to_have_value(number)
+    assert page.url == address and len(page.context.pages) == 1
+    panel.locator('.detail-heading').get_by_role('button').click()
+    expect(panel).to_be_hidden()
+    expect(grid).to_be_visible()
+    expect(rows).to_have_count(1)
+    expect(rows.first.locator('.register-number')).to_have_text(number)
+
+
 def run():
     state = read_state()
     assert re.fullmatch('psi_qa_[a-f0-9]{12}', state['database'])
@@ -130,6 +149,7 @@ def run():
                 if not repeat:
                     grid.get_by_role('button', name='重置', exact=True).first.click()
                     rows.nth(2).locator('.register-number').wait_for()
+            check_document(page, grid, rows, path, number)
             for width in (390, 320):
                 page.set_viewport_size({'width': width, 'height': 844})
                 expect(rows.first.locator('.document-brief')).to_contain_text(number)
@@ -148,7 +168,7 @@ def run():
                 expect(grid.get_by_placeholder('开始日期')).to_be_visible()
                 grid.get_by_role('button', name='收起筛选', exact=True).click()
             page.set_viewport_size({'width': 1366, 'height': 768})
-            print(path, 'verified search, reset, keyboard repeat and mobile')
+            print(path, 'verified search, reset, keyboard repeat, inline detail, preserved result and mobile')
         assert not errors, errors
         browser.close()
 

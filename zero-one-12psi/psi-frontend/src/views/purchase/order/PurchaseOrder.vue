@@ -143,6 +143,7 @@ import OrderItemsEmpty from '@/components/workspace/OrderItemsEmpty.vue'
 import OperationPopTable from '@/components/operationpoptable/OperationPopTable.vue'
 import { ref, shallowRef, reactive, computed, onMounted, onBeforeUnmount, onDeactivated, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
+import { useDocumentNavigation } from '@/composables/useDocumentNavigation'
 import { ElMessage } from 'element-plus'
 import { usePurchaseStore } from '@/stores/purchase'
 import { PurchaseNoteAPI } from '@/apis/purchase/purchaseOrder'
@@ -205,6 +206,7 @@ const entry = ref<HTMLElement>()
 const extrasOpen = ref(false)
 const extrasUsed = ref(false)
 const router = useRouter()
+const openDocument = useDocumentNavigation()
 const purchaseStore = usePurchaseStore()
 const documentFormRef = ref<InstanceType<typeof DocumentForm> | null>(null)
 const purchaseOrderFields = [
@@ -348,9 +350,9 @@ async function openReceipt() {
   const query = pendingReview.value
   if (!query) return
   try {
-    const failure = await router.push({ path: '/purchase-order-report', query })
+    const failure = await openDocument({ path: '/purchase-order-report', query })
     const actual = router.currentRoute.value
-    if (!failure && actual.path === '/purchase-order-report' && actual.query.receipt === query.receipt) {
+    if (!failure && (openDocument.inPlace || (actual.path === '/purchase-order-report' && actual.query.receipt === query.receipt))) {
       pendingReview.value = undefined
       return
     }

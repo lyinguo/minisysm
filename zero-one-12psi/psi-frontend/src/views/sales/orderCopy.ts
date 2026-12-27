@@ -52,7 +52,8 @@ export function clearOrderCopy() {
 
 export async function copyApprovedOrder(
   router: Router, id: string | undefined, target: Target,
-  stillOpen: () => boolean = () => true
+  stillOpen: () => boolean = () => true,
+  openInPlace?: (path: string) => ReturnType<Router['push']>
 ) {
   if (!id) return
   const source = router.currentRoute.value
@@ -73,10 +74,10 @@ export async function copyApprovedOrder(
     }
     const path = { sale:'/sales-order', purchase:'/purchase-booking', transfer:'/transfer-order' }[target]
     transfer = { target, order: { ...result.data, items: lines } }
-    const failure = await router.push(path)
+    const failure = await (openInPlace ? openInPlace(path) : router.push(path))
     // A superseded navigation may settle after a newer handoff to the same editor.
     if (seq !== request) return
-    if (failure || router.currentRoute.value.path !== path) {
+    if (failure || (openInPlace ? !current() : router.currentRoute.value.path !== path)) {
       transfer = undefined
       return
     }

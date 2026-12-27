@@ -7,7 +7,7 @@
           status
         }}</el-tag>
         <div class="tools">
-          <el-button link type="primary" :disabled="busy" @click="router.push('/sales-booking-report')"
+          <el-button link type="primary" :disabled="busy" @click="openOrderList"
             >销售订单列表</el-button
           >
           <el-button v-if="id || loadError || hasInput" link type="primary" :disabled="busy" @click="newOrder">新建订单</el-button>
@@ -63,6 +63,7 @@
         :order-id="id"
         :disabled="busy"
         @reverse="verify(false)"
+        @resume="reload"
       />
       <div class="section-title goods-tools">
         <h3>商品明细</h3>
@@ -308,6 +309,7 @@
 <script setup lang="ts">
 import { generateBillNumber } from '@/utils/billNumber'
 import { computed, nextTick, ref, watch, onMounted, onDeactivated } from 'vue'
+import { useDocumentNavigation } from '@/composables/useDocumentNavigation'
 import { useRouter, useRoute, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { ArrowDown, Plus } from '@element-plus/icons-vue'
 import OrderItemsEmpty from '@/components/workspace/OrderItemsEmpty.vue'
@@ -340,6 +342,7 @@ type Line = {
   discount: number
   remark: string
 }
+const openDocument = useDocumentNavigation()
 const router = useRouter(),
   route = useRoute()
 const {
@@ -622,9 +625,15 @@ async function newOrder() {
   footerKey.value++
   if (route.query.orderId) await router.replace({ path: '/sales-booking' })
 }
-async function reload() {
+async function openOrderList() {
+  if (!openDocument.inPlace) return openDocument('/sales-booking-report')
+  if (!await confirmLeaving()) return
+  // The original form stays mounted. Re-read the order, including edits made in the list.
+  await openDocument('/sales-booking-report', () => reload(true))
+}
+async function reload(discardConfirmed = false) {
   const requested = typeof route.query.orderId === 'string' ? route.query.orderId : id.value
-  if (!requested || busy.value || dirty.value) return
+  if (!requested || busy.value || (dirty.value && !discardConfirmed)) return
   loading.value = true
   loadError.value = ''
   error.value = ''

@@ -6,13 +6,20 @@ const mocks = vi.hoisted(() => ({ sources: vi.fn(), sourceDocument: vi.fn(), pre
 vi.mock('@/apis/sales/order', () => ({ saleOrderApi: { getDocument: mocks.sourceDocument, getGenerateReturnData: mocks.preview } }))
 vi.mock('@/apis/sales/returnDraft', () => ({ returnDraftApi: mocks }))
 import { tabMemory } from '@/composables/useTabMemory'
+import { documentNavigationKey, type DocumentNavigation } from '@/composables/useDocumentNavigation'
 import Workspace from './SalesReturnWorkspace.vue'
 const source = 'a'.repeat(32), identifier = 'b'.repeat(32), sourceVersion = 'c'.repeat(64)
 function document() { return { version: 'd'.repeat(64), sourceVersion, header: { id: identifier, source, sourceNumber: 'QA-SOURCE', customer: 'customer', customerName: 'QA customer', number: 'QA-RETURN', timeText: '2026-11-16 12:00:00', money: 0, cost: 0, examine: 0, check: 0, nucleus: 0, data: 'saved remark' }, items: [{ id: 'line-id', source: 'source-line', goodsName: 'QA goods', warehouseName: 'QA warehouse', unit: 'unit', nums: 1, price: 100, tpt: 113, serial: '[]' }] } }
-async function render(query = '', memory = new Map()) {
+function workspaceNavigation(parentPath = '') {
+  return Object.assign(vi.fn<DocumentNavigation>(), {
+    inPlace: true, embedded: !!parentPath, parentPath, back: vi.fn(async () => !!parentPath)
+  })
+}
+async function render(query = '', memory = new Map(), navigation?: DocumentNavigation) {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/sales-return', name: 'SalesReturn', component: { template: '<div />' } }] })
   await router.push('/sales-return' + query)
-  const wrapper = mount(Workspace, { global: { provide: { [tabMemory as symbol]: memory }, plugins: [router, ElementPlus], stubs: { ElDialog: { props: ['modelValue'], template: '<div v-if="modelValue"><slot /><slot name="footer" /></div>' } } } })
+  const provide = { [tabMemory as symbol]: memory, ...(navigation && { [documentNavigationKey]: navigation }) }
+  const wrapper = mount(Workspace, { global: { provide, plugins: [router, ElementPlus] } })
   await flushPromises(); return wrapper
 }
 async function button(wrapper: Awaited<ReturnType<typeof render>>, label: string) { await wrapper.findAll('button').find(item => item.text() === label)!.trigger('click'); await flushPromises() }
@@ -31,6 +38,59 @@ describe('actual sales return draft workspace', () => {
     mocks.review.mockResolvedValue(1)
     mocks.post.mockResolvedValue(1)
     mocks.sourceOptions.mockResolvedValue({ version: 'd'.repeat(64), sourceVersion, items: [{ source: 'source-line', serialRequired: false, availableSerials: [] }] })
+  })
+  it('在工作区内开退货单，查看原销售单时保留输入，关闭时保留列表筛选', async () => {
+    const navigation = workspaceNavigation()
+    const confirm = vi.spyOn(ElMessageBox, 'confirm').mockRejectedValueOnce('cancel')
+      .mockResolvedValueOnce('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+    const wrapper = await render('', new Map(), navigation)
+    try {
+      const filter = 'input[aria-label="来源销售单编号"]'
+      await wrapper.get(filter).setValue('QA-SOURCE')
+      await button(wrapper, '开退货单')
+      const panel = wrapper.get('.sales-return-panel')
+      expect(panel.get('h2').text()).toBe('新建销售退货单')
+      expect(wrapper.get('.el-tabs').attributes('style')).toContain('display: none')
+      const note = 'input[aria-label="退货备注"]'
+      await panel.get(note).setValue('部分退货')
+      await panel.get('.source-caption button').trigger('click')
+      await flushPromises()
+      expect(navigation).toHaveBeenCalledWith(expect.objectContaining({
+        path: '/sales-order-report', query: { sale: source, number: 'QA-SOURCE', resumeReturn: '1' }
+      }), undefined)
+      expect(confirm).not.toHaveBeenCalled()
+      await button(wrapper, '返回销售单列表')
+      expect(wrapper.get<HTMLInputElement>(note).element.value).toBe('部分退货')
+      await button(wrapper, '关闭')
+      expect(confirm).toHaveBeenCalledTimes(2)
+      expect(wrapper.find('.sales-return-panel').exists()).toBe(false)
+      expect(wrapper.get<HTMLInputElement>(filter).element.value).toBe('QA-SOURCE')
+      expect(mocks.save).not.toHaveBeenCalled()
+    } finally { wrapper.unmount() }
+  })
+  it('从列表查看原销售单时不恢复退货表单，返回后刷新已有记录', async () => {
+    mocks.sources.mockResolvedValueOnce({ total: 1, rows: [{ id: source, number: 'QA-SOURCE', returnState: 'missing' }] })
+    const navigation = workspaceNavigation()
+    const wrapper = await render('', new Map(), navigation)
+    try {
+      await button(wrapper, '查看原销售单')
+      expect(navigation).toHaveBeenCalledWith(expect.objectContaining({
+        path: '/sales-order-report', query: { sale: source, number: 'QA-SOURCE' }
+      }), expect.any(Function))
+      await navigation.mock.calls[0][1]?.()
+      expect(mocks.sources).toHaveBeenCalledTimes(2)
+      expect(mocks.preview).not.toHaveBeenCalled()
+    } finally { wrapper.unmount() }
+  })
+  it('从原销售单进入已保存退货单，关闭时恢复上层原单', async () => {
+    const navigation = workspaceNavigation('/sales-order-report')
+    const wrapper = await render('?draft=' + identifier, new Map(), navigation)
+    try {
+      expect(wrapper.get('.sales-return-panel h2').text()).toBe('销售退货单详情')
+      await button(wrapper, '返回原单')
+      expect(navigation.back).toHaveBeenCalledTimes(1)
+      expect(mocks.save).not.toHaveBeenCalled()
+    } finally { wrapper.unmount() }
   })
   it('opens only the current list and reads it again on switching back', async () => {
     const wrapper = await render()

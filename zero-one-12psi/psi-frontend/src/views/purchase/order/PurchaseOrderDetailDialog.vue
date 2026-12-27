@@ -1,5 +1,5 @@
 <template>
-  <PurchaseDetailPanel v-if="innerVisible" class="po-detail-dialog" title="采购单详情"
+  <DocumentPanel v-if="innerVisible" v-show="!returnSourceOpen" class="po-detail-dialog" :data-receipt-id="currentDocument?.header.id" title="采购单详情"
     :back="backLabel" :busy="saving || attachmentBusy" :dirty="hasUnsavedChanges"
     @close="innerVisible = false">
     <el-alert v-if="loadError" type="error" :closable="false" show-icon><template #title>{{ loadError }}</template><el-button @click="loadDocument">重新加载</el-button></el-alert>
@@ -297,14 +297,14 @@
       <PurchaseOrderAttachments v-if="currentDocument" :key="String(currentDocument.header.id)" :order-id="String(currentDocument.header.id)" :version="currentDocument.version" :items="currentDocument.attachments || []" :disabled="readOnly || hasUnsavedChanges" :legacy="!!currentDocument.header.file && currentDocument.header.file !== '[]'" document-name="采购单" :api="purchaseAttachmentApi" @updated="attachmentUpdated" @busy="attachmentBusy = $event" />
     </div>
 
-  </PurchaseDetailPanel>
+  </DocumentPanel>
   <PurchaseReturnSourceDialog v-model="returnSourceOpen" :source="returnSource" :loading="returnSourceLoading" :error="returnSourceError" @continue="continueReturn" />
 </template>
 
 <script setup lang="ts">
 import { ref, computed, reactive, watch, onMounted, nextTick } from 'vue'
-import { useRouter } from 'vue-router'
-import PurchaseDetailPanel from '../PurchaseDetailPanel.vue'
+import { useDocumentNavigation } from '@/composables/useDocumentNavigation'
+import DocumentPanel from '@/components/trade/DocumentPanel.vue'
 import DocumentReviewStep from '@/components/trade/DocumentReviewStep.vue'
 import { useUserStore } from '@/stores/user'
 import { navigationEntries } from '@/utils/workspaceNavigation'
@@ -443,7 +443,10 @@ const readOnly = computed(() => loading.value || saving.value || attachmentBusy.
 /* Validate the persisted source instead of transferring editable rows through browser storage. */
 const returnSourceOpen = ref(false), returnSourceLoading = ref(false), returnSourceError = ref('')
 const returnSource = ref<PurchaseReturnSource | null>(null)
-const router = useRouter()
+const openDocument = useDocumentNavigation()
+async function refreshAfterReturn() {
+  if (props.visible && await loadDocument()) emit('changed')
+}
 const user = useUserStore()
 const paymentAccess = computed(() => navigationEntries(user.menus, path => path === '/payment-order').length > 0)
 const payments = computed(() => (currentDocument.value?.settlements || []).filter(line => line.type === 'omy'))
@@ -461,8 +464,8 @@ async function toPayment(payment?: string) {
   if (!payment && !canPay.value) return
   const query = payment ? { payment } : { purchase: String(doc.header.id) }
   try {
-    const failure = await router.push({ path: '/payment-order', query })
-    if (!failure) innerVisible.value = false
+    const failure = await openDocument({ path: '/payment-order', query }, refreshAfterReturn)
+    if (!failure && !openDocument.inPlace) innerVisible.value = false
   } catch (err) { saveError.value = extractErrorMessage(err) }
 }
 let returnSourceSequence = 0
@@ -472,7 +475,13 @@ async function continueReturn(id: string, version: string) {
     returnSourceError.value = '采购单已变化，请重新打开详情并核对退货来源'; return
   }
   returnSourceLoading.value = true
-  try { await router.push({ path: '/purchase-return', query: { source: id, sourceVersion: version } }); returnSourceOpen.value = false; innerVisible.value = false }
+  try {
+    const failure = await openDocument({ path: '/purchase-return', query: { source: id, sourceVersion: version } }, refreshAfterReturn)
+    if (!failure) {
+      returnSourceOpen.value = false
+      if (!openDocument.inPlace) innerVisible.value = false
+    }
+  }
   catch (error) { returnSourceError.value = extractErrorMessage(error) }
   finally { returnSourceLoading.value = false }
 }

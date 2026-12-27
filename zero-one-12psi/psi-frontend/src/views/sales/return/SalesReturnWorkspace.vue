@@ -1,6 +1,6 @@
 <template>
-  <section class="return-workspace" aria-label="销售退货">
-    <el-tabs v-model="tab">
+  <section class="return-workspace" :class="{ 'show-editor': editorVisible }" aria-label="销售退货">
+    <el-tabs v-show="!editorVisible" v-model="tab">
       <el-tab-pane label="按销售单退货" name="source">
         <form class="return-search" @submit.prevent="findSources">
           <label
@@ -24,7 +24,7 @@
             >查询销售单</el-button
           >
           <el-button :icon="RefreshLeft" @click="resetSources">重置</el-button>
-          <el-button @click="router.push('/sales-order-report')">查看销售单</el-button>
+          <el-button @click="openDocument('/sales-order-report', loadVisible)">查看销售单</el-button>
         </form>
         <el-alert v-if="sourceError" :title="sourceError" type="error" :closable="false"
           ><el-button @click="loadSources">重新查询销售单</el-button></el-alert
@@ -50,7 +50,7 @@
             <small v-else>可以调整筛选条件，或在退货单列表中查找已占用数量的草稿。</small>
             <small v-if="!sources.length">新销售单需核对并审核出库后才能办理退货。</small>
           </div>
-          <el-button type="primary" plain @click="router.push('/sales-order')"
+          <el-button type="primary" plain @click="openDocument('/sales-order', loadVisible)"
             >去开销售单</el-button
           >
         </div>
@@ -281,17 +281,17 @@
         />
       </el-tab-pane>
     </el-tabs>
-    <el-alert v-if="entryError" :title="entryError" type="error" :closable="false" />
+    <el-alert v-if="entryError && !editorVisible" :title="entryError" type="error" :closable="false" />
 
-    <el-dialog
-      v-model="editorVisible"
+    <DocumentPanel
+      v-if="editorVisible"
+      class="sales-return-panel"
       :title="savedId ? '销售退货单详情' : '新建销售退货单'"
-      width="min(1120px,96vw)"
-      top="3vh"
-      :close-on-click-modal="false"
-      :before-close="closeEditor"
-      :close-on-press-escape="!busy"
-      :show-close="!busy"
+      :back="openDocument.embedded ? '返回原单' : tab === 'saved' ? '返回退货单列表' : '返回销售单列表'"
+      :busy="busy"
+      managed
+      hide-close
+      @close="closeEditor"
     >
       <div class="source-caption">
         <el-tag :type="approved ? 'success' : checked ? 'warning' : 'info'">{{
@@ -313,7 +313,7 @@
           >重新读取草稿</el-button
         >
       </el-alert>
-      <div class="editor-scroll" v-loading="editorLoading">
+      <div v-loading="editorLoading">
         <div class="goods-heading">
           <h3>退回商品</h3>
           <template v-if="!readOnly">
@@ -512,7 +512,7 @@
           /></el-form-item>
         </el-form>
       </div>
-      <template #footer>
+      <template #actions>
         <div class="summary">
           <span
             >{{ readOnly ? '退货含税合计' : '选中明细预计含税合计' }}：<strong>{{
@@ -556,13 +556,15 @@
           >
         </div>
       </template>
-    </el-dialog>
+    </DocumentPanel>
   </section>
 </template>
 
 <script setup lang="ts">
 import { generateBillNumber } from '@/utils/billNumber'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import DocumentPanel from '@/components/trade/DocumentPanel.vue'
+import { useDocumentNavigation } from '@/composables/useDocumentNavigation'
 import { useTabMemory } from '@/composables/useTabMemory'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -574,6 +576,7 @@ import { extractApiErrorMessage } from '@/utils/formValidation'
 
 const route = useRoute()
 const router = useRouter()
+const openDocument = useDocumentNavigation()
 const tab = ref(
   route.name === 'SalesReturnReport' || typeof route.query.draft === 'string' ? 'saved' : 'source'
 )
@@ -904,6 +907,7 @@ async function closeEditor() {
   editorLoading.value = false
   editorVisible.value = false
   delete memory.input
+  if (await openDocument.back()) return
   if (route.query.draft || route.query.source) {
     const query = { ...route.query }
     delete query.draft
@@ -917,14 +921,20 @@ async function reloadDraft() {
 }
 async function viewSource(sale: string, number: string) {
   if (busy.value || editorLoading.value) return
-  await router.push({
-    path: '/sales-order-report',
-    query: { sale, number },
-    state: {
-      fromReturn: route.fullPath,
-      resumeReturn: editorVisible.value && (!!savedId.value || dirty.value)
-    }
-  })
+  try {
+    // The embedded sale can resume an existing form. A link from the list has no form yet.
+    const resume = openDocument.inPlace && editorVisible.value
+    await openDocument({
+      path: '/sales-order-report',
+      query: { sale, number, ...(resume ? { resumeReturn: '1' } : {}) },
+      state: {
+        fromReturn: route.fullPath,
+        resumeReturn: editorVisible.value && (!!savedId.value || dirty.value)
+      }
+    }, editorVisible.value ? undefined : loadVisible)
+  } catch (error) {
+    ElMessage.error(extractApiErrorMessage(error))
+  }
 }
 function serialSelection(raw: any): string[] {
   const values = typeof raw === 'string' ? JSON.parse(raw || '[]') : raw || []
@@ -1230,9 +1240,11 @@ async function save() {
     const id = await returnDraftApi.save(input)
     savedId.value = id
     version.value = ''
-    clearSavedFilters()
-    returnNumber.value = input.number
-    tab.value = 'saved'
+    if (!input.id) {
+      clearSavedFilters()
+      returnNumber.value = input.number
+      tab.value = 'saved'
+    }
     await openReturn(id)
     if (!version.value)
       editorError.value =
@@ -1512,7 +1524,8 @@ const removeGuard = router.beforeEach((to, from) => {
     ElMessage.warning('正在处理退货单，请稍候再切换页面。')
     return false
   }
-  if (to.path === ownerPath && editorVisible.value) return allowDiscard()
+  // An embedded editor loses its private form memory when its parent closes.
+  if ((to.path === ownerPath || openDocument.embedded) && editorVisible.value) return allowDiscard()
 })
 onBeforeUnmount(removeGuard)
 
@@ -1555,6 +1568,12 @@ onBeforeUnmount(() => {
   border: 1px solid var(--psi-border);
   box-shadow: var(--psi-shadow);
   color: var(--el-text-color-primary);
+}
+.return-workspace.show-editor {
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  border: 0;
 }
 .return-search,
 .source-caption,
@@ -1635,15 +1654,20 @@ small {
 .source-caption .el-button {
   margin-left: auto;
 }
+.source-caption {
+  overflow-wrap: anywhere;
+}
 .batch,
 .summary {
   padding: 10px 14px;
   background: var(--el-color-primary-light-9);
   border-radius: 6px;
 }
+.summary, .controls {
+  flex: 1 1 100%;
+}
 .summary {
   justify-content: space-between;
-  margin-bottom: 12px;
   gap: 8px;
 }
 .summary strong {
@@ -1657,11 +1681,6 @@ small {
 }
 .warning {
   color: var(--el-color-danger);
-}
-.editor-scroll {
-  max-height: 58vh;
-  overflow: auto;
-  padding-right: 6px;
 }
 h3 {
   font-size: 15px;
@@ -1679,11 +1698,11 @@ h3 {
 .draft-fields,
 .metadata {
   display: grid;
-  grid-template-columns: 1fr 1.6fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) minmax(0, 1fr);
   gap: 0 16px;
 }
 .metadata {
-  grid-template-columns: 1fr 1fr 1.4fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.4fr);
   margin-top: 14px;
 }
 .money-actions {
@@ -1697,12 +1716,11 @@ h3 {
   .return-workspace {
     padding: 12px;
   }
+}
+@container return-page (max-width: 820px) {
   .draft-fields,
   .metadata {
-    grid-template-columns: 1fr;
-  }
-  .editor-scroll {
-    max-height: 45vh;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

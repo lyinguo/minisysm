@@ -254,7 +254,6 @@ class SubmissionSuite(SplitSuite, ReceiveSuite):
 
 def direct_purchase(page, suite, goods, supplier, warehouse):
     """Open a receipt without an order, stop before checking it, then remove just this draft."""
-    from urllib.parse import parse_qs
     from navigation_browser_acceptance import ROOT
     from playwright.sync_api import expect
 
@@ -337,10 +336,11 @@ def direct_purchase(page, suite, goods, supplier, warehouse):
         result = created.value.json()
         assert result['code'] == 10000 and result['data'], result.get('message')
         identifier = str(result['data'])
-        page.wait_for_url('**/purchase-order-report?**')
-        params = parse_qs(urlsplit(page.url).query)
-        assert params.get('receipt') == [identifier] and params.get('number') == [number]
         note = page.locator('.po-detail-dialog:visible')
+        expect(note).to_have_attribute('data-receipt-id', identifier)
+        assert number in note.locator('input').evaluate_all('(els) => els.map(e => e.value)')
+        assert page.url == ROOT + '/purchase-order'
+        expect(page.locator('.sidebar-menu').first).to_be_visible()
         expect(note.get_by_role('button', name='核对', exact=True)).to_be_enabled()
         expect(note.locator('.el-alert--error')).to_have_count(0)
         assert writes == ['POST'] and draft_ids() == [identifier]
@@ -564,8 +564,10 @@ def browser_flow(page, suite, direct=False):
     assert len(suite.select(master,'已审核'))==2
     suite.unchanged()
     selected.get_by_text('收货及入库进度',exact=True).click()
-    receiving=page.locator('.el-dialog:visible').filter(has_text='本次数量').last
+    receiving=page.locator('.receiving-panel:visible')
     expect(receiving).to_contain_text(supplier+'B')
+    expect(page.locator('.sidebar-menu').first).to_be_visible()
+    expect(page.locator('.el-dialog:visible')).to_have_count(0)
     expect(receiving).to_contain_text(goods+'B')
     with page.expect_response('**/purchase-order/receive') as draft:
         receiving.get_by_role('button',name='生成采购草稿',exact=True).click()
@@ -760,7 +762,7 @@ def browser_flow(page, suite, direct=False):
     expect(booking.locator('.draft-warehouse')).to_have_count(0)
     booking.get_by_role('button',name='审核',exact=True).click()
     booking.get_by_text('收货及入库进度',exact=True).click()
-    progress=page.locator('.el-dialog:visible').filter(has_text='本次数量').last
+    progress=page.locator('.receiving-panel:visible')
     with page.expect_response('**/purchase-order/receive') as generated:
         progress.get_by_role('button',name='生成采购草稿',exact=True).click()
     result=generated.value.json()
@@ -801,7 +803,10 @@ def browser_flow(page, suite, direct=False):
     sql(suite.state,'INSERT INTO account(id,name,number,frame,time,initial,balance) VALUES('+
         ','.join(literal(v) for v in [account,accountName,'QA'+account[:16],suite.state['frame_id'],'2026-11-15',500,500])+');')
     note.get_by_role('button', name='按本单付款').click()
-    payment=page.locator('.el-dialog:visible').filter(has_text='本次实际付款账户').last
+    payment=page.locator('.payment-editor:visible')
+    expect(payment).to_be_visible()
+    expect(page.locator('.sidebar-menu').first).to_be_visible()
+    assert page.url == original_url
     expect(payment).to_contain_text(receipt['number'])
     expect(payment).to_contain_text('175.0000')
     account_field=payment.locator('.el-table .el-select input:visible').first
@@ -816,7 +821,12 @@ def browser_flow(page, suite, direct=False):
     review=payment.get_by_role('button',name='核对结算方案',exact=True)
     expect(review).to_be_enabled()
     assert suite.balance('account',account)==500
-    page.reload(wait_until='domcontentloaded')
+    expect(payment).to_have_attribute('data-payment-id', str(pay_id))
+    assert page.url == original_url
+    payment.get_by_role('button',name='返回采购单',exact=True).click()
+    expect(note).to_be_visible()
+    note.get_by_role('button',name='按本单付款').click()
+    expect(payment).to_have_attribute('data-payment-id', str(pay_id))
     expect(payment).to_contain_text(receipt['number'])
     review.click()
     def settle(action):
@@ -836,7 +846,7 @@ def browser_flow(page, suite, direct=False):
     expect(note.get_by_role('button',name='按本单付款')).to_have_count(0)
     expect(note.get_by_role('button',name='反审核',exact=True)).to_be_disabled()
     assert suite.inventory()==1
-    print('PASS bound payment after reload, 175 posted only to this receipt, returned to settled receipt')
+    print('PASS bound payment after reopening in place, 175 posted only to this receipt, returned to settled receipt')
     note.get_by_text('查看付款单',exact=False).first.click()
     settle('反审核并撤销本次付款')
     expect(review).to_be_enabled()
@@ -846,7 +856,8 @@ def browser_flow(page, suite, direct=False):
     expect(note).to_contain_text('本单待付 175.0000')
     note.get_by_role('button',name='按本单付款').click()
     expect(review).to_be_enabled()
-    assert pay_id in page.url
+    expect(payment).to_have_attribute('data-payment-id', str(pay_id))
+    assert page.url == original_url
     back.click()
     expect(note).to_contain_text('本单待付 175.0000')
     print('PASS reversing payment restores cash, payable and reopens the same unpaid draft')
@@ -856,6 +867,11 @@ def browser_flow(page, suite, direct=False):
     assert sql(suite.state,'SELECT SUM(handle)=0 FROM bor_info WHERE pid='+literal(merged['id']))=='1'
     assert other_inventory()==0
     print('PASS two warehouse allocations on receipt, both posted and reversed')
+    page.goto(ROOT+'/payment-order?payment='+str(pay_id), wait_until='domcontentloaded')
+    expect(payment).to_have_attribute('data-payment-id', str(pay_id))
+    page.reload(wait_until='domcontentloaded')
+    expect(payment).to_have_attribute('data-payment-id', str(pay_id))
+    expect(payment).to_contain_text(receipt['number'])
     assert not errors, errors
     print('PASS browser: link and choose, align, split, submit one, withdraw, resubmit, filter, review')
 

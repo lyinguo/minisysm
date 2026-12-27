@@ -6,16 +6,23 @@ const sale = vi.hoisted(() => ({ getDocument: vi.fn() }))
 vi.mock('@/apis/sales/order', () => ({ saleOrderApi: sale }))
 const api = vi.hoisted(() => ({ list: vi.fn(), document: vi.fn(), options: vi.fn(), save: vi.fn(), preview: vi.fn(), settle: vi.fn(), remove: vi.fn(), export: vi.fn() }))
 vi.mock('@/apis/finance/receiptWorkflow', () => ({ receiptWorkflow: api }))
+import { documentNavigationKey, type DocumentNavigation } from '@/composables/useDocumentNavigation'
 import Workspace from './ReceiptWorkspace.vue'
 const id = 'receipt-id', version = 'a'.repeat(64)
 const persisted = () => ({ version, header: { id, number: 'PAY001', customer: 'customer', customerName: '客户', timeText: '2026-11-16 14:00:00', data: '', total: 954, examine: 0, nucleus: 0 }, items: [{ id: 'line', pid: id, account: 'account', accountName: '银行账户', accountNumber: 'A001', money: 954, settle: '', data: '' }], allocations: [], expenses: [], invoices: [] })
-async function render(initial = id, source = '') {
+async function render(initial = id, source = '', navigation?: DocumentNavigation) {
   const router = createRouter({ history: createMemoryHistory(), routes: [
     { path: '/receipt-order-report', name: 'ReceiptOrderReport', component: Workspace },
     { path: '/sales-order-report', component: { template: '<div />' } }
   ] })
   await router.push({ path: '/receipt-order-report', query: { receipt: initial || undefined, sale: source || undefined } })
-  const wrapper = mount({ template: '<router-view />' }, { global: { plugins: [router, ElementPlus], stubs: { ReceiptImportDialog: true, ElDialog: { props: ['modelValue'], template: '<div v-if="modelValue"><slot /><slot name="footer" /></div>' } } } })
+  const wrapper = mount({ template: '<router-view />' }, {
+    global: {
+      plugins: [router, ElementPlus],
+      provide: navigation ? { [documentNavigationKey]: navigation } : {},
+      stubs: { ReceiptImportDialog: true }
+    }
+  })
   await flushPromises();return { wrapper, router }
 }
 async function click(wrapper: Awaited<ReturnType<typeof render>>['wrapper'], text: string) { await wrapper.findAll('button').find(button => button.text() === text)!.trigger('click');await flushPromises() }
@@ -26,6 +33,24 @@ describe('收款单明确业务流', () => {
     api.list.mockResolvedValue({ rows: [], total: 0 });api.document.mockResolvedValue(persisted());api.options.mockResolvedValue({ rows: [], hasMore: false });api.save.mockResolvedValue(id);api.settle.mockResolvedValue(1)
     const documents = [{ id: 'sell', type: 'sell', number: 'BUY001', version: 'b'.repeat(64), remaining: 1130, money: 1130 }, { id: 'return', type: 'sre', number: 'RET001', version: 'c'.repeat(64), remaining: 176, money: -176 }]
     api.preview.mockResolvedValue({ receipt: id, version, cash: 954, invoiceTotal: 1130, creditTotal: 176, receivableNet: 954, allocations: documents, documents })
+  })
+  it('核对结算时按原单 ID 打开单据和退货单，保留收款输入，返回交给当前工作区处理', async () => {
+    const navigate = Object.assign(vi.fn().mockResolvedValue(undefined), {
+      inPlace: true, embedded: true, parentPath: '/sales-order-report',
+      back: vi.fn().mockResolvedValue(true)
+    })
+    const { wrapper, router } = await render(id, '', navigate)
+    try {
+      await click(wrapper, '核对结算方案')
+      await click(wrapper, 'BUY001')
+      expect(navigate).toHaveBeenCalledWith({ path: '/sales-order-report', query: { sale: 'sell', number: 'BUY001' } })
+      await click(wrapper, 'RET001')
+      expect(navigate).toHaveBeenCalledWith({ path: '/sales-return-report', query: { draft: 'return' } })
+      await click(wrapper, '返回上一步')
+      expect(navigate.back).toHaveBeenCalledTimes(1)
+      expect(router.currentRoute.value.query.receipt).toBe(id)
+      expect(api.settle).not.toHaveBeenCalled()
+    } finally { wrapper.unmount() }
   })
   it('销售单带入客户但不猜实收金额，部分收款仅建议核销当前单，确认后可返回原单', async () => {
     sale.getDocument.mockResolvedValue({ code: 10000, data: { header: {
@@ -171,6 +196,9 @@ describe('收款单明确业务流', () => {
     const { wrapper, router } = await render()
     try {
       await wrapper.find('input[aria-label="收款备注"]').setValue('保留输入')
+      await click(wrapper, '关闭')
+      expect(wrapper.get('.receipt-editor').isVisible()).toBe(true)
+      expect(wrapper.get('.settlement-list').isVisible()).toBe(false)
       await router.push('/receipt-order-report?receipt=next-receipt');await flushPromises()
       expect(router.currentRoute.value.query.receipt).toBe(id);expect(api.document).toHaveBeenCalledOnce()
       expect(wrapper.find('input[aria-label="收款备注"]').element).toHaveProperty('value', '保留输入')
@@ -181,8 +209,15 @@ describe('收款单明确业务流', () => {
     const { wrapper, router } = await render()
     const next = persisted();next.header.id = 'selected-receipt';next.header.number = 'SELECTED001';api.document.mockResolvedValue(next)
     try {
-      await click(wrapper, '关闭');expect(router.currentRoute.value.query.receipt).toBeUndefined()
-      await click(wrapper, '查看 / 处理');expect(router.currentRoute.value.query.receipt).toBe('selected-receipt')
+      expect(wrapper.find('.receipt-editor').exists()).toBe(true)
+      expect(wrapper.find('.settlement-list').isVisible()).toBe(false)
+      await click(wrapper, '返回收款单列表')
+      expect(wrapper.find('.settlement-list').isVisible()).toBe(true)
+      expect(router.currentRoute.value.query.receipt).toBeUndefined()
+      await click(wrapper, '查看 / 处理')
+      expect(wrapper.find('.receipt-editor').exists()).toBe(true)
+      expect(wrapper.find('.settlement-list').isVisible()).toBe(false)
+      expect(router.currentRoute.value.query.receipt).toBe('selected-receipt')
       expect(wrapper.find('input[aria-label="收款单编号"]').element).toHaveProperty('value', 'SELECTED001')
     } finally { wrapper.unmount() }
     const refreshed = await render('selected-receipt')

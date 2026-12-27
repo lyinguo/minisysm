@@ -1,5 +1,5 @@
 <template>
-  <PurchaseDetailPanel v-if="innerVisible" v-show="!receiptId" class="pb-detail-dialog" title="采购订单详情"
+  <DocumentPanel v-if="innerVisible" v-show="!receiptId && !receiveVisible" class="pb-detail-dialog" title="采购订单详情"
     :back="backLabel || '返回采购订单列表'" :busy="saveBusy || auditBusy || attachmentBusy || submissionBusy"
     :dirty="hasUnsavedChanges" @close="innerVisible = false">
     <el-alert v-if="auditError" :title="auditError" type="error" :closable="false" show-icon />
@@ -347,7 +347,7 @@
       <el-button v-else :type="hasUnsavedChanges ? 'primary' : 'default'" :loading="saveBusy"
         :disabled="readOnlyOrder || auditBusy || saveBusy || attachmentBusy" @click="save">保存</el-button>
     </template>
-  </PurchaseDetailPanel>
+  </DocumentPanel>
   <PurchaseOrderDetailDialog v-if="innerVisible && receiptId" :key="receiptId"
     visible :record="{ id: receiptId }" back-label="返回采购订单"
     @changed="emit('audit')" @update:visible="receiptId = ''" />
@@ -361,7 +361,7 @@ import OperationPopTable from '@/components/operationpoptable/OperationPopTable.
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { nextTick } from 'vue'
 import DocumentForm from '@/components/documentform/DocumentForm.vue'
-import PurchaseDetailPanel from '../PurchaseDetailPanel.vue'
+import DocumentPanel from '@/components/trade/DocumentPanel.vue'
 import { defineAsyncComponent } from 'vue'
 import Warehouse from '@/components/goodSearchConpoent/Warehouse.vue'
 import { useOrderWarehouse } from './useOrderWarehouse'

@@ -9,7 +9,15 @@ export function useRegisterLayout() {
     width.value = registerGrid.value.clientWidth
     if (typeof ResizeObserver === 'undefined') return
     observer = new ResizeObserver(([entry]) => {
-      if (entry.contentRect.width) width.value = Math.floor(entry.contentRect.width)
+      const nextWidth = Math.floor(entry.contentRect.width)
+      if (!nextWidth) return
+      // Navigating back from the fixed action column may leave the row scrolled
+      // past its document number. Start a narrow layout at the summary column.
+      if (nextWidth <= 650 && nextWidth !== width.value) {
+        const scroll = registerGrid.value?.querySelector('.el-table__body-wrapper .el-scrollbar__wrap')
+        if (scroll) scroll.scrollLeft = 0
+      }
+      width.value = nextWidth
     })
     observer.observe(registerGrid.value)
   })

@@ -6,7 +6,7 @@
     <section v-else class="panel">
       <div class="bar order-heading">
         <h3>采购计划</h3>
-        <el-button link type="primary" :disabled="saving" @click="router.push('/purchase-booking-report')"
+        <el-button link type="primary" :disabled="saving" @click="openDocument('/purchase-booking-report')"
           >查询采购订单</el-button
         >
       </div>
@@ -282,7 +282,8 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { goodsId, usePurchaseSupply, type Row } from './usePurchaseSupply'
 import { numericFields, amountLimit, numericError, amounts, fieldState, locateError as focusError } from '../purchaseFields'
 import { h, computed, nextTick, onMounted, onDeactivated, reactive, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { onBeforeRouteLeave } from 'vue-router'
+import { useDocumentNavigation } from '@/composables/useDocumentNavigation'
 import { usePurchaseStore } from '@/stores/purchase'
 import { PurchaseOrderAPI } from '@/apis/purchase/PurchaseBooking/order'
 import { purchaseSelectionRows } from '@/utils/purchaseEntry'
@@ -292,14 +293,15 @@ import PurchaseBatchResult from './PurchaseBatchResult.vue'
 import { usePurchaseWarehouses } from './usePurchaseWarehouses'
 import type { BatchOrder } from '@/utils/purchaseEntry'
 import SupplyLinks from '@/views/basicdata/SupplyLinks.vue'
-const router = useRouter(),
+const openDocument = useDocumentNavigation(),
   store = usePurchaseStore()
 const today = () => {
   const d = new Date()
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 const newNumber = () => generateBillNumber('CGDD')
-const cached = store.getPurchaseBookData
+// Replenishment opened from a sale must never overwrite the purchase tab's draft.
+const cached = openDocument.embedded ? undefined : store.getPurchaseBookData
 // Restore before the workspace can remount this page; never copy the old header supplier onto rows.
 const header = reactive({
   documentNumber: cached?.headerForm.documentNumber || newNumber(),
@@ -423,6 +425,7 @@ const nextAction = computed(() => {
   return '核对后送审 ' + groups.value.length + ' 张订单，到货后再收货入库。'
 })
 function persist() {
+  if (openDocument.embedded) return
   store.savePurchaseBookData({
     headerForm: { ...header, defaultWarehouseId: defaultWarehouse.value?.id, supplier: '', supplierId: '' },
     tableData: rows.value.map((row) => ({ ...row })),
@@ -461,7 +464,7 @@ function applyWarehouse(id: string, row?: Row) {
 function goManage() {
   persist()
   supplyRow.value = null
-  void router.push('/supplier-manage')
+  void openDocument('/supplier-manage')
 }
 async function save(submit: boolean) {
   if (saving.value || loadingSupply.value || loadingWarehouses.value || !rows.value.length) return
@@ -575,6 +578,20 @@ function copySaleProducts() {
       purchasePrice: item.buy ?? 0
     }))
   )
+}
+if (openDocument.embedded) {
+  onBeforeRouteLeave(async () => {
+    if (saving.value) return false
+    if (saved.value.length || (!rows.value.length && !header.remarks)) return true
+    try {
+      await ElMessageBox.confirm('返回后会清空本次未保存的采购内容。', '返回来源单据', {
+        confirmButtonText: '放弃修改', cancelButtonText: '继续编辑', type: 'warning'
+      })
+      return !saving.value
+    } catch {
+      return false
+    }
+  })
 }
 function refreshOptions() {
   void loadWarehouses()

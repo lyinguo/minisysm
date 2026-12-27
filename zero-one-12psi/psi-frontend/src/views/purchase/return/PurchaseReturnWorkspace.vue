@@ -1,7 +1,7 @@
 <template>
-  <div class="return-workspace">
-    <el-alert title="先选择实际入库的采购单，再填写退货数量和退款金额。保存后核对，审核时才扣减库存并处理退款或应付。" type="info" :closable="false" show-icon />
-    <el-tabs v-model="tab">
+  <div class="return-workspace" :class="{ 'show-editor': editorVisible }">
+    <el-alert v-show="!editorVisible" title="先选择实际入库的采购单，再填写退货数量和退款金额。保存后核对，审核时才扣减库存并处理退款或应付。" type="info" :closable="false" show-icon />
+    <el-tabs v-show="!editorVisible" v-model="tab">
       <el-tab-pane label="从采购单开退货草稿" name="source">
         <p class="guide">请选这批货实际入库的采购单。已退过的货，请先查已有退货记录。</p>
         <el-alert v-if="sources.some(row => row.postingConfirmed === false)" type="warning" :closable="false" show-icon
@@ -66,10 +66,12 @@
         <el-pagination layout="prev,pager,next,total" :current-page="savedPage" :page-size="10" :total="savedTotal" @current-change="savedPage = $event; loadSaved()" />
       </el-tab-pane>
     </el-tabs>
-    <el-alert v-if="entryError" :title="entryError" type="error" :closable="false" />
-    <el-dialog v-model="editorVisible" :title="savedId ? '采购退货单详情' : '新建采购退货草稿'" width="min(1100px, 96vw)" top="4vh" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy">
-      <div class="editor-scroll">
-      <el-alert v-if="editorError" :title="editorError" type="error" :closable="false" show-icon><el-button v-if="savedId" :disabled="busy" @click="openReturn(savedId)">重新读取草稿</el-button></el-alert>
+    <el-alert v-if="entryError && !editorVisible" :title="entryError" type="error" :closable="false" />
+    <DocumentPanel v-if="editorVisible" class="purchase-return-panel"
+      :title="savedId ? '采购退货单详情' : '新建采购退货草稿'"
+      :back="openDocument.embedded ? '返回原单' : tab === 'saved' ? '返回退货单列表' : '返回采购单列表'"
+      :busy="busy" managed hide-close @close="closeEditor">
+      <el-alert v-if="editorError" :title="editorError" type="error" :closable="false" show-icon><el-button v-if="savedId" :disabled="busy || editorLoading" @click="reloadDraft">重新读取草稿</el-button></el-alert>
       <el-alert v-if="postingBlock" :title="postingBlock" type="warning" :closable="false" show-icon />
       <p class="source-caption">来源：{{ sourceLabel }}　供应商：{{ supplierLabel }} <el-tag v-if="savedId" :type="approved ? 'success' : 'info'">{{ approved ? '已审核' : postingBlock ? '未审核' : checked ? '已核对' : '已保存' }}</el-tag></p>
       <el-form label-position="top" :disabled="busy || readOnly || editorLoading" class="draft-fields">
@@ -106,8 +108,7 @@
       <p v-else>选中明细预计含税合计 {{ estimatedTotal }} 元，保存后以重新读取的金额为准。</p>
       <p v-if="!readOnly" class="guide">商品、仓库、单位和价格来自原采购单。取消勾选可不退该行；保存时会重新检查可退数量并计算金额。</p>
       <el-form label-position="top" :disabled="busy || readOnly"><el-form-item label="退货备注"><el-input v-model="form.data" aria-label="退货备注" type="textarea" maxlength="256" show-word-limit /></el-form-item></el-form>
-      </div>
-      <template #footer>
+      <template #actions>
         <div class="return-actions">
           <span v-if="!postingBlock" role="status">{{ nextStep }}</span>
           <template v-if="!postingBlock">
@@ -115,16 +116,18 @@
             <el-button v-if="savedId && !approved" :type="checked || dirty || readOnly ? 'default' : 'primary'" :link="checked" :disabled="busy || editorLoading || !version || (!checked && readOnly)" @click="reviewCurrent">{{ checked ? '反核对退货单' : '核对退货单' }}</el-button>
             <el-button v-if="!checked && !approved" :type="!savedId || dirty ? 'primary' : 'default'" :loading="busy" :disabled="readOnly || editorLoading || (savedId !== '' && version === '')" @click="save">{{ savedId ? '保存草稿修改' : '保存退货草稿' }}</el-button>
           </template>
-          <el-button :type="approved || postingBlock ? 'primary' : 'default'" :disabled="busy" @click="editorVisible = false">关闭</el-button>
+          <el-button :type="approved || postingBlock ? 'primary' : 'default'" :disabled="busy" @click="closeEditor">关闭</el-button>
         </div>
       </template>
-    </el-dialog>
+    </DocumentPanel>
   </div>
 </template>
 
 <script setup lang="ts">
 import { generateBillNumber } from '@/utils/billNumber'
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import DocumentPanel from '@/components/trade/DocumentPanel.vue'
+import { useDocumentNavigation } from '@/composables/useDocumentNavigation'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { PurchaseNoteAPI } from '@/apis/purchase/purchaseOrder'
@@ -135,6 +138,8 @@ import { extractApiErrorMessage } from '@/utils/formValidation'
 
 const route = useRoute()
 const router = useRouter()
+const openDocument = useDocumentNavigation()
+const ownerPath = route.path
 const tab = ref(route.name === 'PurchaseReturnReport' || typeof route.query.draft === 'string' ? 'saved' : 'source')
 const sourceNumber = ref(''), sourceSupplier = ref(''), sourcePage = ref(1), sourceTotal = ref(0), sources = ref<Record<string, any>[]>([]), sourceLoading = ref(false), sourceError = ref('')
 const returnNumber = ref(''), returnSupplier = ref(''), savedPage = ref(1), savedTotal = ref(0), savedRows = ref<Record<string, any>[]>([]), savedLoading = ref(false), savedError = ref('')
@@ -186,6 +191,39 @@ function originalSerial(raw: unknown) {
 function serialCount(row: Record<string, any>): number | null { const count = Number(row.quantity) * Number(row.sourceBaseQuantity) / Number(row.sourceQuantity); return Number.isFinite(count) && count > 0 && Math.abs(count - Math.round(count)) < .00000001 ? Math.round(count) : null }
 function editorSnapshot() { return JSON.stringify({ form, rows: rows.value.map(row => ({ id: row.id, source: row.source, quantity: row.quantity, selected: row.selected, serial: row.serialSelection, data: row.data })) }) }
 const dirty = computed(() => !!savedSnapshot.value && editorSnapshot() !== savedSnapshot.value)
+async function allowDiscard() {
+  if (!dirty.value || readOnly.value) return true
+  try {
+    await ElMessageBox.confirm('退货单还有未保存的修改，离开后会丢失。', '放弃本次修改？', {
+      confirmButtonText: '放弃修改', cancelButtonText: '继续编辑'
+    })
+    return true
+  } catch {
+    return false
+  }
+}
+function resetEditor() {
+  editorSequence++
+  accountSequence++
+  editorLoading.value = false
+  editorVisible.value = false
+  entryError.value = ''
+}
+async function closeEditor() {
+  if (busy.value || !(await allowDiscard())) return
+  resetEditor()
+  if (await openDocument.back()) return
+  if (route.query.draft || route.query.source) {
+    const query = { ...route.query }
+    delete query.draft
+    delete query.source
+    delete query.sourceVersion
+    await router.replace({ path: ownerPath, query })
+  }
+}
+async function reloadDraft() {
+  if (!busy.value && !editorLoading.value && (await allowDiscard())) await openReturn(savedId.value)
+}
 const nextStep = computed(() => {
   if (editorLoading.value) return '正在读取退货单…'
   if (!savedId.value) return '选好商品和退货数量后保存草稿，暂不出库。'
@@ -219,7 +257,7 @@ async function startSource(id: string, expectedVersion?: string) {
     postingBlock.value = ''; savedId.value = ''; version.value = ''; sourceId.value = id; sourceVersion.value = preview.sourceVersion; sourceLabel.value = preview.sourceNumber; supplierLabel.value = document.data.header.supplierName || preview.supplier
     rows.value = preview.items.map(item => ({ ...item, serialSelection: serialSelection(item.serial), selected: true, quantity: item.available }))
     Object.assign(form, { number: generateBillNumber('CGTHD'), time: today(), money: 0, cost: 0, account: '', data: '' })
-    accounts.value = []; editorError.value = ''; accountError.value = ''; readOnly.value = false; checked.value = false; approved.value = false; savedSnapshot.value = ''; editorVisible.value = true; void searchAccounts('')
+    accounts.value = []; editorError.value = ''; accountError.value = ''; readOnly.value = false; checked.value = false; approved.value = false; savedSnapshot.value = editorSnapshot(); editorVisible.value = true; void searchAccounts('')
   } catch (error) { if (sequence === editorSequence) entryError.value = extractApiErrorMessage(error) }
   finally { if (sequence === editorSequence) editorLoading.value = false }
 }
@@ -267,12 +305,17 @@ async function save() {
   busy.value = true
   try {
     const id = await returnDraftApi.save(input); savedId.value = id; version.value = ''
-    returnNumber.value = input.number; savedPage.value = 1; tab.value = 'saved'
+    if (!input.id) {
+      returnNumber.value = input.number
+      returnSupplier.value = ''
+      savedPage.value = 1
+      tab.value = 'saved'
+    }
     await openReturn(id)
     if (!version.value) editorError.value = '草稿已保存，详情读取失败：' + (editorError.value || '请重新读取草稿；不要重复新增')
     else ElMessage.success('退货草稿已保存，未出库或收取退款')
     await loadSaved()
-    await router.replace({ path: route.path, query: { draft: id } })
+    if (route.query.draft !== id) await router.replace({ path: ownerPath, query: { draft: id } })
   } catch (error) { editorError.value = extractApiErrorMessage(error) }
   finally { busy.value = false }
 }
@@ -334,15 +377,43 @@ async function postSelected(target: 0 | 1) {
   catch (error) { savedError.value = extractApiErrorMessage(error) }
   finally { busy.value = false }
 }
-onMounted(() => { void loadSources(); void loadSaved(); if (typeof route.query.draft === 'string') void openReturn(route.query.draft); else if (typeof route.query.source === 'string') void startSource(route.query.source, typeof route.query.sourceVersion === 'string' ? route.query.sourceVersion : undefined) })
+function followTarget() {
+  const { draft, source, sourceVersion: expectedVersion } = route.query
+  if (typeof draft === 'string' && draft) {
+    tab.value = 'saved'
+    void openReturn(draft)
+  } else if (typeof source === 'string' && source) {
+    tab.value = 'source'
+    void startSource(source, typeof expectedVersion === 'string' ? expectedVersion : undefined)
+  }
+}
+// Saving writes the already open document ID to the URL without replacing the list or editor.
+const removeGuard = router.beforeEach((to, from) => {
+  if (from.path !== ownerPath || to.name === 'Login' || to.name === 'Forbidden') return
+  if (to.path === ownerPath && savedId.value && to.query.draft === savedId.value) return
+  if (busy.value) {
+    ElMessage.warning('正在处理退货单，请稍候再切换页面。')
+    return false
+  }
+  if (editorVisible.value) return allowDiscard()
+})
+onBeforeUnmount(removeGuard)
+watch(() => route.fullPath, () => {
+  if (route.path !== ownerPath) return
+  if (editorVisible.value && route.query.draft && route.query.draft === savedId.value) return
+  resetEditor()
+  followTarget()
+})
+onMounted(() => { void loadSources(); void loadSaved(); followTarget() })
 onBeforeUnmount(() => { sourceSequence++; savedSequence++; editorSequence++; accountSequence++ })
 </script>
 
 <style scoped>
 .return-workspace { padding: 20px; background: #fff; border-radius: 8px; }
+.return-workspace.show-editor { padding: 0; background: transparent; }
 .return-search { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
 .return-search .el-input { width: 260px; }
-.return-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px; }
+.return-actions { display: flex; flex: 1 1 100%; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px; }
 .return-actions [role="status"] { flex: 1 1 275px; text-align: left; color: #344054; line-height: 1.5; }
 .return-actions .el-button { margin: 0; }
 .return-actions .el-button--primary { order: 1; }
@@ -350,8 +421,11 @@ onBeforeUnmount(() => { sourceSequence++; savedSequence++; editorSequence++; acc
 .return-workspace :deep(.el-alert) { margin-bottom: 12px; }
 .guide { color: #667085; margin: 14px 0; line-height: 1.7; }
 .draft-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; }
-.source-caption { margin: 16px 0; color: #344054; }
-.editor-scroll { max-height: 70vh; overflow: auto; padding-right: 8px; }
-.el-pagination { margin-top: 18px; }
-@media(max-width: 700px) { .draft-fields { grid-template-columns: 1fr; } }
+.source-caption { margin: 16px 0; color: #344054; overflow-wrap: anywhere; }
+.draft-fields :deep(.el-date-editor) { width: 100%; }
+.el-pagination { margin-top: 18px; overflow: auto; }
+@media(max-width: 700px) {
+  .draft-fields { grid-template-columns: minmax(0, 1fr); }
+  .return-workspace:not(.show-editor) { padding: 12px; }
+}
 </style>

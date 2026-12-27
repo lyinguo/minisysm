@@ -4,13 +4,20 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import ElementPlus, { ElMessageBox, ElInputNumber, ElSelect } from 'element-plus'
 const api = vi.hoisted(() => ({ list: vi.fn(), document: vi.fn(), options: vi.fn(), save: vi.fn(), preview: vi.fn(), settle: vi.fn(), remove: vi.fn(), export: vi.fn() }))
 vi.mock('@/apis/finance/paymentWorkflow', () => ({ paymentWorkflow: api }))
+import { documentNavigationKey, type DocumentNavigation } from '@/composables/useDocumentNavigation'
 import Workspace from './PaymentWorkspace.vue'
 const id = 'payment-id', version = 'a'.repeat(64)
 const persisted = () => ({ version, header: { id, number: 'PAY001', supplier: 'supplier', supplierName: '供应商', timeText: '2026-11-15', data: '', total: 954, examine: 0, nucleus: 0 }, items: [{ id: 'line', pid: id, account: 'account', accountName: '银行账户', accountNumber: 'A001', money: 954, settle: '', data: '' }], allocations: [], expenses: [], invoices: [] })
-async function render(initial = id) {
+async function render(initial = id, navigation?: DocumentNavigation) {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/payment-order-report', name: 'PaymentOrderReport', component: Workspace }] })
   await router.push('/payment-order-report?payment=' + initial)
-  const wrapper = mount({ template: '<router-view />' }, { global: { plugins: [router, ElementPlus], stubs: { PaymentImportDialog: true, ElDialog: { props: ['modelValue'], template: '<div v-if="modelValue"><slot /><slot name="footer" /></div>' } } } })
+  const wrapper = mount({ template: '<router-view />' }, {
+    global: {
+      plugins: [router, ElementPlus],
+      provide: navigation ? { [documentNavigationKey]: navigation } : {},
+      stubs: { PaymentImportDialog: true }
+    }
+  })
   await flushPromises();return { wrapper, router }
 }
 async function click(wrapper: Awaited<ReturnType<typeof render>>['wrapper'], text: string) { await wrapper.findAll('button').find(button => button.text() === text)!.trigger('click');await flushPromises() }
@@ -21,6 +28,24 @@ describe('付款单明确业务流', () => {
     api.list.mockResolvedValue({ rows: [], total: 0 });api.document.mockResolvedValue(persisted());api.options.mockResolvedValue({ rows: [], hasMore: false });api.save.mockResolvedValue(id);api.settle.mockResolvedValue(1)
     const documents = [{ id: 'buy', type: 'buy', number: 'BUY001', version: 'b'.repeat(64), remaining: 1130, money: 1130 }, { id: 'return', type: 'bre', number: 'RET001', version: 'c'.repeat(64), remaining: 176, money: -176 }]
     api.preview.mockResolvedValue({ payment: id, version, cash: 954, invoiceTotal: 1130, creditTotal: 176, payableNet: 954, allocations: documents, documents })
+  })
+  it('核对结算时按原单 ID 打开单据和退货单，保留付款输入，返回交给当前工作区处理', async () => {
+    const navigate = Object.assign(vi.fn().mockResolvedValue(undefined), {
+      inPlace: true, embedded: true, parentPath: '/purchase-order-report',
+      back: vi.fn().mockResolvedValue(true)
+    })
+    const { wrapper, router } = await render(id, navigate)
+    try {
+      await click(wrapper, '核对结算方案')
+      await click(wrapper, 'BUY001')
+      expect(navigate).toHaveBeenCalledWith({ path: '/purchase-order-report', query: { receipt: 'buy', number: 'BUY001' } })
+      await click(wrapper, 'RET001')
+      expect(navigate).toHaveBeenCalledWith({ path: '/purchase-return-report', query: { draft: 'return' } })
+      await click(wrapper, '返回上一步')
+      expect(navigate.back).toHaveBeenCalledTimes(1)
+      expect(router.currentRoute.value.query.payment).toBe(id)
+      expect(api.settle).not.toHaveBeenCalled()
+    } finally { wrapper.unmount() }
   })
   it('草稿修改、保存、核对、入账后仅突出当前步骤，原采购单付款完成后可返回', async () => {
     const draft = persisted()
@@ -136,6 +161,9 @@ describe('付款单明确业务流', () => {
     const { wrapper, router } = await render()
     try {
       await wrapper.find('input[aria-label="付款备注"]').setValue('保留输入')
+      await click(wrapper, '关闭')
+      expect(wrapper.get('.payment-editor').isVisible()).toBe(true)
+      expect(wrapper.get('.settlement-list').isVisible()).toBe(false)
       await router.push('/payment-order-report?payment=next-payment');await flushPromises()
       expect(router.currentRoute.value.query.payment).toBe(id);expect(api.document).toHaveBeenCalledOnce()
       expect(wrapper.find('input[aria-label="付款备注"]').element).toHaveProperty('value', '保留输入')
@@ -146,8 +174,15 @@ describe('付款单明确业务流', () => {
     const { wrapper, router } = await render()
     const next = persisted();next.header.id = 'selected-payment';next.header.number = 'SELECTED001';api.document.mockResolvedValue(next)
     try {
-      await click(wrapper, '关闭');expect(router.currentRoute.value.query.payment).toBeUndefined()
-      await click(wrapper, '查看 / 处理');expect(router.currentRoute.value.query.payment).toBe('selected-payment')
+      expect(wrapper.find('.payment-editor').exists()).toBe(true)
+      expect(wrapper.find('.settlement-list').isVisible()).toBe(false)
+      await click(wrapper, '返回付款单列表')
+      expect(wrapper.find('.settlement-list').isVisible()).toBe(true)
+      expect(router.currentRoute.value.query.payment).toBeUndefined()
+      await click(wrapper, '查看 / 处理')
+      expect(wrapper.find('.payment-editor').exists()).toBe(true)
+      expect(wrapper.find('.settlement-list').isVisible()).toBe(false)
+      expect(router.currentRoute.value.query.payment).toBe('selected-payment')
       expect(wrapper.find('input[aria-label="付款单编号"]').element).toHaveProperty('value', 'SELECTED001')
     } finally { wrapper.unmount() }
     const refreshed = await render('selected-payment')

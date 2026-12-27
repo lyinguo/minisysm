@@ -4,7 +4,15 @@ import { matchedRouteKey, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-ro
 import { ArrowLeft } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
-const props = defineProps<{ title: string; back: string; busy: boolean; dirty: boolean }>()
+const props = defineProps<{
+  title: string
+  back: string
+  busy?: boolean
+  dirty?: boolean
+  managed?: boolean
+  allowUpdate?: boolean
+  hideClose?: boolean
+}>()
 const emit = defineEmits<{ close: [] }>()
 const heading = ref<HTMLElement>()
 const confirming = ref(false)
@@ -14,7 +22,7 @@ async function canLeave() {
     ElMessage.warning('正在处理单据，请稍后再离开')
     return false
   }
-  if (!props.dirty) return true
+  if (props.managed || !props.dirty) return true
   if (confirming.value) return false
   confirming.value = true
   try {
@@ -33,9 +41,9 @@ async function close() {
 }
 
 // Menu and tab navigation stay available while the document is open.
-if (inject(matchedRouteKey, undefined)) {
+if (inject(matchedRouteKey, undefined) && !props.managed) {
   onBeforeRouteLeave(canLeave)
-  onBeforeRouteUpdate(canLeave)
+  if (!props.allowUpdate) onBeforeRouteUpdate(canLeave)
 }
 onMounted(() => {
   heading.value?.focus({ preventScroll: true })
@@ -45,21 +53,21 @@ onMounted(() => {
 </script>
 
 <template>
-  <section class="purchase-detail" :aria-label="title">
+  <section class="document-panel" :aria-label="title">
     <header class="detail-heading">
       <el-button :icon="ArrowLeft" :disabled="busy" @click="close">{{ back }}</el-button>
       <h2 ref="heading" tabindex="-1">{{ title }}</h2>
     </header>
     <slot />
-    <footer class="detail-actions">
+    <footer v-if="!hideClose || $slots.actions" class="detail-actions">
       <slot name="actions" />
-      <el-button :disabled="busy" @click="close">关闭</el-button>
+      <el-button v-if="!hideClose" :disabled="busy" @click="close">关闭</el-button>
     </footer>
   </section>
 </template>
 
 <style scoped>
-.purchase-detail {
+.document-panel {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;

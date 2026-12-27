@@ -1,5 +1,5 @@
 <template>
-  <div class="sales-order-form trade-register">
+  <div v-show="!detailVisible" class="sales-order-form trade-register">
     <!-- 顶部操作栏 -->
     <div class="toolbar">
       <div class="toolbar-left">
@@ -100,12 +100,13 @@
       </div>
     </div>
 
-    <SalesOrderDetailDialog
-      v-model:visible="detailVisible"
-      :record="currentRow"
-        @changed="loadSaleList"
-    />
   </div>
+  <SalesOrderDetailDialog
+    v-if="detailVisible"
+    v-model:visible="detailVisible"
+    :record="currentRow"
+    @changed="loadSaleList"
+  />
 </template>
 
 <script setup lang="ts">

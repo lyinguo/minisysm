@@ -34,7 +34,10 @@ def check(page, kind, label, partner, base, rejected, exports):
     assert first.value.ok and first.value.json()['code'] == 10000
     workspace = page.locator('.' + kind + '-workspace:visible')
     workspace.get_by_role('button', name='新建' + label + '草稿').click()
-    editor = page.locator('.el-dialog:visible').filter(has=page.locator('.settlement-fields'))
+    editor = workspace.locator('.document-panel.settlement-editor:visible')
+    expect(editor).to_be_visible()
+    expect(workspace.locator('.settlement-list')).to_be_hidden()
+    expect(page.locator('.sidebar-menu')).to_be_visible()
     inputs = editor.locator('.settlement-fields')
     partner_field = inputs.locator('.el-form .el-select input')
     account_field = inputs.locator('.el-table .el-select input').first
@@ -68,9 +71,15 @@ def check(page, kind, label, partner, base, rejected, exports):
     expect(invalid).to_have_count(0)
     expect(editor).to_contain_text('实际' + label + '合计：12.5000')
     assert not rejected, rejected
-    editor.locator('.settlement-actions').get_by_role('button', name='关闭', exact=True).click()
+    editor.get_by_role('button', name='返回' + label + '单列表', exact=True).click()
+    page.locator('.el-message-box:visible').get_by_role('button', name='取消', exact=True).click()
+    expect(editor).to_be_visible()
+    expect(editor).to_contain_text('实际' + label + '合计：12.5000')
+    editor.get_by_role('button', name='关闭', exact=True).click()
     page.locator('.el-message-box:visible button.el-button--primary').click()
     expect(editor).to_have_count(0)
+    expect(workspace.locator('.settlement-list')).to_be_visible()
+    assert urlsplit(page.url).path == '/' + kind + '-order'
     print('PASS', kind, 'empty amounts, 3 required fields, first-error focus, 2nd account and discard', flush=True)
 
     toolbar = workspace.locator('.toolbar')

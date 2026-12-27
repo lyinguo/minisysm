@@ -1,5 +1,5 @@
 <template>
-  <div class="sales-book-form trade-register">
+  <div v-show="!detailVisible" class="sales-book-form trade-register">
     <!-- 顶部操作栏 -->
     <div class="toolbar">
       <div class="toolbar-left">
@@ -93,12 +93,14 @@
         </div>
       </div>
     </div>
-    <SalesBookDetailDialog
-      v-model:visible="detailVisible"
-      :record="currentRow"
-      @changed="loadTableData"
-    />
   </div>
+  <SalesBookDetailDialog
+    v-if="detailVisible"
+    v-model:visible="detailVisible"
+    :record="currentRow"
+    @changed="loadTableData"
+    @resume="resumeOrder"
+  />
 </template>
 
 <script setup lang="ts">
@@ -271,6 +273,19 @@ const loadTableData = async (): Promise<boolean> => {
     return false
   } finally {
     if (request === requestVersion) loading.value = false
+  }
+}
+
+async function resumeOrder() {
+  const previous = currentRow.value
+  if (!previous?.id || !detailVisible.value) return
+  const loaded = await loadTableData()
+  if (!detailVisible.value || previous !== currentRow.value) return
+  const updated = loaded && tableData.value.find(row => row.id === previous.id)
+  if (updated) currentRow.value = updated
+  else {
+    detailVisible.value = false
+    ElMessage.warning(loaded ? '订单已不在当前筛选结果中，请重新查询。' : '无法更新订单状态，请刷新列表后重试。')
   }
 }
 

@@ -1,5 +1,12 @@
 <template>
-  <el-dialog :model-value="modelValue" title="采购退货来源预览" width="min(1200px,96vw)" :close-on-click-modal="false" @update:model-value="$emit('update:modelValue', $event)">
+  <DocumentPanel
+    v-if="modelValue"
+    class="purchase-return-preview"
+    title="采购退货来源预览"
+    back="关闭预览"
+    hide-close
+    @close="$emit('update:modelValue', false)"
+  >
     <el-alert title="这里只核对退货来源，尚未生成退货单，不会出库或记录供应商退款。来源可退数量与当前库存不同，提交退货时需再次核对。" type="info" :closable="false" show-icon />
     <p v-if="loading" role="status">正在读取原采购单及可退信息…</p>
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
@@ -20,11 +27,15 @@
       <div v-for="row in source.items.filter(item => item.serialRequired)" :key="row.source"><p>{{ row.goodsName }} · 原采购可选序列号：</p><p>{{ row.availableSerials?.length ? row.availableSerials.join('、') : '当前没有可退的原采购序列号' }}</p></div>
       <p>按来源剩余数量估算：未税 {{ Number(source.total).toFixed(4) }} 元，含税 {{ Number(source.actual).toFixed(4) }} 元。实际退货金额须按所选数量重新核算。</p>
     </template>
-    <template #footer><el-button @click="$emit('update:modelValue', false)">关闭</el-button><el-button type="primary" :disabled="!source || loading || !!error" @click="source && $emit('continue', source.source, source.sourceVersion)">继续填写退货单</el-button></template>
-  </el-dialog>
+    <template #actions>
+      <el-button type="primary" :disabled="!source || loading || !!error"
+        @click="source && $emit('continue', source.source, source.sourceVersion)">继续填写退货单</el-button>
+    </template>
+  </DocumentPanel>
 </template>
 <script setup lang="ts">
 import type { PurchaseReturnSource } from '@/apis/purchase/returnSource'
+import DocumentPanel from '@/components/trade/DocumentPanel.vue'
 defineProps<{ modelValue: boolean; source: PurchaseReturnSource | null; loading: boolean; error: string }>()
 defineEmits<{ 'update:modelValue': [value: boolean]; continue: [source: string, version: string] }>()
 </script>
