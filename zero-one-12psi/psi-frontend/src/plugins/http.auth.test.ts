@@ -11,11 +11,12 @@ const mocks = vi.hoisted(() => ({
   },
   replace: vi.fn(),
   warning: vi.fn(),
+  error: vi.fn(),
   retry: vi.fn()
 }))
 
 vi.mock('@/stores/user', () => ({ useUserStore: () => mocks.store }))
-vi.mock('element-plus', () => ({ ElMessage: { warning: mocks.warning, error: vi.fn() } }))
+vi.mock('element-plus', () => ({ ElMessage: { warning: mocks.warning, error: mocks.error } }))
 vi.mock('@/apis/http', () => ({
   default: class {
     constructor(_: unknown, interceptors: unknown) { mocks.interceptors = interceptors }
@@ -53,6 +54,56 @@ describe('expired login handling', () => {
     expect(closeLoading).not.toHaveBeenCalled()
     await responseInterceptor({ config: write, data: { code: 10000 } })
     expect(closeLoading).toHaveBeenCalledOnce()
+  })
+
+  it.each([429, 503])('preserves a rejected write and its message on HTTP %i', async status => {
+    const { requestInterceptor, responseErrorInterceptor } = mocks.interceptors
+    const config = requestInterceptor({ method: 'post', url: '/purchase-note/check', showLoading: true, headers: {} })
+    const message = '请先核对采购单状态，避免重复审核'
+    const response = { status, config, data: { code: status, message } }
+    await expect(responseErrorInterceptor({ config, response })).rejects.toMatchObject({ status, message, config, response })
+    expect(closeLoading).toHaveBeenCalledOnce()
+    expect(mocks.retry).not.toHaveBeenCalled()
+    expect(mocks.store.reloadToken).not.toHaveBeenCalled()
+    expect(mocks.store.clearSession).not.toHaveBeenCalled()
+    expect(mocks.warning).not.toHaveBeenCalled()
+    expect(mocks.error).not.toHaveBeenCalled()
+  })
+
+  it('reads an export rejection as JSON and includes the gateway delay once', async () => {
+    const { requestInterceptor, responseErrorInterceptor } = mocks.interceptors
+    const config = requestInterceptor({ method: 'get', responseType: 'blob', url: '/report/export', headers: {}, showLoading: true })
+    const data = Object.assign(new Blob([], { type: 'application/json' }), {
+      text: async () => JSON.stringify({ code: 429, message: '导出过于频繁，请稍后重试' })
+    })
+    const response = { config, status: 429, data, headers: { 'retry-after': '5' } }
+    await expect(responseErrorInterceptor({ config, response })).rejects.toMatchObject({
+      status: 429, message: '导出过于频繁，请在 5 秒后重试', responseData: { code: 429 }
+    })
+    expect(pendingReads.value).toBe(0)
+    expect(mocks.retry).not.toHaveBeenCalled()
+  })
+
+  it('keeps the session and does not replay waiting writes if renewal is temporarily unavailable', async () => {
+    const { requestInterceptor, responseErrorInterceptor } = mocks.interceptors
+    const config = requestInterceptor({ method: 'post', url: '/login/refresh-token', headers: {} })
+    const response = { status: 503, headers: { 'retry-after': '3' }, config }
+    mocks.store.reloadToken.mockImplementationOnce(() => responseErrorInterceptor({ config, response }))
+    const original = requestInterceptor({ method: 'post', url: '/payment-order/audit', headers: {} })
+    await expect(responseErrorInterceptor({ config: original, response: { status: 401 } }))
+      .rejects.toThrow('服务暂不可用，请在 3 秒后重试')
+    expect(mocks.store.clearSession).not.toHaveBeenCalled()
+    expect(mocks.replace).not.toHaveBeenCalled()
+    expect(mocks.retry).not.toHaveBeenCalled()
+  })
+
+  it('handles missing or malformed busy responses without inventing a wait time', async () => {
+    const { responseErrorInterceptor } = mocks.interceptors
+    const config = { method: 'post', url: '/sale/order/draft' }
+    const response = { status: 503, config, headers: { 'retry-after': 'later' }, data: '<h1>503</h1>' }
+    await expect(responseErrorInterceptor({ config, response })).rejects.toThrow('请先核对操作结果')
+    await expect(responseErrorInterceptor({ config, response: { ...response, status: 429 } }))
+      .rejects.toThrow('操作过于频繁，请稍后重试')
   })
 
   it('clears credentials before redirecting when refresh returns a business failure', async () => {

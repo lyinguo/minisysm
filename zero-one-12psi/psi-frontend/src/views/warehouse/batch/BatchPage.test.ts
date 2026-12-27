@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import BatchPage from './Index.vue'
+import { serviceBusyError } from '@/apis/serviceBusy'
+import { AxiosHeaders } from 'axios'
 
 const list = vi.hoisted(() => vi.fn())
 vi.mock('@/apis/warehouse/batch/index', () => ({ getBatchList: list, exportBatchExcel: vi.fn() }))
@@ -27,6 +29,28 @@ function setup() {
 afterEach(() => { list.mockReset() })
 
 describe('批次查询', () => {
+  it('繁忙时清空旧库存并保留筛选，手动重试恢复列表', async () => {
+    list.mockResolvedValueOnce({ rows: [{ id: 'old' }], total: 1 })
+      .mockRejectedValueOnce(await serviceBusyError({
+        status: 503, statusText: 'Service Unavailable', headers: { 'retry-after': '4' },
+        config: { headers: new AxiosHeaders() }, data: { message: '库存查询繁忙，请稍后重试' }
+      }))
+      .mockResolvedValueOnce({ rows: [{ id: 'current' }], total: 1 })
+    const { wrapper, table, filter } = setup()
+    try {
+      await flushPromises()
+      filter.vm.$emit('search', { batchNumber: 'B' })
+      await flushPromises()
+      expect(table.props('tabdata').rows).toEqual([])
+      expect(wrapper.get('[role="alert"]').text()).toContain('库存查询繁忙，请在 4 秒后重试')
+      expect(list).toHaveBeenCalledTimes(2)
+      await wrapper.findAll('button').find(b => b.text() === '刷新')!.trigger('click')
+      await flushPromises()
+      expect(list).toHaveBeenLastCalledWith({ batchNumber: 'B', pageIndex: 1, pageSize: 30 })
+      expect(table.props('tabdata').rows[0].id).toBe('current')
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    } finally { wrapper.unmount() }
+  })
   it('每页条数改变后保留仓库筛选，页码由表格决定，旧页返回不影响最后一次搜索', async () => {
     let release!: (value: unknown) => void
     const initial = { rows: [{ id: 'old' }], total: 75 }

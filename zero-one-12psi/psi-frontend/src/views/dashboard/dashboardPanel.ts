@@ -1,4 +1,5 @@
 import { onBeforeUnmount, onDeactivated, shallowReactive } from 'vue'
+import { ServiceBusyError } from '@/apis/serviceBusy'
 
 export type ChartModel =
   | { kind: 'trend'; title: string; rows: {date: string; value: number}[] }
@@ -10,13 +11,13 @@ export function checked<T>(result: {code: number; data?: T}) {
 }
 
 // Only the latest response may replace a section. Never reuse a failed or prior business value.
-export function useDashboardPanel<T>(read: () => Promise<T>) {
-  const state = shallowReactive({ data: undefined as T | undefined, busy: false, failed: false })
+export function useDashboardPanel<T>(fallback: string, read: () => Promise<T>) {
+  const state = shallowReactive({ data: undefined as T | undefined, busy: false, error: '' })
   let version = 0
   function clear() {
     version++
     state.data = undefined
-    state.failed = false
+    state.error = ''
     state.busy = false
   }
   async function refresh() {
@@ -26,8 +27,8 @@ export function useDashboardPanel<T>(read: () => Promise<T>) {
     try {
       const data = await read()
       if (request === version) state.data = data
-    } catch {
-      if (request === version) state.failed = true
+    } catch (error) {
+      if (request === version) state.error = error instanceof ServiceBusyError ? error.message : fallback
     } finally {
       if (request === version) state.busy = false
     }

@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import ElementPlus, { ElSelect } from 'element-plus'
 import Dashboard from './HomeDashboard.vue'
+import { serviceBusyError } from '@/apis/serviceBusy'
+import { AxiosHeaders } from 'axios'
 
 const api = vi.hoisted(() => ({
   getStatistics: vi.fn(), getSummary: vi.fn(), getFunctions: vi.fn(),
@@ -90,6 +92,23 @@ describe('工作台按需读数', () => {
       expect(wrapper.findAll('.kpi-card')).toHaveLength(4)
       expect(api.getSummary).toHaveBeenCalledTimes(1)
       expect(api.getOverviewPurchase).toHaveBeenCalledTimes(1)
+    } finally {wrapper.unmount()}
+  })
+  it('经营指标限流时只在所属区域提示等待秒数，手动恢复后清除提示', async () => {
+    api.getStatistics.mockRejectedValueOnce(await serviceBusyError({
+      status: 429, statusText: 'Too Many Requests', headers: { 'retry-after': '2' },
+      config: { headers: new AxiosHeaders() }, data: { message: '查询过于频繁，请稍后重试' }
+    }))
+    const wrapper = render()
+    try {
+      await flushPromises()
+      expect(wrapper.get('p[role="alert"]').text()).toContain('查询过于频繁，请在 2 秒后重试')
+      expect(api.getStatistics).toHaveBeenCalledOnce()
+      await wrapper.get('p[role="alert"] button').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('p[role="alert"]').exists()).toBe(false)
+      expect(wrapper.findAll('.kpi-card')).toHaveLength(4)
+      expect(api.getOverviewPurchase).toHaveBeenCalledOnce()
     } finally {wrapper.unmount()}
   })
   it('切换趋势时忽略旧响应，不重复查询同一选项', async () => {

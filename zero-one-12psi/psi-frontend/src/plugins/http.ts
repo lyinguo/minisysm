@@ -6,6 +6,7 @@ import type { Router } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { ElMessage } from 'element-plus'
 import { integrityMessage } from '@/utils/integrityMessage'
+import { serviceBusyError, ServiceBusyError } from '@/apis/serviceBusy'
 
 /** 插件标识符 */
 const PLUGIN_SYMBOL = Symbol('http')
@@ -136,8 +137,9 @@ export default {
         }
         try {
           await renewal.pending
-        } catch {
+        } catch (error) {
           if (version !== store.sessionVersion) throw new Error('登录已过期，请重新登录')
+          if (error instanceof ServiceBusyError) throw error
           if (!bearer || bearer === 'Bearer ' + store.getToken) {
             expireSession()
             throw new Error('登录已过期，请重新登录')
@@ -326,6 +328,11 @@ export default {
           // 关闭网络加载提示
           finishRequest(error.config)
           if (syncLogin() || previousSession(error.config as RetryConfig)) throw sessionChanged()
+          if (error.response?.status === 429 || error.response?.status === 503) {
+            const failure = await serviceBusyError(error.response)
+            if (syncLogin() || previousSession(error.config as RetryConfig)) throw sessionChanged()
+            throw failure
+          }
           if (isRefreshRequest(error.config?.url)) {
             if (usedOlderToken(error.config)) throw sessionChanged()
             expireSession()
@@ -378,7 +385,6 @@ export default {
             408: '请求超时',
             500: '服务器内部错误',
             502: '网关错误',
-            503: '服务暂不可用',
             504: '网关超时'
           }
           

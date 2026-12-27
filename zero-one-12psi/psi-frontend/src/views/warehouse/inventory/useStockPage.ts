@@ -1,4 +1,5 @@
 import { onActivated, onBeforeUnmount, onDeactivated, ref, shallowReactive, shallowRef } from 'vue'
+import { ServiceBusyError } from '@/apis/serviceBusy'
 import type { PageDTO } from '@/components/normaltable/type'
 import type { PageDTO as StockResult } from '@/apis/warehouse/inventory/type'
 
@@ -7,12 +8,13 @@ type Pagination = Pick<PageDTO, 'pageIndex' | 'pageSize'>
 // Keep the submitted query and page in memory, never a reusable stock snapshot.
 export function useStockPage<Filters extends object, Row>(
   pageSize: number,
+  fallback: string,
   read: (params: Filters & Pagination) => Promise<StockResult<Row>>
 ) {
   const page = shallowReactive<PageDTO<Row>>({ pageIndex: 1, pageSize, total: 0, rows: [] })
   const applied = shallowRef<Filters>()
   const loading = ref(false)
-  const loadError = ref(false)
+  const loadError = ref('')
   let active = true
   let revision = 0
   let pending = ''
@@ -21,7 +23,7 @@ export function useStockPage<Filters extends object, Row>(
     revision++
     pending = ''
     loading.value = false
-    loadError.value = false
+    loadError.value = ''
     page.rows = []
   }
 
@@ -43,7 +45,7 @@ export function useStockPage<Filters extends object, Row>(
     pending = key
     const current = ++revision
     loading.value = true
-    loadError.value = false
+    loadError.value = ''
     page.rows = []
     try {
       const result = await read(params)
@@ -57,9 +59,9 @@ export function useStockPage<Filters extends object, Row>(
       }
       page.total = total
       page.rows = result.rows || []
-    } catch {
+    } catch (error) {
       if (current !== revision) return
-      loadError.value = true
+      loadError.value = error instanceof ServiceBusyError ? error.message : fallback
       page.total = 0
     } finally {
       if (current === revision) {

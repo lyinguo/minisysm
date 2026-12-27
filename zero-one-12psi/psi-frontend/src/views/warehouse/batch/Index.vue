@@ -10,7 +10,7 @@
         <el-button :loading="loading" @click="handleReload">刷新</el-button>
       </el-button-group>
     </div>
-    <p v-if="loadError" role="alert">批次加载失败，请点击刷新重试。</p>
+    <p v-if="loadError" role="alert">{{ loadError }}</p>
 
     <NormalTable
       v-loading="loading"
@@ -86,7 +86,7 @@ const batchDetailDialog = reactive({
 const {
   page: tablePageData, loading, loadError, applied, search: handleSearch,
   refresh: handleReload, changePage: handlePageChange
-} = useStockPage<BatchListRequest, BatchDTO>(30, async (params) => {
+} = useStockPage<BatchListRequest, BatchDTO>(30, '批次加载失败，请点击刷新重试。', async (params) => {
   const data = await getBatchList(params)
   return { total: data.total, rows: processBatchData(data.rows || []) }
 })

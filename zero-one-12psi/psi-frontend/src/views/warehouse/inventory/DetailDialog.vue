@@ -17,7 +17,7 @@
         height="clamp(220px, 42vh, 380px)"
         :tabdata="tableData"
         :tabdatacolumns="columns"
-        :emptyText="loading ? '正在查询出入库流水' : loadError ? '库存流水加载失败，请重新查询' : '暂无出入库流水'"
+        :emptyText="loading ? '正在查询出入库流水' : loadError || '暂无出入库流水'"
         @update:tabdata="handleTableDataUpdate"
       />
       <!-- 底部操作区域插槽 -->
@@ -127,7 +127,7 @@ const columns: MyTableColumn[] = [
 const {
   page: tableData, loading, loadError, applied, refresh, clear, search,
   changePage: handleTableDataUpdate
-} = useStockPage<InventoryDetailRequest, InventoryDetailDTO>(20, getInventoryDetailList)
+} = useStockPage<InventoryDetailRequest, InventoryDetailDTO>(20, '库存流水加载失败，请重新查询', getInventoryDetailList)
 
 watch([dialog, () => props.goodsData], ([open]) => {
   if (!open) {

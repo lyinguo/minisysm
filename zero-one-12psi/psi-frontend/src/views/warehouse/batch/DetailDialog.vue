@@ -14,7 +14,7 @@
         height="clamp(220px, 42vh, 380px)"
         :tabdata="tableData"
         :tabdatacolumns="columns"
-        :empty-text="loading ? '正在查询批次流水' : loadError ? '批次流水加载失败，请重新查询' : '暂无批次流水'"
+        :empty-text="loading ? '正在查询批次流水' : loadError || '暂无批次流水'"
         @update:tabdata="changePage"
       />
       <template #footer>
@@ -132,7 +132,7 @@ type Filters = Pick<BatchDetailRequest, 'pid' | 'warehouseIds' | 'number' | 'typ
 const { filters, resetFilters, readFilters } = useLedgerFilters()
 const {
   page: tableData, applied, loading, loadError, refresh, clear, search, changePage
-} = useStockPage<Filters, BatchDetailDTO>(20, getBatchDetailList)
+} = useStockPage<Filters, BatchDetailDTO>(20, '批次流水加载失败，请重新查询', getBatchDetailList)
 
 watch([dialog, () => props.batchData], ([open]) => {
   if (!open || !props.batchData?.batchIds?.length) {

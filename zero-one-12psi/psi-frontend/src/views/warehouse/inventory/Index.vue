@@ -7,7 +7,7 @@
         <el-button :loading="loading" @click="fetchInventoryData">刷新</el-button>
       </el-button-group>
     </div>
-    <p v-if="loadError" class="notice error" role="alert">库存加载失败，请点击刷新重试。</p>
+    <p v-if="loadError" class="notice error" role="alert">{{ loadError }}</p>
     <p v-else class="notice">
       <strong>账面库存</strong> 包含待出库数量。销售可发量只算本组织和公共仓的剩余现货。
       任一所选仓库的分项库存达到或低于阈值时会预警。虚拟仓只供标记，不能发货。
@@ -101,7 +101,7 @@ const stockDetailDialog = shallowReactive({
 const {
   page: tablePageData, loading, loadError, applied: filters,
   search: handleSearch, changePage: handlePageChange, refresh: fetchInventoryData
-} = useStockPage<InventoryListRequest, InventoryList>(30, async params => {
+} = useStockPage<InventoryListRequest, InventoryList>(30, '库存加载失败，请点击刷新重试。', async params => {
   const result = await getInventoryList(params)
   return { ...result, rows: processInventoryData(result.rows || []) }
 })

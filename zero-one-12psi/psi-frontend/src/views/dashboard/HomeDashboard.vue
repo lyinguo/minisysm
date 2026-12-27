@@ -73,7 +73,7 @@ function formatMetric(item: KpiItem) {
     maximumFractionDigits: 4
   })
 }
-const statistics = useDashboardPanel(async () => {
+const statistics = useDashboardPanel('经营指标加载失败', async () => {
   const data = checked(await getStatistics())
   for (const metric of [data.dailySales, data.dailyGross, data.dailyCount, data.dailyIncome]) {
     if (!numeric(metric?.amount) || !numeric(metric?.rate)) throw new Error('经营指标不完整')
@@ -119,12 +119,12 @@ function numeric(value: unknown) {
     Number.isFinite(Number(value))
 }
 
-const shortcuts = useDashboardPanel(async () => {
+const shortcuts = useDashboardPanel('入口加载失败', async () => {
   const rows = checked(await getFunctions())
   if (!Array.isArray(rows)) throw new Error('常用功能未加载')
   return rows.filter(item => item?.label && availablePath(item.to))
 })
-const summary = useDashboardPanel(async () => {
+const summary = useDashboardPanel('汇总加载失败', async () => {
   const rows = checked(await getSummary())
   if (!Array.isArray(rows) || rows.some(row => !row?.label || !numeric(row.value))) {
     throw new Error('汇总信息不完整')
@@ -135,7 +135,7 @@ const summary = useDashboardPanel(async () => {
 const chartTitles = ['采购单', '采购退货单', '销售单', '销售退货单', '收款单', '付款单', '库存数据']
 const activeDot = ref(0)
 const activeTitle = computed(() => chartTitles[activeDot.value])
-const overview = useDashboardPanel<ChartModel>(async () => {
+const overview = useDashboardPanel<ChartModel>('趋势数据加载失败', async () => {
   const now = dayjs()
   const range = { startDate: now.subtract(29, 'day').format('YYYY-MM-DD'), endDate: now.format('YYYY-MM-DD') }
   const type = activeTitle.value
@@ -172,14 +172,14 @@ function namedAmounts(rows: { name: string; value: number }[]) {
   return rows
 }
 
-const assets = useDashboardPanel(async () => {
+const assets = useDashboardPanel('余额加载失败', async () => {
   const { list } = checked(await getAssets())
   if (!Array.isArray(list) || list.some(row => !row?.label || row.value == null)) {
     throw new Error('余额信息不完整')
   }
   return list
 })
-const funds = useDashboardPanel<ChartModel>(async () => {
+const funds = useDashboardPanel<ChartModel>('账户余额加载失败', async () => {
   const { list } = checked(await getFunds())
   return { kind: 'funds', rows: namedAmounts(list).slice(0, 5) }
 })
@@ -237,8 +237,8 @@ onDeactivated(stopObserving)
           </button>
         </el-tooltip>
       </div>
-      <p v-if="statistics.state.failed" role="alert">
-        经营指标加载失败 <el-button link type="primary" @click="statistics.refresh">重新加载</el-button>
+      <p v-if="statistics.state.error" role="alert">
+        {{ statistics.state.error }} <el-button link type="primary" @click="statistics.refresh">重新加载</el-button>
       </p>
       <div v-else v-loading="statistics.state.busy" :aria-busy="statistics.state.busy" class="top-row">
         <button
@@ -290,15 +290,15 @@ onDeactivated(stopObserving)
             <DashboardGraphic v-if="overview.state.data?.rows.length" :model="overview.state.data" />
           </div>
           <el-empty v-if="!overview.state.busy && !overview.state.data?.rows.length"
-            :description="overview.state.failed ? '趋势数据加载失败' : '暂无可用统计数据'" :image-size="64">
-            <el-button v-if="overview.state.failed" @click="overview.refresh">重新加载</el-button>
+            :description="overview.state.error || '暂无可用统计数据'" :image-size="64">
+            <el-button v-if="overview.state.error" @click="overview.refresh">重新加载</el-button>
           </el-empty>
         </div>
       </div>
       <div class="panel">
         <h2>汇总信息</h2>
-        <p v-if="summary.state.failed" role="alert">
-          汇总加载失败 <el-button link type="primary" @click="summary.refresh">重新加载</el-button>
+        <p v-if="summary.state.error" role="alert">
+          {{ summary.state.error }} <el-button link type="primary" @click="summary.refresh">重新加载</el-button>
         </p>
         <div v-else v-loading="summary.state.busy" class="summary">
           <button
@@ -315,10 +315,10 @@ onDeactivated(stopObserving)
         </div>
       </div>
     </div>
-    <div v-if="shortcuts.state.data?.length || shortcuts.state.failed" class="panel">
+    <div v-if="shortcuts.state.data?.length || shortcuts.state.error" class="panel">
       <h2>常用功能</h2>
-      <p v-if="shortcuts.state.failed" role="alert">
-        入口加载失败 <el-button link type="primary" @click="shortcuts.refresh">重新加载</el-button>
+      <p v-if="shortcuts.state.error" role="alert">
+        {{ shortcuts.state.error }} <el-button link type="primary" @click="shortcuts.refresh">重新加载</el-button>
       </p>
       <div v-else class="shortcuts">
         <button
@@ -335,8 +335,8 @@ onDeactivated(stopObserving)
     <div ref="balances" class="section bottom">
       <div v-loading="assets.state.busy" class="panel">
         <h2>资金、往来与库存</h2>
-        <p v-if="assets.state.failed" role="alert">
-          余额加载失败 <el-button link type="primary" @click="assets.refresh">重新加载</el-button>
+        <p v-if="assets.state.error" role="alert">
+          {{ assets.state.error }} <el-button link type="primary" @click="assets.refresh">重新加载</el-button>
         </p>
         <el-empty v-else-if="assets.state.data?.length === 0" description="暂无可用余额数据" :image-size="64" />
         <button
@@ -357,9 +357,9 @@ onDeactivated(stopObserving)
           <div class="funds-chart" role="img" aria-label="资金统计图">
             <DashboardGraphic v-if="funds.state.data?.rows.length" :model="funds.state.data" />
           </div>
-          <el-empty v-if="funds.state.failed || funds.state.data?.rows.length === 0"
-            :description="funds.state.failed ? '账户余额加载失败' : '暂无可用资金数据'" :image-size="64">
-            <el-button v-if="funds.state.failed" @click="funds.refresh">重新加载</el-button>
+          <el-empty v-if="funds.state.error || funds.state.data?.rows.length === 0"
+            :description="funds.state.error || '暂无可用资金数据'" :image-size="64">
+            <el-button v-if="funds.state.error" @click="funds.refresh">重新加载</el-button>
           </el-empty>
         </div>
       </div>
