@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { inject, nextTick, onBeforeUnmount, onDeactivated, onActivated, provide, ref, shallowRef } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onDeactivated, onActivated, provide, ref, shallowRef } from 'vue'
 import { createMemoryHistory, createRouter, onBeforeRouteLeave, onBeforeRouteUpdate, useRouter,
-  type Router, type RouteLocationRaw } from 'vue-router'
+  type Router, type LocationQuery, type RouteLocationRaw } from 'vue-router'
 import { ArrowLeft } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { applicationRouterKey, documentNavigationKey, type ReturnHandler } from '@/composables/useDocumentNavigation'
@@ -9,7 +9,8 @@ import { useUserStore } from '@/stores/user'
 import DocumentLayer from './DocumentLayer.vue'
 import RoutePageBoundary from '@/components/RoutePageBoundary.vue'
 
-const props = defineProps<{ parentPath?: string; returnTo?: () => Promise<boolean>; depth?: number }>()
+type Crumb = { label: string; select: () => Promise<boolean> }
+const props = defineProps<{ trail?: Crumb[]; parentPath?: string; returnTo?: () => Promise<boolean>; depth?: number }>()
 const router = useRouter()
 const appRouter = inject(applicationRouterKey, router)
 provide(applicationRouterKey, appRouter)
@@ -21,6 +22,64 @@ let request = 0
 let resume: ReturnHandler | undefined
 let previous: HTMLElement | null = null
 let scroll = 0
+
+type Bookmark = { path: string; key: string; id: string }
+const destinations: Record<string, string> = {
+  '/purchase-booking-report': 'order', '/purchase-order-report': 'receipt',
+  '/sales-booking': 'orderId', '/sales-order-report': 'sale',
+  '/payment-order': 'payment', '/payment-order-report': 'payment',
+  '/receipt-order': 'receipt', '/receipt-order-report': 'receipt'
+}
+function title(label: unknown) {
+  return String(label || '上一步').replace(/报表$/, '')
+}
+const crumbs = computed(() => [...(props.trail || []), {
+  label: title(router.currentRoute.value.meta.label), select: back
+}])
+// Store only a focus ID. Never replay a command, query string or pre-filled payment.
+function bookmarkKey() {
+  try {
+    const login = localStorage.getItem('psi.loginInstance')
+    if (login) return 'psi.revisit:' + JSON.stringify([login, sessionStorage.getItem('psi.tradeActor'),
+      sessionStorage.getItem('psi.tradeFrame'), appRouter.currentRoute.value.path])
+  } catch { /* Optional browser storage */ }
+}
+const slot = bookmarkKey()
+function valid(mark?: Bookmark): mark is Bookmark {
+  return !!mark && Object.prototype.hasOwnProperty.call(destinations, mark.path) && destinations[mark.path] === mark.key &&
+    typeof mark.id === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(mark.id)
+}
+function readMark() {
+  if (!slot || props.returnTo) return
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(slot) || 'null')
+    if (saved?.until > Date.now() && valid(saved.mark)) return saved.mark as Bookmark
+    sessionStorage.removeItem(slot)
+  } catch { /* Invalid or disabled storage */ }
+}
+const last = ref<Bookmark | undefined>(readMark())
+function forget() {
+  last.value = undefined
+  try { if (slot) sessionStorage.removeItem(slot) } catch { /* optional */ }
+}
+function remember(route: { path: string; query: LocationQuery }) {
+  if (!slot || slot !== bookmarkKey()) return
+  const key = destinations[route.path]
+  const id = route.query[key]
+  if (typeof id !== 'string') return
+  const mark = { path: route.path, key, id }
+  if (!valid(mark)) return
+  try {
+    sessionStorage.setItem(slot, JSON.stringify({ mark, until: Date.now() + 3600000 }))
+  } catch { /* optional */ }
+}
+async function reopen() {
+  const mark = last.value
+  if (!valid(mark) || slot !== bookmarkKey()) return forget()
+  try {
+    await open({ path: mark.path, query: { [mark.key]: mark.id } })
+  } catch { ElMessage.warning('暂时无法打开，请在单据列表中核对') }
+}
 
 function release() {
   request++
@@ -35,6 +94,8 @@ onBeforeUnmount(() => { active = false; release() })
 
 async function finish(scope: Router) {
   if (scope !== panel.value) return
+  forget()
+  if (props.returnTo) remember(router.currentRoute.value)
   const callback = resume
   const focus = previous
   release()
@@ -62,8 +123,7 @@ async function leaveChild() {
 onBeforeRouteLeave(leaveChild)
 onBeforeRouteUpdate(leaveChild)
 async function back() {
-  await leaveChild()
-  return true
+  return leaveChild()
 }
 
 async function open(target: RouteLocationRaw, onReturn?: ReturnHandler) {
@@ -100,7 +160,10 @@ async function open(target: RouteLocationRaw, onReturn?: ReturnHandler) {
     // A focused report clears the selected record when it closes. Filters and
     // return hints may remain, but the underlying report is not a new destination.
     const focus = ['sale', 'receipt', 'order'].find(key => resolved.query[key] && resolved.path.endsWith('-report'))
+    last.value = undefined
+    remember(scope.currentRoute.value)
     scope.afterEach((to, from, problem) => {
+      if (!problem && scope === panel.value) remember(to)
       if (!problem && focus && to.path === from.path && from.query[focus] && !to.query[focus])
         void finish(scope)
     })
@@ -125,15 +188,26 @@ provide(documentNavigationKey, Object.assign(open, {
 </script>
 
 <template>
+  <aside v-if="last && !panel" class="resume-link">
+    上次查看的{{ title(appRouter.resolve(last.path).meta.label) }}
+    <el-button type="primary" link :loading="loading" @click="reopen">继续查看</el-button>
+    <el-button link @click="forget">忽略</el-button>
+  </aside>
   <div ref="page" v-show="!panel" class="source-page" :aria-busy="loading"><slot /></div>
   <section v-if="panel" class="linked-document" aria-label="关联单据">
+    <nav class="doc-path" aria-label="单据路径">
+      <template v-for="(item, i) in crumbs" :key="i">
+        <button type="button" @click="item.select">{{ item.label }}</button>
+        <span aria-hidden="true">›</span>
+      </template>
+      <strong aria-current="page">{{ title(panel.currentRoute.value.meta.label) }}</strong>
+    </nav>
     <header class="source-link">
       <el-button :icon="ArrowLeft" @click="back">返回上一步</el-button>
-      <strong>{{ panel.currentRoute.value.meta.label }}</strong>
     </header>
     <RoutePageBoundary>
       <DocumentLayer :scope="panel" v-slot="{ component }">
-        <DocumentWorkspace :parent-path="router.currentRoute.value.path" :return-to="back" :depth="(depth || 0) + 1">
+        <DocumentWorkspace :trail="crumbs" :parent-path="router.currentRoute.value.path" :return-to="back" :depth="(depth || 0) + 1">
           <component :is="component" />
         </DocumentWorkspace>
       </DocumentLayer>
@@ -142,6 +216,14 @@ provide(documentNavigationKey, Object.assign(open, {
 </template>
 
 <style scoped>
+.doc-path, .resume-link {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  margin-bottom: 10px; font-size: 13px; color: var(--el-text-color-regular);
+}
+.resume-link { background: var(--el-color-primary-light-9); padding: 6px 12px; border-radius: 8px; }
+.doc-path button { background: transparent; border: none; color: var(--el-color-primary); padding: 5px; cursor: pointer; }
+.doc-path button:hover { text-decoration: underline; }
+.linked-document:has(.linked-document) > .doc-path { display: none; }
 .source-page { display: contents; }
 .linked-document { min-width: 0; }
 .source-link { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }

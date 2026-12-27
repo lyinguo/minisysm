@@ -26,6 +26,15 @@ def run(page):
     sign_in(page)
     page.locator('.dashboard-section-heading').first.wait_for()
 
+    side = page.locator('.sidebar-menu')
+    expect(side.get_by_text('基础资料', exact=True)).to_be_visible()
+    expect(side.get_by_text('系统管理', exact=True)).to_be_visible()
+    expect(side.get_by_text('购销费用', exact=True)).to_have_count(0)
+    side.get_by_text('基础资料', exact=True).click()
+    side.get_by_text('客户管理', exact=True).click()
+    page.wait_for_url(ROOT + '/customer-manage')
+    print('PASS daily master navigation, no simulated expense in sidebar')
+
     for path in ('/report/purchase/detail', '/report/sales/detail', '/purchase-sales-cost'):
         address = ROOT + path
         page.goto(address, wait_until='domcontentloaded')
@@ -85,7 +94,22 @@ def run(page):
         expect(row).to_be_visible()
         expect(row.locator('div:first-child small').first).to_have_text(number)
         assert page.url == address
-        print('PASS', kind, 'matched task, exact document, retained filter and return')
+        expect(page.locator('.resume-link')).to_have_count(0)
+        row.locator('.operations button').last.click()
+        expect(panel).to_be_visible()
+        expect(page.locator('.doc-path:visible')).to_contain_text('任务')
+        page.reload(wait_until='domcontentloaded')
+        page.get_by_role('button', name='继续查看', exact=True).click()
+        expect(panel).to_be_visible()
+        if kind == 'bor':
+            expect(panel.locator('.order-summary .number-input')).to_have_text(number)
+        else:
+            expect(panel.get_by_placeholder('自动生成', exact=True).first).to_have_value(number)
+        page.locator('.doc-path:visible button').first.click()
+        expect(row).to_be_visible()
+        expect(page.locator('.resume-link')).to_have_count(0)
+        assert page.url == address
+        print('PASS', kind, 'matched task, exact document, retained filter, refresh and return')
     assert not errors, errors
 
 

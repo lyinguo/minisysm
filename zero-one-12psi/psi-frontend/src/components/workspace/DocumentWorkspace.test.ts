@@ -8,7 +8,7 @@ import { useDocumentNavigation } from '@/composables/useDocumentNavigation'
 
 vi.mock('@/stores/user', () => ({ useUserStore: () => ({ getToken: 'test', followupOnly: false }) }))
 
-async function setup() {
+async function setup(navigate = true) {
   const resume = vi.fn()
   const refresh = vi.fn()
   const locked = ref(false)
@@ -57,8 +57,10 @@ async function setup() {
     await wrapper.get(selector).trigger('click')
     await flushPromises()
   }
-  await click('.order')
-  await click('.receipt')
+  if (navigate) {
+    await click('.order')
+    await click('.receipt')
+  }
   return { wrapper, router, locked, resume, refresh, click }
 }
 
@@ -79,6 +81,39 @@ describe('单据工作区', () => {
     expect(wrapper.find('.linked-document').exists()).toBe(false)
     expect(router.currentRoute.value.fullPath).toBe('/dashboard?filter=pending')
     wrapper.unmount()
+  })
+
+  it('跨级返回也遵守未保存确认', async () => {
+    const { wrapper, locked, click, resume } = await setup()
+    locked.value = true
+    await click('.linked-document .linked-document .doc-path button')
+    expect(wrapper.find('.save').exists()).toBe(true)
+    locked.value = false
+    await click('.linked-document .linked-document .doc-path button')
+    expect(wrapper.find('.linked-document').exists()).toBe(false)
+    expect(resume).toHaveBeenCalledOnce()
+    wrapper.unmount()
+  })
+
+  it('刷新只提示继续查看已保存单据，忽略无关参数，关闭后不再提示', async () => {
+    localStorage.setItem('psi.loginInstance', 'test-login')
+    try {
+      const first = await setup()
+      await first.click('.save')
+      first.wrapper.unmount()
+      const second = await setup(false)
+      expect(second.wrapper.find('.save').exists()).toBe(false)
+      await second.click('.resume-link button')
+      expect(second.wrapper.get('.save').text()).toBe('/receipt-order?receipt=37')
+      await second.click('.back')
+      second.wrapper.unmount()
+      const again = await setup(false)
+      expect(again.wrapper.find('.resume-link').exists()).toBe(false)
+      again.wrapper.unmount()
+    } finally {
+      localStorage.removeItem('psi.loginInstance')
+      sessionStorage.clear()
+    }
   })
 
   it('未保存时可以取消返回或切换菜单，确认后才能离开', async () => {
