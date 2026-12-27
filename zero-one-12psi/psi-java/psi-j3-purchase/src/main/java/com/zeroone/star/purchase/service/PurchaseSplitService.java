@@ -31,28 +31,31 @@ public class PurchaseSplitService {
             if(row==null || row.supplier==null || row.supplier.trim().isEmpty())throw new IllegalArgumentException("每行商品都必须选择供应商");
             groups.computeIfAbsent(row.supplier.trim(),k->new ArrayList<>()).add(row);
         }
-        orders.lockForBatch(number);
         boolean canAudit = canAudit();
-        List<Map<String,Object>> result=new ArrayList<>();int index=0;
+        List<PurchaseOrderAddDTO> requests=new ArrayList<>();
         for(Map.Entry<String,List<PurchaseOrderInfoDTO>> group:groups.entrySet()) {
             PurchaseOrderAddDTO request=new PurchaseOrderAddDTO();
-            request.setNumber(groups.size()==1 ? number : number+String.format(Locale.ROOT,"-%03d",++index));
             request.setTime(date);request.setArrival(arrival);request.setSupplier(group.getKey());request.setPeople(entry.people);request.setData(entry.data);
             request.setPurchaseOrderInfoDTOList(group.getValue());
-            String id=drafts.create(request);
-            Map<String,Object> item=new LinkedHashMap<>();item.put("id",id);item.put("number",request.getNumber());item.put("supplier",group.getKey());item.put("lineCount",group.getValue().size());result.add(item);
+            requests.add(request);
         }
-        List<String> ids=new ArrayList<>();
-        for(Map<String,Object> item:result)ids.add((String)item.get("id"));
+        List<String> ids=drafts.createBatch(number,requests,entry.submit);
+        // The submission history contributes to each version. Read the final state only once.
         Map<String,String> versions=orders.versions(ids);
-        for(Map<String,Object> item:result) {
-            String id=(String)item.get("id");
+        List<Map<String,Object>> result=new ArrayList<>();
+        for(int index=0;index<ids.size();index++) {
+            String id=ids.get(index);
+            PurchaseOrderAddDTO request=requests.get(index);
+            if(!versions.containsKey(id))throw new IllegalStateException("无法核对新建采购订单版本");
+            Map<String,Object> item=new LinkedHashMap<>();
+            item.put("id",id);
+            item.put("number",request.getNumber());
+            item.put("supplier",request.getSupplier());
+            item.put("lineCount",request.getPurchaseOrderInfoDTOList().size());
             item.put("canAudit",canAudit);
-            if(entry.submit) item.putAll(orders.submission(id,versions.get(id),true));
-            else {
-                item.put("version",versions.get(id));
-                item.put("submitted",false);
-            }
+            item.put("version",versions.get(id));
+            item.put("submitted",entry.submit);
+            result.add(item);
         }
         return result;
     }

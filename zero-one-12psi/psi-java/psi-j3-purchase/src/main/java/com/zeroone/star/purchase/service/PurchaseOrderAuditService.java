@@ -36,13 +36,27 @@ public class PurchaseOrderAuditService {
             throw new IllegalArgumentException("请刷新并核对采购订单");
         UserDTO actor=access.authorize("/purchase-order/add");
         lock();
+        changeSubmission(id,actor,expected,submit);
+        Map<String,Object> result=new LinkedHashMap<>();
+        result.put("submitted",submit);
+        result.put("version",version(id,true));
+        return result;
+    }
+
+    /** The creating transaction still owns buy, bor and every new order row. */
+    @Transactional(propagation=org.springframework.transaction.annotation.Propagation.MANDATORY,rollbackFor=Exception.class)
+    public void submitCreated(PurchaseOrderDraftService.CreatedOrder order){
+        changeSubmission(order.id,order.actor,null,true);
+    }
+
+    private void changeSubmission(String id,UserDTO actor,String expected,boolean submit){
         List<Map<String,Object>> found=db.queryForList("SELECT b.*,CAST(b.examine AS SIGNED) AS approval,"
             +"CAST(b.state AS SIGNED) AS execution FROM bor b WHERE b.id=? FOR UPDATE",id);
         if(found.size()!=1)throw new IllegalArgumentException("订单不存在，请刷新列表");
         Map<String,Object> head=found.get(0);
         access.requireFrame(actor,text(head.get("frame")));
         if(!actor.getId().equals(head.get("user")))access.authorize("/purchase-order/update");
-        if(!expected.equals(version(id,true)))throw new IllegalStateException("订单已变化，请刷新采购订单列表后重新核对");
+        if(expected!=null && !expected.equals(version(id,true)))throw new IllegalStateException("订单已变化，请刷新采购订单列表后重新核对");
         if(head.get("approval")==null || head.get("execution")==null
                 || integer(head.get("approval"))!=0 || integer(head.get("execution"))!=0)
             throw new IllegalArgumentException("只能提交或撤回未审核且未执行的采购订单");
@@ -61,10 +75,6 @@ public class PurchaseOrderAuditService {
         String info=(submit?"提交采购订单审批 ":"撤回采购订单审批 ")+head.get("number");
         db.update("INSERT INTO record(id,type,source,time,`user`,info) VALUES(?,'bor',?,NOW(),?,?)",uid(),id,actor.getId(),info);
         db.update("INSERT INTO log(id,time,`user`,info) VALUES(?,NOW(),?,?)",uid(),actor.getId(),info);
-        Map<String,Object> result=new LinkedHashMap<>();
-        result.put("submitted",submit);
-        result.put("version",version(id,true));
-        return result;
     }
     private static String text(Object value){return value==null?"":value.toString();}
     private static int integer(Object value){return value instanceof Boolean?((Boolean)value?1:0):value==null?0:((Number)value).intValue();}
@@ -157,13 +167,23 @@ public class PurchaseOrderAuditService {
     }
     /** Acquire buy before bor, even when the drafts and their submissions share one transaction. */
     @Transactional(propagation=org.springframework.transaction.annotation.Propagation.MANDATORY)
-    public void lockForBatch(String number){
+    public List<String> lockForBatch(String number,int size){
+        if(number==null || number.trim().isEmpty() || !number.equals(number.trim()) || number.length()>28
+            || size<1 || size>200)throw new IllegalArgumentException("采购批次编号或拆单数量无效");
+        List<String> numbers=new ArrayList<>(size);
+        for(int i=1;i<=size;i++)numbers.add(size==1?number:number+String.format(Locale.ROOT,"-%03d",i));
         lock();
-        // Replaying a batch must not change its shape from single to split or vice versa.
+        // Check every actual number and the batch root in one locked read. A replay may
+        // have a different supplier count, so also reject any existing numbered child.
+        List<Object> args=new ArrayList<>(numbers);
+        if(size>1)args.add(number);
+        String exact=String.join(",",Collections.nCopies(args.size(),"?"));
         String pattern=number.replace("!","!!").replace("%","!%").replace("_","!_")+"-___";
-        if(!db.queryForList("SELECT id FROM bor WHERE number=? OR (number LIKE ? ESCAPE '!' "
-            +"AND RIGHT(number,3) REGEXP '^[0-9]{3}$') LIMIT 1 FOR UPDATE",number,pattern).isEmpty())
+        args.add(pattern);
+        if(!db.queryForList("SELECT id FROM bor WHERE number IN ("+exact+") OR (number LIKE ? ESCAPE '!' "
+            +"AND RIGHT(number,3) REGEXP '^[0-9]{3}$') LIMIT 1 FOR UPDATE",args.toArray()).isEmpty())
             throw new IllegalArgumentException("本次采购编号已保存，请按编号查询原订单，不要重复开单");
+        return numbers;
     }
     private void lock(){
         for(String scope:Arrays.asList("buy","bor")) {

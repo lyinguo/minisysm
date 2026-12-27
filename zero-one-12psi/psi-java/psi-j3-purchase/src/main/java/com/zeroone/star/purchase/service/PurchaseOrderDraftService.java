@@ -4,6 +4,7 @@ import com.zeroone.star.project.components.user.UserDTO;
 import com.zeroone.star.project.dto.j3.purchase.*;
 import org.springframework.stereotype.Service;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.util.*;
@@ -17,7 +18,11 @@ public class PurchaseOrderDraftService {
     private final PurchaseDocumentAccess access;
     private final PurchaseDraftAmounts amounts;
     private final PurchaseSupplyService supply;
-    public PurchaseOrderDraftService(JdbcTemplate db,PurchaseDocumentAccess access,PurchaseDraftAmounts amounts,PurchaseSupplyService supply) {this.db=db;this.access=access;this.amounts=amounts;this.supply=supply;}
+    private final PurchaseOrderAuditService orders;
+    public PurchaseOrderDraftService(JdbcTemplate db,PurchaseDocumentAccess access,PurchaseDraftAmounts amounts,
+                                     PurchaseSupplyService supply,PurchaseOrderAuditService orders) {
+        this.db=db;this.access=access;this.amounts=amounts;this.supply=supply;this.orders=orders;
+    }
     private String id() {return UUID.randomUUID().toString().replace("-","");}
     private boolean absent(String value) {return value==null || value.trim().isEmpty() || "0".equals(value);}
     private void length(String value,int max,String label) {if(value!=null && value.length()>max)throw new IllegalArgumentException(label+"最多"+max+"个字符");}
@@ -45,14 +50,37 @@ public class PurchaseOrderDraftService {
     }
     @Transactional(rollbackFor=Exception.class)
     public String create(PurchaseOrderAddDTO request) {
-        return createAuthorized(request,"/purchase-order/add");
+        return createAuthorized(request,access.authorize("/purchase-order/add"),false);
     }
     @Transactional(rollbackFor=Exception.class)
     public String createImported(PurchaseOrderAddDTO request) {
-        return createAuthorized(request,"/purchase-order/import-bor");
+        return createAuthorized(request,access.authorize("/purchase-order/import-bor"),false);
     }
-    private String createAuthorized(PurchaseOrderAddDTO request,String resource) {
-        UserDTO actor=access.authorize(resource);String frame=actor.getFrameId();
+    /** Constructed only here after inserting and locking a new order, never from an incoming ID. */
+    static final class CreatedOrder {
+        final String id;
+        final UserDTO actor;
+        private CreatedOrder(String id,UserDTO actor) {this.id=id;this.actor=actor;}
+    }
+
+    @Transactional(propagation=Propagation.MANDATORY,rollbackFor=Exception.class)
+    public List<String> createBatch(String number,List<PurchaseOrderAddDTO> requests,boolean submit) {
+        UserDTO actor=access.authorize("/purchase-order/add");
+        List<String> numbers=orders.lockForBatch(number,requests.size());
+        List<String> ids=new ArrayList<>(requests.size());
+        for(int i=0;i<requests.size();i++) {
+            PurchaseOrderAddDTO request=requests.get(i);
+            request.setNumber(numbers.get(i));
+            ids.add(createAuthorized(request,actor,true));
+        }
+        if(submit) {
+            for(String id:ids)orders.submitCreated(new CreatedOrder(id,actor));
+        }
+        return ids;
+    }
+
+    private String createAuthorized(PurchaseOrderAddDTO request,UserDTO actor,boolean numberLocked) {
+        String frame=actor.getFrameId();
         reference("frame",frame,null,"所属组织",false);
         if(request==null || request.getPurchaseOrderInfoDTOList()==null || request.getPurchaseOrderInfoDTOList().isEmpty() || request.getPurchaseOrderInfoDTOList().size()>200)
             throw new IllegalArgumentException("请填写1到200条采购订单明细");
@@ -81,9 +109,11 @@ public class PurchaseOrderDraftService {
             lines.add(item);
         }
         calculation.setPurchaseNoteInfoDTOS(lines);amounts.calculate(calculation);
-        db.update("INSERT INTO psi_document_write_lock(scope) VALUES('bor') ON DUPLICATE KEY UPDATE scope='bor'");
-        db.queryForObject("SELECT scope FROM psi_document_write_lock WHERE scope='bor' FOR UPDATE",String.class);
-        if(!db.queryForList("SELECT id FROM bor WHERE number=? FOR UPDATE",number).isEmpty())throw new IllegalArgumentException("采购订单编号已被使用");
+        if(!numberLocked) {
+            db.update("INSERT INTO psi_document_write_lock(scope) VALUES('bor') ON DUPLICATE KEY UPDATE scope='bor'");
+            db.queryForObject("SELECT scope FROM psi_document_write_lock WHERE scope='bor' FOR UPDATE",String.class);
+            if(!db.queryForList("SELECT id FROM bor WHERE number=? FOR UPDATE",number).isEmpty())throw new IllegalArgumentException("采购订单编号已被使用");
+        }
         for(PurchaseOrderInfoDTO line:request.getPurchaseOrderInfoDTOList()) supply.require(frame,line.getGoods(),request.getSupplier());
         String order=id();
         db.update("INSERT INTO bor(id,source,frame,supplier,time,number,total,actual,people,arrival,logistics,file,data,more,examine,state,`user`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'{}',0,0,?)",
