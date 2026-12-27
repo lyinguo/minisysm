@@ -9,19 +9,7 @@ spring:
         #控制台地址
         dashboard: ${sentinel.dashboard}
       eager: true
-      datasource:
-        #流控规则
-        ds1:
-          file:
-            file: "classpath: flowrule.json"
-            data-type: json
-            rule-type: flow
-          #降级规则
-        ds2:
-          file:
-            file: "classpath: degraderule.json"
-            data-type: json
-            rule-type: degrade
+      # BundledSentinelRules 从 JAR 读取内置示例。外部 datasource 按规则类型优先。
 
 #开启sentinel服务熔断
 feign:
