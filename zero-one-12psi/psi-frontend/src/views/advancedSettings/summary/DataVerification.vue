@@ -3,11 +3,21 @@
     <h2>数据核准</h2>
     <p>仅核对已存记录，不会改写原单、资金和库存。同一记录可能涉及多项问题。</p>
     <div class="check-toolbar">
-      <el-select v-model="kind" aria-label="核对项目" @change="load(1)">
+      <el-select v-model="kind" :disabled="checking" aria-label="核对项目" @change="load(1)">
         <el-option v-for="opt in audits" :key="opt.kind" :value="opt.kind" :label="opt.title" />
       </el-select>
-      <el-button type="primary" :loading="loading" @click="load(1)">重新核对</el-button>
+      <el-button type="primary" :loading="checking" :disabled="loading" @click="checkAll">
+        {{ checking ? '正在核对 ' + position + ' / ' + audits.length : '核对全部' }}
+      </el-button>
+      <el-button :loading="loading" :disabled="checking" @click="load(1)">重新核对本项</el-button>
       <el-button @click="router.push(active.path)">{{ active.action }}</el-button>
+    </div>
+    <div v-if="Object.keys(counts).length > 1" class="audit-summary" aria-live="polite">
+      <button v-for="item in audits" :key="item.kind" type="button" :disabled="checking"
+        :aria-pressed="kind === item.kind" @click="kind = item.kind; load(1)">
+        {{ item.title }}
+        <b :class="{ warn: counts[item.kind] !== 0 }">{{ counts[item.kind] === null ? '未完成' : counts[item.kind] ?? '待查' }}</b>
+      </button>
     </div>
     <el-alert
       :title="failure || active.hint"
@@ -36,7 +46,7 @@
           </template>
         </el-table-column>
       </el-table>
-      <el-pagination
+      <el-pagination :disabled="checking"
         layout="total, prev, pager, next"
         :pager-count="5"
         :page-size="25"
@@ -67,7 +77,7 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
 
-import { computed, ref, onMounted } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
 import { useHttp } from '@/plugins/http'
 const router = useRouter()
 const http = useHttp()
@@ -78,6 +88,21 @@ const audits = [
     hint: '先核实商品类型和所属仓库，再凭盘点记录处理差异。',
     path: '/inventory-query',
     action: '查分仓库存'
+  },
+  {
+    kind: 'execution', title: '订单执行与退货',
+    hint: '按原商品行比对已审核的收货、发货和退货数量。分批到货会合计，退货不会自动重开订单。',
+    path: '/report/purchase/order-followup', action: '查采购进度'
+  },
+  {
+    kind: 'movements', title: '分仓库存与流水',
+    hint: '按商品和仓库复算数量。历史期初若没有流水，也会列在这里，请先核对期初再处理。',
+    path: '/report/warehouse/receipt-detail', action: '查收发明细'
+  },
+  {
+    kind: 'settlements', title: '原单与核销',
+    hint: '将采购、销售及退货单的实际金额与已核销金额和结清状态逐笔核对。',
+    path: '/operation-log', action: '查操作记录'
   },
   {
     kind: 'lines',
@@ -130,7 +155,47 @@ const page = ref(1),
   failure = ref('')
 type Entry = { subject: string; recordId: string; reason: string; label: string }
 const rows = ref<Entry[]>([])
+const checking = ref(false)
+const counts = ref<Record<string, number | null>>({})
+const position = ref(0)
 let version = 0
+onBeforeUnmount(() => { version++ })
+async function checkAll() {
+  if (loading.value || checking.value) return
+  checking.value = true
+  const run = ++version
+  counts.value = {}
+  position.value = 0
+  let first = ''
+  try {
+    // Keep one request in flight, and keep a failed check distinct from zero exceptions.
+    for (const item of audits) {
+      position.value++
+      try {
+        const result = await read(item.kind, 1)
+        if (run !== version) return
+        counts.value[item.kind] = result.total
+        if (result.total && !first) first = item.kind
+      } catch {
+        if (run !== version) return
+        counts.value[item.kind] = null
+        if (!first) first = item.kind
+      }
+    }
+    kind.value = first || kind.value
+    await load(1)
+  } finally {
+    checking.value = false
+  }
+}
+async function read(kind: string, page: number) {
+  const result = await http.get<{ rows: Entry[]; total: number }>(
+    '/homepage/system/reconciliation', { kind, page }
+  )
+  if (result.code !== 10000 || !Array.isArray(result.data?.rows) || !Number.isFinite(result.data.total))
+    throw new Error('未返回核对结果')
+  return result.data
+}
 async function load(index: number) {
   const id = ++version
   loading.value = true
@@ -138,15 +203,12 @@ async function load(index: number) {
   rows.value = []
   page.value = index
   try {
-    const result = await http.get<{ rows: Entry[]; total: number }>(
-      '/homepage/system/reconciliation',
-      { kind: kind.value, page: index }
-    )
+    const data = await read(kind.value, index)
     if (version !== id) return
-    if (result.code !== 10000 || !Array.isArray(result.data?.rows)) throw new Error()
-    rows.value = result.data.rows
-    total.value = result.data.total
+    rows.value = data.rows
+    counts.value[kind.value] = total.value = data.total
   } catch {
+    if (version === id) counts.value[kind.value] = null
     if (version === id) failure.value = '未完成核对，请确认系统管理员权限及服务状态后重试。'
   } finally {
     if (version === id) loading.value = false
@@ -191,6 +253,11 @@ const checks = [
 h2 {
   margin: 0 0 16px;
 }
+.audit-summary { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.audit-summary button { border: 1px solid #dce2ea; padding: 8px 12px; background: #fff; color: #334155; border-radius: 6px; cursor: pointer; }
+.audit-summary button[aria-pressed="true"] { border-color: #4161c9; background: #eff4ff; }
+.audit-summary b { color: #137956; margin-left: 6px; }
+.audit-summary .warn { color: #a64b08; }
 .verification-links {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));

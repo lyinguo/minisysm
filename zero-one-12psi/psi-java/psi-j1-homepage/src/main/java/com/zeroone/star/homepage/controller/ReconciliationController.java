@@ -58,6 +58,40 @@ public class ReconciliationController {
                     }
                 }
                 return String.join(" UNION ALL ",parts);
+            case "execution":
+                // Compare quantities per original line, not per product. Multiple lines may share a SKU.
+                for (String[] link : new String[][] {
+                    {"bor","buy","handle","采购订单"}, {"sor","sell","handle","销售订单"},
+                    {"buy","bre","retreat","采购单退货"}, {"sell","sre","retreat","销售单退货"}
+                }) {
+                    String original=link[0], downstream=link[1], field="COALESCE(i."+link[2]+",0)";
+                    parts.add("SELECT '"+link[3]+"' subject,h.id recordId,h.number label," +
+                            " CONCAT('商品行 ',i.id,' · 原数量 ',i.nums,' · 已记录 ',"+field+",' · 审核单据合计 ',COALESCE(p.qty,0)) reason" +
+                            " FROM "+original+"_info i JOIN "+original+" h ON h.id=i.pid" +
+                            " LEFT JOIN (SELECT l.source line_id,d.source source_id,SUM(l.nums) qty FROM "+downstream+"_info l" +
+                            " JOIN "+downstream+" d ON d.id=l.pid WHERE d.examine=1 AND d.source NOT IN ('','0')" +
+                            " GROUP BY l.source,d.source) p ON p.line_id=i.id AND p.source_id=h.id" +
+                            " WHERE "+field+"<>COALESCE(p.qty,0) OR "+field+">i.nums OR "+field+"<0");
+                }
+                return String.join(" UNION ALL ",parts);
+            case "settlements":
+                for (String[] entry : new String[][] {{"buy","采购应付"},{"sell","销售应收"},{"bre","采购退款"},{"sre","销售退款"}}) {
+                    String table=entry[0];
+                    parts.add("SELECT '"+entry[1]+"' subject,h.id recordId,h.number label," +
+                            " CONCAT('实际金额 ',h.actual,' · 已核销 ',COALESCE(b.paid,0),' · 请核对核销状态与原单') reason" +
+                            " FROM "+table+" h LEFT JOIN (SELECT pid,SUM(money) paid FROM "+table+"_bill GROUP BY pid) b ON b.pid=h.id" +
+                            " WHERE h.examine=1 AND (COALESCE(b.paid,0) NOT BETWEEN 0 AND h.actual" +
+                            " OR (h.actual>0 AND COALESCE(h.nucleus,-1)<>CASE WHEN COALESCE(b.paid,0)=0 THEN 0" +
+                            " WHEN b.paid=h.actual THEN 2 ELSE 1 END))");
+                }
+                return String.join(" UNION ALL ",parts);
+            case "movements":
+                return "SELECT '库存流水' subject,r.id recordId,CONCAT(COALESCE(g.name,r.goods),' / ',COALESCE(w.name,r.warehouse)) label," +
+                        " CONCAT('账面数量 ',r.nums,' · 流水净数量 ',COALESCE(t.qty,0),' · 请核对期初记录和出入库明细') reason" +
+                        " FROM room r LEFT JOIN goods g ON g.id=r.goods LEFT JOIN warehouse w ON w.id=r.warehouse" +
+                        " LEFT JOIN (SELECT pid,SUM(IF(direction=1,nums,-nums)) qty FROM room_info GROUP BY pid) t ON t.pid=r.id" +
+                        " WHERE r.nums<>COALESCE(t.qty,0)" +
+                        " UNION ALL SELECT '库存流水',i.id,i.pid,'所属库存记录不存在' FROM room_info i LEFT JOIN room r ON r.id=i.pid WHERE r.id IS NULL";
             case "stock":
                 return "SELECT '库存' AS subject,r.id AS recordId,CONCAT(COALESCE(g.name,r.goods,'未填商品'),' / ',COALESCE(w.name,r.warehouse,'未填仓库')) AS label,"
                     +" CONCAT_WS(' · ',IF(g.id IS NULL,'商品失联',NULL),IF(w.id IS NULL,'仓库失联',NULL),"
