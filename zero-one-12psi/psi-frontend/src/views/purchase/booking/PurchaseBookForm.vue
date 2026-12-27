@@ -1,5 +1,5 @@
 <template>
-  <div class="purchase-book-form trade-register">
+  <div v-show="!detailVisible" class="purchase-book-form trade-register">
     <el-alert v-if="batchAuditError" :title="batchAuditError" type="error" :closable="false" show-icon />
     <!-- 顶部操作栏 -->
     <div class="toolbar">
@@ -105,13 +105,13 @@
         </div>
       </div>
     </div>
-    <PurchaseBookDetailDialog
-      v-model:visible="detailVisible"
-      :record="currentRow"
-      @save="handleDetailSave"
-      @audit="purchaseSearchRef?.search?.()"
-    />
   </div>
+  <PurchaseBookDetailDialog v-if="detailVisible"
+    v-model:visible="detailVisible"
+    :record="currentRow"
+    @save="handleDetailSave"
+    @audit="purchaseSearchRef?.search?.()"
+  />
 </template>
 
 <script setup lang="ts">
@@ -129,6 +129,7 @@ import { bookingColumns, useRegisterLayout } from '@/components/trade/registerCo
 import RegisterColumns from '@/components/trade/RegisterColumns.vue'
 import '@/components/trade/register.css'
 import { routeLocationKey } from 'vue-router'
+import { usePurchaseOrderDetail } from './usePurchaseOrderDetail'
 import { useDocumentList } from '@/composables/useDocumentList'
 import OrderSubmission from './OrderSubmission.vue'
 import PurchaseBookDetailDialog from './PurchaseBookDetailDialog.vue'
@@ -140,53 +141,17 @@ import type { PageDTO } from '@/apis/type'
 import { PurchaseSearchForm } from '@/components/goodSearchConpoent'
 import OperationButtons from '@/components/operationbuttons/OperationButtons.vue'
 
-const detailVisible = ref(false)
-const currentRow = ref<Partial<RowData> | null>(null)
+const { detailVisible, currentRow, loadingDetail, openDetail, releaseDetail } = usePurchaseOrderDetail()
 const route = inject(routeLocationKey, undefined)
 const { registerGrid, compact, summaryWidth } = useRegisterLayout()
 const routeNumber = typeof route?.query.number === 'string' ? route.query.number : ''
-let detailRequest = 0
-const loadingDetail = ref(false)
 const listBusy = ref(false)
 const queryError = ref('')
-
-const openDetail = async (row: Partial<RowData>) => {
-  if (!row.id) {
-    ElMessage.warning('订单ID不存在，无法获取详情')
-    return
-  }
-
-  const request = ++detailRequest
-  loadingDetail.value = true
-  try {
-    // 调用接口获取订单详情
-    const response = await PurchaseOrderAPI.getPurchaseOrderDetail(row.id)
-    if (request !== detailRequest) return
-
-    if (response.code === 10000 && response.data) {
-      // 将详情数据传递给对话框
-      currentRow.value = {
-        ...row,
-        detailData: response.data
-      }
-      detailVisible.value = true
-    } else {
-      ElMessage.error(response.message || '获取订单详情失败')
-    }
-  } catch (error: any) {
-    if (request !== detailRequest) return
-    console.error('获取订单详情失败:', error)
-    const errorMessage = error?.response?.data?.message || error?.message || '获取订单详情失败，请稍后重试'
-    ElMessage.error(errorMessage)
-  } finally {
-    if (request === detailRequest) loadingDetail.value = false
-  }
-}
 
 // An approval link must open its own order, even if the cached list has other filters.
 watch(() => route?.path === '/purchase-booking-report' ? route.query.order : undefined, (id) => {
   if (typeof id === 'string' && id) void openDetail({ id })
-  else { detailRequest++; loadingDetail.value = false }
+  else releaseDetail()
 }, { immediate: true })
 
 const handleDetailSave = (payload: any) => {
@@ -450,9 +415,6 @@ const handleSizeChange = (size: number) => {
 }
 
 useDocumentList(detailVisible, () => purchaseSearchRef.value?.search?.(), () => {
-  detailRequest++
-  loadingDetail.value = false
-  currentRow.value = null
   selected.value = []
   tableRef.value?.clearSelection?.()
 }, 'order')

@@ -1,11 +1,7 @@
 <template>
-  <el-dialog
-    v-model="innerVisible"
-    fullscreen
-    :close-on-click-modal="false"
-    class="pb-detail-dialog"
-    title="采购订单详情"
-  >
+  <PurchaseDetailPanel v-if="innerVisible" v-show="!receiptId" class="pb-detail-dialog" title="采购订单详情"
+    :back="backLabel || '返回采购订单列表'" :busy="saveBusy || auditBusy || attachmentBusy || submissionBusy"
+    :dirty="hasUnsavedChanges" @close="innerVisible = false">
     <el-alert v-if="auditError" :title="auditError" type="error" :closable="false" show-icon />
     <div class="order-progress">
       <div class="order-summary" role="status">
@@ -345,16 +341,16 @@
       <PurchaseOrderAttachments :key="String(orderId)" :order-id="String(orderId)" :version="documentVersion" :items="attachments" :disabled="readOnlyOrder || hasUnsavedChanges || saveBusy || auditBusy" :legacy="!!originalFile && originalFile !== '[]'" @updated="attachmentUpdated" @busy="attachmentBusy = $event" />
     </div>
 
-    <template #footer>
-      <div class="dialog-footer">
-        <el-button v-if="isApproved" link type="danger" class="reverse" :loading="auditBusy"
-          @click="toggleApprove">反审核</el-button>
-        <el-button @click="innerVisible = false">关闭</el-button>
-        <el-button v-if="!isApproved" :type="hasUnsavedChanges ? 'primary' : 'default'" :loading="saveBusy"
-          :disabled="readOnlyOrder || auditBusy || saveBusy || attachmentBusy" @click="save">保存</el-button>
-      </div>
+    <template #actions>
+      <el-button v-if="isApproved" link type="danger" class="reverse" :loading="auditBusy"
+        @click="toggleApprove">反审核</el-button>
+      <el-button v-else :type="hasUnsavedChanges ? 'primary' : 'default'" :loading="saveBusy"
+        :disabled="readOnlyOrder || auditBusy || saveBusy || attachmentBusy" @click="save">保存</el-button>
     </template>
-  </el-dialog>
+  </PurchaseDetailPanel>
+  <PurchaseOrderDetailDialog v-if="innerVisible && receiptId" :key="receiptId"
+    visible :record="{ id: receiptId }" back-label="返回采购订单"
+    @changed="emit('audit')" @update:visible="receiptId = ''" />
   <PurchaseReceiveDialog v-model:visible="receiveVisible" :order-id="String(orderId)" @created="handleReceived" @open-draft="openReceivingDraft" />
 </template>
 
@@ -365,7 +361,8 @@ import OperationPopTable from '@/components/operationpoptable/OperationPopTable.
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { nextTick } from 'vue'
 import DocumentForm from '@/components/documentform/DocumentForm.vue'
-import { useRouter } from 'vue-router'
+import PurchaseDetailPanel from '../PurchaseDetailPanel.vue'
+import { defineAsyncComponent } from 'vue'
 import Warehouse from '@/components/goodSearchConpoent/Warehouse.vue'
 import { useOrderWarehouse } from './useOrderWarehouse'
 import type { PurchaseOrderDetailResponse, PurchaseOrderDetailItem, PurchaseOrderUpdateDTO } from '@/apis/purchase/PurchaseBooking/order'
@@ -378,15 +375,19 @@ import OrderSubmission from './OrderSubmission.vue'
 import { receivingAmounts } from '@/utils/receivingAmounts'
 import { onBeforeUnmount } from 'vue'
 
+const PurchaseOrderDetailDialog = defineAsyncComponent(() =>
+  import('../order/PurchaseOrderDetailDialog.vue').then(module => module.default)
+)
+
 /* props & emits */
 interface Props {
   visible: boolean
   record?: any
+  backLabel?: string
 }
 const props = defineProps<Props>()
 const emit = defineEmits(['update:visible', 'save', 'audit'])
 
-const router = useRouter()
 
 // 初始化 Pinia store
 const purchaseStore = usePurchaseStore()
@@ -839,20 +840,20 @@ async function handleGeneratePurchaseOrder() {
   receiveVisible.value = true
 }
 const receiveVisible = ref(false)
-async function openReceivingDraft(number: string, receipt?: string) {
+const receiptId = ref('')
+function openReceivingDraft(_number: string, id: string) {
+  if (!innerVisible.value || !receiveVisible.value || !id) return
   receiveVisible.value = false
-  // 关闭原单会清除定位参数。等目标路由生效，避免与进入采购单的跳转竞争。
-  try {
-    const failure = await router.push({ path: '/purchase-order-report', query: { number, receipt } })
-    if (!failure) innerVisible.value = false
-  } catch {
-    ElMessage.error('未能打开采购单，请从收货及入库进度重新查看，或按单号查询 ' + number)
-  }
+  receiptId.value = id
 }
-async function handleReceived(document: {id:string;number:string}) {
+function handleReceived(document: {id:string;number:string}) {
   ElMessage.success('采购草稿已生成，尚未入库或付款')
-  await openReceivingDraft(document.number, document.id)
+  openReceivingDraft(document.number, document.id)
 }
+watch([innerVisible, orderId], () => {
+  receiptId.value = ''
+  receiveVisible.value = false
+})
 
 /** 计算 el 内（纯文本）的光标位置 */
 function getCaretPosition(el: HTMLElement): number {
@@ -1300,15 +1301,6 @@ const save = async () => {
   min-width: 110px;
 }
 
-/* ===== 弹窗整体布局 ===== */
-.pb-detail-dialog :deep(.el-dialog__body) {
-  display: flex;
-  flex-direction: column;
-  height: auto;
-  padding: 0 16px;
-  box-sizing: border-box;
-}
-
 /* 顶部工具栏固定 */
 .toolbar {
   display: flex;
@@ -1417,14 +1409,7 @@ const save = async () => {
   height: 36px;
 }
 
-/* 底部按钮 */
-.dialog-footer {
-  display: flex;
-  justify-content: flex-end;
-  padding: 10px 0;
-  gap: 10px;
-}
-.dialog-footer .reverse {
+.reverse {
   margin-right: auto;
 }
 

@@ -1,13 +1,7 @@
 <template>
-  <el-dialog
-    v-model="innerVisible"
-    fullscreen
-    :close-on-click-modal="false"
-    class="po-detail-dialog"
-    title="采购单详情"
-    :close-on-press-escape="!saving && !attachmentBusy"
-    :show-close="!saving && !attachmentBusy"
-  >
+  <PurchaseDetailPanel v-if="innerVisible" class="po-detail-dialog" title="采购单详情"
+    :back="backLabel" :busy="saving || attachmentBusy" :dirty="hasUnsavedChanges"
+    @close="innerVisible = false">
     <el-alert v-if="loadError" type="error" :closable="false" show-icon><template #title>{{ loadError }}</template><el-button @click="loadDocument">重新加载</el-button></el-alert>
     <el-alert v-if="saveError" type="error" :title="saveError" :closable="false" show-icon><el-button @click="loadDocument">重新加载单据</el-button></el-alert>
     <DocumentReviewStep v-if="currentDocument && !loading && !loadError" purchase
@@ -303,18 +297,14 @@
       <PurchaseOrderAttachments v-if="currentDocument" :key="String(currentDocument.header.id)" :order-id="String(currentDocument.header.id)" :version="currentDocument.version" :items="currentDocument.attachments || []" :disabled="readOnly || hasUnsavedChanges" :legacy="!!currentDocument.header.file && currentDocument.header.file !== '[]'" document-name="采购单" :api="purchaseAttachmentApi" @updated="attachmentUpdated" @busy="attachmentBusy = $event" />
     </div>
 
-    <template #footer>
-      <div class="dialog-footer">
-        <el-button :disabled="saving || attachmentBusy" @click="innerVisible = false">关闭</el-button>
-      </div>
-    </template>
-  </el-dialog>
+  </PurchaseDetailPanel>
   <PurchaseReturnSourceDialog v-model="returnSourceOpen" :source="returnSource" :loading="returnSourceLoading" :error="returnSourceError" @continue="continueReturn" />
 </template>
 
 <script setup lang="ts">
 import { ref, computed, reactive, watch, onMounted, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
+import PurchaseDetailPanel from '../PurchaseDetailPanel.vue'
 import DocumentReviewStep from '@/components/trade/DocumentReviewStep.vue'
 import { useUserStore } from '@/stores/user'
 import { navigationEntries } from '@/utils/workspaceNavigation'
@@ -342,10 +332,12 @@ const purchaseAttachmentApi={
 interface Props {
   visible: boolean
   record?: any
+  backLabel?: string
 }
 
 const props = withDefaults(defineProps<Props>(), {
   visible: false,
+  backLabel: '返回采购单列表',
   record: null
 })
 
@@ -735,6 +727,7 @@ async function loadDocument() {
     const response = await PurchaseNoteAPI.getDocument(String(props.record.id))
     if (sequence !== documentSequence || !props.visible) return false
     if (response.code !== 10000 || !response.data) throw new Error(response.message || '采购单读取失败')
+    if (String(response.data.header.id) !== String(props.record.id)) throw new Error('采购单编号不匹配，请返回重新选择')
     currentDocument.value = response.data
     const source = response.data.header
     supplierId.value = String(source.supplier || '')
@@ -801,14 +794,6 @@ const formatNumber = (n: number | undefined | null) => {
   fill: currentColor; /* 继承字体颜色 */
 }
 
-.po-detail-dialog :deep(.el-dialog__body) {
-  display: flex;
-  flex-direction: column;
-  height: 100vh; /* 全屏高度 */
-  padding: 0 16px;
-  box-sizing: border-box;
-}
-
 /* 顶部工具栏固定 */
 .toolbar {
   display: flex;
@@ -860,9 +845,8 @@ const formatNumber = (n: number | undefined | null) => {
 
 /* el-table 区域允许滚动 */
 .table-wrap :deep(.el-table) {
-  flex: 1;
-  overflow-y: auto;
-  min-height: 300px;
+  width: 100%;
+  min-height: 150px;
 }
 
 .flex-center {
@@ -918,11 +902,6 @@ const formatNumber = (n: number | undefined | null) => {
   background: #f9fafb;
 }
 
-.dialog-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 12px;
-}
 </style>
 
 

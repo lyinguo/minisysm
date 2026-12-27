@@ -4,10 +4,24 @@ import ElementPlus, { ElMessageBox } from 'element-plus'
 import type { BatchOrder } from '@/utils/purchaseEntry'
 import PurchaseBatchResult from './PurchaseBatchResult.vue'
 
-const api = vi.hoisted(() => ({ submitBatch: vi.fn(), auditPurchaseOrders: vi.fn(), getPurchaseOrderList: vi.fn() }))
+const api = vi.hoisted(() => ({ submitBatch: vi.fn(), auditPurchaseOrders: vi.fn(), getPurchaseOrderList: vi.fn(), getPurchaseOrderDetail: vi.fn() }))
 const push = vi.hoisted(() => vi.fn())
 vi.mock('vue-router', () => ({useRouter: () => ({push})}))
 vi.mock('@/apis/purchase/PurchaseBooking/order', () => ({PurchaseOrderAPI: api}))
+vi.mock('./PurchaseBookDetailDialog.vue', () => ({
+  default: {
+    name: 'PurchaseBookDetailDialog',
+    props: ['record', 'backLabel'],
+    template: '<section class="booking-panel">{{ record.id }}<button @click="$emit(\'update:visible\', false)">{{ backLabel }}</button></section>'
+  }
+}))
+vi.mock('../order/PurchaseOrderDetailDialog.vue', () => ({
+  default: {
+    name: 'PurchaseOrderDetailDialog',
+    props: ['record', 'backLabel'],
+    template: '<section class="receipt-panel">{{ record.id }}<button @click="$emit(\'update:visible\', false)">{{ backLabel }}</button></section>'
+  }
+}))
 vi.mock('./PurchaseReceiveDialog.vue', () => ({
   default: { name: 'PurchaseReceiveDialog', props: ['orderId'], template: '<div />' }
 }))
@@ -18,7 +32,7 @@ function show(count = 2, submitted = false, canAudit = true) {
     total: 100, submitted, canAudit, version: id.repeat(64),
     lines: [{product:'商品'+id, quantity:2, unit:'件', warehouse:'一号库', amount:100}]
   }))
-  return mount(PurchaseBatchResult, { props: {batchNumber:'CG', orders}, global:{plugins:[ElementPlus]} })
+  return mount(PurchaseBatchResult, { attachTo: document.body, props: {batchNumber:'CG', orders}, global:{plugins:[ElementPlus]} })
 }
 
 async function click(wrapper: ReturnType<typeof show>, text: string) {
@@ -67,11 +81,17 @@ describe('saved purchase batch', () => {
       expect(second.text()).not.toContain('CGD1')
       expect(second.get('.receipt-handoff button.el-button--primary:not(.is-link)').text()).toBe('收货及入库进度')
       await click(wrapper, '打开采购单')
-      expect(push).toHaveBeenCalledWith({path:'/purchase-order-report',query:{number:'CGD1',receipt:'r'}})
+      expect(push).not.toHaveBeenCalled()
+      expect(wrapper.get('.receipt-panel').text()).toContain('r返回采购订单')
+      expect(wrapper.get('.result').attributes('style')).toContain('display: none')
+      await click(wrapper, '返回采购订单')
+      expect(wrapper.find('.receipt-panel').exists()).toBe(false)
+      expect(wrapper.get('.result').isVisible()).toBe(true)
+      expect(first.text()).toContain('CGD1')
     } finally { wrapper.unmount() }
   })
 
-  it('keeps each receipt bound to its supplier and routes history by the selected receipt ID', async () => {
+  it('keeps each receipt bound to its supplier and opens history in place by the selected receipt ID', async () => {
     api.auditPurchaseOrders.mockResolvedValue({code:10000,data:['a','b']})
     const wrapper = show(2, true)
     try {
@@ -88,11 +108,29 @@ describe('saved purchase batch', () => {
       const history = second.getComponent({ name: 'PurchaseReceiveDialog' })
       history.vm.$emit('open-draft', 'CGD1', 'earlier')
       await flushPromises()
-      expect(push).toHaveBeenCalledWith({path:'/purchase-order-report',query:{number:'CGD1', receipt:'earlier'}})
+      expect(push).not.toHaveBeenCalled()
+      expect(wrapper.get('.receipt-panel').text()).toContain('earlier')
+      await click(wrapper, '返回采购订单')
       expect(wrapper.findComponent({ name: 'PurchaseReceiveDialog' }).exists()).toBe(false)
       await click(wrapper, '打开采购单')
-      expect(push).toHaveBeenLastCalledWith({path:'/purchase-order-report', query:{number:'CGD2', receipt:'second'}})
+      expect(push).not.toHaveBeenCalled()
+      expect(wrapper.get('.receipt-panel').text()).toContain('second')
       expect(api.submitBatch).not.toHaveBeenCalled()
+    } finally { wrapper.unmount() }
+  })
+
+  it('reviews the matching order and returns to the batch without changing tabs', async () => {
+    const wrapper = show(2, true)
+    api.getPurchaseOrderDetail.mockResolvedValue({ code: 10000, data: [{ goods: 'example' }] })
+    try {
+      await wrapper.findAll('.view-order')[1].trigger('click')
+      await flushPromises()
+      expect(api.getPurchaseOrderDetail).toHaveBeenCalledWith('b')
+      expect(wrapper.get('.booking-panel').text()).toBe('b返回本次采购')
+      await click(wrapper, '返回本次采购')
+      expect(wrapper.get('.result').isVisible()).toBe(true)
+      expect(wrapper.findAll('.saved-row')).toHaveLength(2)
+      expect(push).not.toHaveBeenCalled()
     } finally { wrapper.unmount() }
   })
 

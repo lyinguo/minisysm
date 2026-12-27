@@ -1,5 +1,5 @@
 <template>
-  <div class="result">
+  <div v-show="!receiptId && !detailVisible" class="result">
     <div class="actions">
       <h3>{{ orders.length === 1 ? '采购订单编号' : '本次采购主编号' }} <span>{{ batchNumber }}</span></h3>
       <el-button link @click="copyNumber">复制编号</el-button>
@@ -25,10 +25,10 @@
         }}</el-tag>
         <span v-if="items.length > 1" class="amount">含税 {{ order.total.toFixed(4) }} 元</span>
         <el-button class="view-order" :link="!stale" type="primary" :disabled="busy"
-          @click="router.push({path:'/purchase-booking-report', query:{order:order.id}})">查看本单</el-button>
+          @click="openDetail({ id: order.id })">查看本单</el-button>
         <template v-if="!stale">
           <PurchaseReceiptHandoff v-if="approved" :order-id="order.id"
-            v-model:receipt="receipts[order.id]" :disabled="busy" />
+            v-model:receipt="receipts[order.id]" :disabled="busy" @open="receiptId = $event" />
           <OrderSubmission v-else :id="order.id" :number="order.number" :supplier="order.supplierName"
             :version="order.version" :submitted="order.submitted" :disabled="busy"
             :link="order.submitted" :plain="!order.submitted && drafts.length > 1"
@@ -50,10 +50,14 @@
       <el-button link type="primary" :disabled="busy" @click="emit('new-order')">新建下一单</el-button>
     </footer>
   </div>
+  <PurchaseBookDetailDialog v-if="detailVisible" v-model:visible="detailVisible"
+    :record="currentRow" back-label="返回本次采购" @audit="refresh" @save="refresh" />
+  <PurchaseOrderDetailDialog v-if="receiptId" :key="receiptId" visible
+    :record="{ id: receiptId }" back-label="返回采购订单" @update:visible="receiptId = ''" />
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, defineAsyncComponent, onDeactivated, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { PurchaseOrderAPI } from '@/apis/purchase/PurchaseBooking/order'
@@ -62,13 +66,25 @@ import { usePageRevisit } from '@/composables/usePageRevisit'
 import OrderSubmission from './OrderSubmission.vue'
 import PurchaseReceiptHandoff from './PurchaseReceiptHandoff.vue'
 
+import { usePurchaseOrderDetail } from './usePurchaseOrderDetail'
+
+const { detailVisible, currentRow, loadingDetail, openDetail } = usePurchaseOrderDetail()
+const PurchaseBookDetailDialog = defineAsyncComponent(() =>
+  import('./PurchaseBookDetailDialog.vue').then(module => module.default)
+)
+const PurchaseOrderDetailDialog = defineAsyncComponent(() =>
+  import('../order/PurchaseOrderDetailDialog.vue').then(module => module.default)
+)
+const receiptId = ref('')
+onDeactivated(() => { receiptId.value = '' })
+
 const props = defineProps<{ batchNumber: string; orders: BatchOrder[] }>()
 const emit = defineEmits<{ 'new-order': [] }>()
 const router = useRouter()
 const items = ref(props.orders.map(order => ({ ...order })))
 const changing = ref(false)
 const checking = ref(false)
-const busy = computed(() => changing.value || checking.value)
+const busy = computed(() => changing.value || checking.value || loadingDetail.value)
 const approved = ref(false)
 const stale = ref(false)
 const error = ref('')

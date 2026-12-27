@@ -18,6 +18,24 @@ function document(checked=0,approved=0){return {version:'a'.repeat(64),header:{i
 async function open(checked=0,approved=0){api.getDocument.mockResolvedValue({code:10000,data:document(checked,approved)});const router=createRouter({history:createMemoryHistory(),routes:[{path:'/',component:{template:'<div />'}}]});await router.push('/');const wrapper=mount(Detail,{props:{visible:true,record:{id:'purchase-a'}},global:{plugins:[createPinia(),router,ElementPlus],stubs:{DocumentForm:Form,ElDialog:{props:['modelValue'],template:'<div v-if="modelValue"><slot /><slot name="footer" /></div>'}}}});await flushPromises();return wrapper}
 async function button(wrapper:Awaited<ReturnType<typeof open>>,name:string){await wrapper.findAll('button').find(b=>b.text()===name)!.trigger('click');await flushPromises()}
 describe('reviewed purchase detail actions',()=>{
+ it('keeps edits on cancel and asks before returning to the list', async () => {
+   const wrapper = await open()
+   const confirm = vi.spyOn(ElMessageBox, 'confirm')
+     .mockRejectedValueOnce('cancel')
+     .mockResolvedValueOnce('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+   try {
+     const field = wrapper.get('input[aria-label="测试采购备注"]')
+     await field.setValue('未保存')
+     await button(wrapper, '返回采购单列表')
+     expect(wrapper.emitted('update:visible')).toBeUndefined()
+     expect((field.element as HTMLInputElement).value).toBe('未保存')
+     await button(wrapper, '返回采购单列表')
+     expect(wrapper.emitted('update:visible')).toEqual([[false]])
+   } finally {
+     confirm.mockRestore()
+     wrapper.unmount()
+   }
+ })
  it('opens actual return source facts without copying editable rows to browser storage',async()=>{
   api.returnPreview.mockResolvedValue({source:'purchase-a',sourceNumber:'QA-RECEIPT',sourceVersion:'a'.repeat(64),supplier:'supplier-a',supplierName:'原供应商',frame:'org',user:'actor',total:100,actual:113,items:[{source:'line-a',goodsName:'测试商品',sourceQuantity:2,returned:0,reserved:1,available:1,stockQuantity:1,price:100,tpt:113}]})
   const wrapper=await open(1,1);const storage=vi.spyOn(Storage.prototype,'setItem')

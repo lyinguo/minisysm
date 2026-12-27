@@ -574,6 +574,25 @@ def browser_flow(page, suite, direct=False):
     expect(selected).to_contain_text(receipt_b['number'])
     expect(selected.get_by_text('打开采购单',exact=True)).to_be_enabled()
     expect(untouched.get_by_text('打开采购单',exact=True)).to_have_count(0)
+    original_url = page.url
+    original_tabs = page.locator('.el-tabs__header .el-tabs__item').count()
+    selected.get_by_role('button', name='打开采购单', exact=True).click()
+    panel = page.locator('.po-detail-dialog:visible')
+    expect(panel.get_by_role('button', name='核对', exact=True)).to_be_enabled()
+    expect(panel.locator('.toolbar .el-form-item').filter(has_text='单据编号').locator('input')).to_have_value(receipt_b['number'])
+    expect(panel).to_contain_text(supplier+'B')
+    expect(panel).to_contain_text(goods+'B')
+    assert page.url == original_url and page.locator('.el-tabs__header .el-tabs__item').count() == original_tabs
+    expect(page.locator('.el-dialog.is-fullscreen:visible')).to_have_count(0)
+    sidebar = page.locator('.sidebar-menu:visible')
+    expect(sidebar).to_be_visible()
+    assert sidebar.bounding_box()['x'] + sidebar.bounding_box()['width'] <= panel.bounding_box()['x'] + 1
+    sidebar.get_by_text('采购管理', exact=True).click(trial=True)
+    panel.get_by_role('button', name='返回采购订单', exact=True).click()
+    expect(rows).to_have_count(2)
+    expect(selected).to_contain_text(receipt_b['number'])
+    expect(untouched.get_by_text('打开采购单',exact=True)).to_have_count(0)
+    print('PASS original tab, usable sidebar, correct supplier receipt and return to both orders')
     suite.unchanged()
     entry.get_by_text('新建下一单',exact=True).click()
     expect(rows).to_have_count(0)
@@ -644,12 +663,11 @@ def browser_flow(page, suite, direct=False):
     form.locator('.el-form-item').filter(has_text='审核状态').locator('.el-select').click()
     page.locator('.el-select-dropdown__item:visible').get_by_text('待审核', exact=True).click()
     form.get_by_role('button', name='搜索', exact=True).click()
-    # The closed detail dialog retains a blank input row outside the results table.
     results = report.locator('.table-section .el-table__row')
     expect(results).to_have_count(1)
     row = results.filter(has_text=number)
     row.get_by_text('查看并审核').click()
-    dialog = page.locator('.el-dialog:visible').last
+    dialog = page.locator('.pb-detail-dialog:visible')
     expect(dialog.get_by_role('button', name='保存', exact=True).last).to_be_disabled()
     dialog.get_by_role('button', name='审核', exact=True).click()
     expect(dialog.get_by_role('button', name='反审核', exact=True)).to_be_visible()
@@ -734,9 +752,11 @@ def browser_flow(page, suite, direct=False):
     suite.unchanged()
     confirm(rows, '提交审批')
     expect(rows).to_contain_text('待审核')
+    original_url = page.url
     rows.get_by_text('查看本单',exact=True).click()
     booking=page.locator('.pb-detail-dialog:visible')
     expect(booking).to_contain_text('待审核')
+    assert page.url == original_url
     expect(booking.locator('.draft-warehouse')).to_have_count(0)
     booking.get_by_role('button',name='审核',exact=True).click()
     booking.get_by_text('收货及入库进度',exact=True).click()
@@ -754,6 +774,7 @@ def browser_flow(page, suite, direct=False):
         page.locator('.el-message-box:visible .el-button--primary').click()
     expect(note.locator('.el-alert--error')).to_have_count(0)
     approve_note('核对')
+    assert page.url == original_url
     expect(note.get_by_role('button',name='反核对',exact=True)).to_be_enabled()
     suite.unchanged()
     approve_note('审核')
@@ -767,7 +788,8 @@ def browser_flow(page, suite, direct=False):
     assert sql(suite.state,'SELECT SUM(handle)=2 FROM bor_info WHERE pid='+literal(merged['id']))=='1'
     assert suite.balance('account',suite.account)==100
     print('PASS specific order opens, both lines received, check precedes posting, stock and payable recorded')
-    page.go_back()
+    note.get_by_role('button', name='返回采购订单', exact=True).click()
+    expect(booking).to_be_visible()
     booking.get_by_text('收货及入库进度',exact=True).click()
     expect(progress).to_contain_text('全部商品已收货入库')
     expect(progress.get_by_role('button',name='生成采购草稿',exact=True)).to_be_disabled()
