@@ -8,7 +8,7 @@ import { useHttp } from '@/plugins/http'
 import { useTabMemory } from '@/composables/useTabMemory'
 import { usePageRevisit } from '@/composables/usePageRevisit'
 
-import { source, taskLabel, type Person, type Result, type Task } from './taskTarget'
+import { source, taskLabel, workQueues, type Person, type Result, type Task } from './taskTarget'
 
 const groups = [
   { name: '基础资料', types: { supplier: '供应商', customer: '客户', warehouse: '仓库', account: '资金账户' } },
@@ -17,7 +17,7 @@ const groups = [
   { name: '仓库', types: { entry: '其他入库单', extry: '其他出库单', swap: '调拨单', count: '库存盘点' } },
   { name: '资金', types: { imy: '收款单', omy: '付款单', ice: '其他收入单', oce: '其他支出单', bill: '核销单', allot: '转账单' } }
 ]
-const states = [{ id: 'all', label: '全部' }, { id: 'open', label: '待跟进' }, { id: 'followed', label: '已跟进' }]
+const states = [{ id: 'all', label: '全部' }, { id: 'open', label: '待跟进' }, { id: 'followed', label: '已跟进' }, { id: 'closed', label: '已办结' }, ...workQueues]
 const route = useRoute()
 const openDocument = useDocumentNavigation()
 const http = useHttp()
@@ -41,6 +41,8 @@ const editing = ref(false)
 const saving = ref(false)
 const target = ref('')
 const note = ref('')
+const nextDate = ref('')
+const urgent = ref(false)
 const label = (p: Person) => p.name + '（' + p.login + '） · ' + p.department
 const partner = computed(() => ['customer', 'supplier'].includes(selected.value?.kind || ''))
 const repeatedCodes = computed(() => {
@@ -103,6 +105,8 @@ function start(row: Task, transfer: boolean) {
   assigning.value = transfer
   target.value = ''
   note.value = transfer ? '' : row.note
+  urgent.value = !!row.urgent
+  nextDate.value = row.nextDate || ''
   editing.value = true
 }
 async function save() {
@@ -112,14 +116,14 @@ async function save() {
   try {
     const response = await http.post<boolean>(base + (assigning.value ? '/assign' : '/follow'), {
       kind: row.kind, id: row.id, ownerId: row.ownerId, stage: row.stage, revision: row.revision,
-      ...(assigning.value ? { target: target.value } : { note: note.value.trim() })
+      ...(assigning.value ? { target: target.value } : { note: note.value.trim(), urgent: urgent.value ? '1' : '0', nextDate: nextDate.value || '' })
     })
     if (response.code !== 10000) throw new Error(response.message)
     editing.value = false
     ElMessage.success(assigning.value ? '任务已转交' : '跟进记录已保存')
     await load()
-  } catch {
-    ElMessage.error('保存失败，请刷新任务并确认负责人和状态')
+  } catch (e) {
+    ElMessage.error(e instanceof Error && e.message ? e.message : '保存失败，请刷新任务并确认负责人和状态')
   } finally { saving.value = false }
 }
 
@@ -169,7 +173,13 @@ usePageRevisit(load)
           </div>
           <div><b>{{ row.title }}</b><small v-if="row.note" class="note">{{ row.note }}</small></div>
           <div><b>{{ row.ownerName }}（{{ row.login }}）</b><small>{{ row.department }}</small></div>
-          <div><span class="stage">{{ row.stage }}</span><small v-if="row.followed">已跟进</small></div>
+          <div><span class="stage">{{ row.stage }}</span>
+            <small v-if="row.followed">{{ row.completed ? '已跟进' : '已记录跟进' }}</small>
+            <small v-if="row.urgent" class="attention">优先处理</small>
+            <small v-if="row.nextDate" :class="{attention: row.overdue || row.dueToday}">
+              {{ row.overdue ? '跟进已逾期' : row.dueToday ? '今日跟进' : '下次跟进' }} {{ row.nextDate }}
+            </small>
+          </div>
           <div class="operations">
             <el-button v-if="row.ownerId === result?.me.id" link type="primary" @click="start(row, false)">跟进</el-button>
             <el-button v-if="result?.admin" link type="primary" @click="start(row, true)">转交</el-button>
@@ -195,7 +205,13 @@ usePageRevisit(load)
         <template v-else>
           <el-input v-model="note" type="textarea" :rows="4" maxlength="500" show-word-limit
             placeholder="记录最近一次联系结果和下一步安排" />
-          <p>保存后标为已跟进。单据状态变化后会重新显示需要处理的事项。</p>
+          <template v-if="!selected.completed">
+            <label for="follow-date">下次跟进（选填）</label>
+            <el-date-picker id="follow-date" v-model="nextDate" type="date" value-format="YYYY-MM-DD" placeholder="选择提醒日期" clearable />
+            <el-checkbox v-model="urgent">优先处理</el-checkbox>
+          </template>
+          <p>{{ ['customer','supplier','warehouse','account'].includes(selected.kind)
+            ? '设置日期后，届时会重新出现在待跟进列表。' : '记录跟进不会改变单据状态。业务办结前仍在待跟进列表中。' }}</p>
         </template>
       </div>
       <template #footer>
@@ -208,6 +224,8 @@ usePageRevisit(load)
 </template>
 
 <style scoped>
+.task-row .attention { color: var(--el-color-danger); font-weight: 600; }
+.switch { flex-wrap: wrap; }
 .tasks { color: #17384a; font-size: 14px; padding: 2px 2px 24px; }
 header, .filters, .switch, .operations { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 header { justify-content: space-between; margin: 0 0 20px; }

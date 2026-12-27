@@ -59,6 +59,11 @@ def exercise(page, user, suffix):
 def transfer(page, admin, user, target, suffix, customer_id):
     errors = login(page, admin)
     page.wait_for_url('**/dashboard')
+    queues = page.locator('nav[aria-label="按业务查看待办"] button')
+    expect(queues).to_have_count(7,timeout=15000)
+    queues.filter(has_text='待收货').click()
+    page.wait_for_url('**/work-tasks?state=receive')
+    expect(page.locator('.switch button[aria-pressed=true]')).to_have_text('待收货')
     page.goto('http://localhost:3000/work-tasks', wait_until='domcontentloaded')
     rows = page.locator('.task-row')
     rows.first.wait_for()

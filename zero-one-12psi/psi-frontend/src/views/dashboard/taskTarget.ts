@@ -2,9 +2,16 @@ export type Person = { id: string; name: string; login: string; department: stri
 export type Task = {
   kind: string; category: string; id: string; code: string; title: string; stage: string
   ownerId: string; ownerName: string; login: string; department: string
+  completed?: number; nextDate?: string; overdue?: number; dueToday?: number; urgent?: number
   note: string; revision: number; followed: number; updatedAt?: string
 }
-export type Result = { admin: boolean; me: Person; owners?: Person[]; total: number; rows: Task[] }
+export const workQueues = [
+  { id: 'overdue', label: '跟进逾期' }, { id: 'today', label: '今日跟进' },
+  { id: 'approval', label: '待审核' }, { id: 'receive', label: '待收货' },
+  { id: 'ship', label: '待发货' }, { id: 'collect', label: '待收款及退款到账' },
+  { id: 'pay', label: '待付款及退给客户' }
+] as const
+export type Result = { queues?: Record<string, number>; admin: boolean; me: Person; owners?: Person[]; total: number; rows: Task[] }
 
 type Target = { path: string; query: Record<string, string> }
 type TaskKey = Pick<Task, 'kind' | 'id' | 'code' | 'stage'>

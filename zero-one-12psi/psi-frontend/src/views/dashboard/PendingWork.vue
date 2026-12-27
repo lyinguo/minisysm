@@ -6,7 +6,7 @@ import { ArrowRight } from '@element-plus/icons-vue'
 import { useHttp } from '@/plugins/http'
 import { usePageRevisit } from '@/composables/usePageRevisit'
 import type { NavigationEntry } from '@/utils/workspaceNavigation'
-import { taskAction, type Result } from './taskTarget'
+import { taskAction, workQueues, type Result } from './taskTarget'
 
 const props = defineProps<{ entries: NavigationEntry[] }>()
 const router = useRouter()
@@ -46,6 +46,12 @@ usePageRevisit(refresh)
         查看全部<el-icon><ArrowRight /></el-icon>
       </el-button>
     </header>
+    <nav v-if="result?.queues" aria-label="按业务查看待办">
+      <button v-for="q in workQueues" :key="q.id" type="button" :class="{ late: q.id === 'overdue' && result.queues[q.id] }"
+        @click="router.push({ path: '/work-tasks', query: {state: q.id} })">
+        <span>{{ q.label }}</span><b>{{ result.queues[q.id] || 0 }}</b>
+      </button>
+    </nav>
     <p v-if="failed" role="alert">
       暂时无法加载任务
       <el-button link type="primary" @click="refresh">重试</el-button>
@@ -58,7 +64,7 @@ usePageRevisit(refresh)
         <span class="partner" :title="row.title">{{ row.title !== row.category ? row.title : '' }}</span>
         <span class="number">{{ row.code }}</span>
         <span v-if="result.admin" class="owner" :title="row.ownerName">{{ row.ownerName }}</span>
-        <span class="stage">{{ row.stage }}</span>
+        <span class="stage">{{ row.stage }}<small v-if="row.overdue || row.urgent" class="priority">{{ row.overdue ? '跟进已逾期' : '优先处理' }}</small></span>
         <el-button type="primary" plain @click="openDocument(action.target, refresh)">{{ action.label }}</el-button>
       </li>
     </ul>
@@ -79,6 +85,11 @@ header, h2 { display: flex; align-items: center; gap: 8px; margin: 0; }
 header { justify-content: space-between; padding: 8px 0; }
 h2 { font-size: 17px; font-weight: 660; }
 h2 span { background: #e3f4f1; color: #12665d; padding: 2px 8px; border-radius: 12px; font-size: 13px; }
+nav { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(136px,100%),1fr)); gap:8px; padding:4px 0 12px; }
+nav button { border:1px solid var(--psi-border); padding:10px; border-radius:8px; text-align:left; cursor:pointer; background:var(--el-fill-color-lighter); color:var(--el-text-color-regular); }
+nav button:hover, nav button:focus-visible { border-color:var(--el-color-primary); color:var(--el-color-primary); }
+nav b { display:block; margin-top:5px; font-size:21px; }
+nav .late, .priority { display:block; color:var(--el-color-danger); }
 ul { padding: 0; list-style: none; margin: 0; }
 li {
   display: grid;

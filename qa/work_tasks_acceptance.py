@@ -80,7 +80,21 @@ def run():
     lookup=base+'?kind=bor&keyword='+unique
     row=check(first[-1],lookup)['rows'][0]
     assert row['stage']=='待收货' and check(second[-1],lookup)['total']==0
+    today=sql(state,'SELECT CURRENT_DATE')
+    assert call(first[-1],base+'/follow',dict(change(row),note='invalid',nextDate='2001-01-01'))[1]['code']!=10000
+    check(first[-1],base+'/follow',dict(change(row),note='Call tomorrow',nextDate=today,urgent='1'))
+    open_rows=check(first[-1],lookup+'&state=open')
+    row=open_rows['rows'][0]
+    assert row['followed'] and row['nextDate']==today and row['urgent'] and row['dueToday']
+    assert open_rows['queues']['today']==open_rows['queues']['receive']==1
+    assert check(first[-1],lookup+'&state=receive')['total']==1
+    assert check(second[-1],lookup+'&state=open')['queues']['receive']==0
+    sql(state, "UPDATE psi_task_reminder SET due_on=CURRENT_DATE-INTERVAL 1 DAY WHERE kind='bor' AND source_id="+literal(order))
+    assert check(first[-1],lookup+'&state=overdue')['rows'][0]['overdue']==1
     check(admin,base+'/assign',dict(change(row),target=second[0]))
+    assigned=check(second[-1],lookup)['rows'][0]
+    assert not assigned.get('nextDate') and not assigned['urgent'] and not assigned.get('note')
+    print('PASS active work survives follow-up, scoped counters, date validation, overdue and handoff')
     assert check(first[-1],lookup)['total']==0 and check(second[-1],lookup)['total']==1
     assert sql(state,'SELECT user FROM supplier WHERE id='+literal(supplier))==first[0]
     check(admin,base+'/assign',dict(change(check(admin,lookup)['rows'][0]),target=first[0]))
@@ -88,6 +102,20 @@ def run():
     sql(state,'UPDATE bor SET state=2 WHERE id='+literal(order))
     assert check(first[-1],lookup+'&state=open')['total']==0
     assert check(first[-1],lookup)['rows'][0]['stage']=='已收货'
+    assert check(first[-1],lookup+'&state=closed')['total']==1
+    sale=uuid.uuid4().hex
+    insert('sell',id=sale,frame=state['frame_id'],customer=customer,time=today,number='SN'+unique,
+           total=100,actual=100,money=0,nucleus=0,examine=1,cse=0,check=1,invoice=0,user=first[0])
+    debt=base+'?kind=sell&keyword='+unique
+    debtor=check(second[-1],debt)['rows'][0]
+    assert debtor['stage']=='待收款'
+    check(second[-1],base+'/follow',dict(change(debtor),note='Promised payment'))
+    assert check(second[-1],debt+'&state=collect')['total']==1
+    assert check(second[-1],debt+'&state=open')['rows'][0]['followed']==1
+    sql(state,'UPDATE sell SET money=100,nucleus=2 WHERE id='+literal(sale))
+    assert check(second[-1],debt+'&state=open')['total']==0
+    assert check(second[-1],debt+'&state=closed')['rows'][0]['stage']=='已结清'
+    print('PASS recording a promise does not settle the receivable')
     print('PASS inherited purchase owner, separate order handoff, unchanged creator and live receipt state')
 
 if __name__=='__main__':
