@@ -197,8 +197,7 @@ public class WarehouseReportDocumentService {
             if (num(product.get("serial")) == 1) serials(t, id, item, target, product);
         }
         if (target == 0) {
-            db.update("DELETE FROM fifo WHERE `in` IN (SELECT id FROM summary WHERE `class`=?) OR `out` IN (SELECT id FROM summary WHERE `class`=?)",id,id);
-            db.update("DELETE FROM psi_stock_posting_order WHERE movement_id IN (SELECT id FROM summary WHERE `class`=? AND type IN (?,?,?))",id,t,"swapOut","swapEnter");
+            costs.removeLinks(id,t,"swapOut","swapEnter");
             for (String ledger : Arrays.asList("summary", "room_info", "batch_info", "serve_info", "serial_info")) {
                 db.update("DELETE FROM `" + ledger + "` WHERE `class`=? AND type IN (?,?,?)", id, t, "swapOut", "swapEnter");
             }

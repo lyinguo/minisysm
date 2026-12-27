@@ -126,5 +126,49 @@ class SalePostingSuite(SaleDraftSuite):
         self.write_report()
 
 
+def cross_module(sale):
+    """A shipment reversal must not block unrelated inbound cost replay."""
+    from purchase_posting_acceptance import PurchasePostingSuite
+    purchase = PurchasePostingSuite(sale.state)
+    for _ in range(4):
+        purchase.fixture()
+        inbound = purchase.create_document()
+        assert purchase.check([inbound])['code'] == 10000
+        versions = purchase.review_versions([inbound])
+        sale.fixture()
+        outgoing = sale.draft(received=50)
+        assert sale.post([outgoing])['code'] == 10000
+        movement = sale.scalar("SELECT id FROM summary WHERE type='sell' AND `class`=" + literal(outgoing))
+        assert movement
+        version = sale.sale('GET', '/sale/form/document/' + outgoing)['version']
+        barrier = threading.Barrier(2, timeout=10)
+
+        def post_purchase():
+            barrier.wait()
+            return purchase.post([inbound], versions=versions)
+
+        def undo_sale():
+            barrier.wait()
+            return sale.request('POST', '/sale/form/examine?examine=false',
+                                dict(ids=[outgoing], versions={outgoing: version}), service='sale')
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+            jobs = [executor.submit(action) for action in (post_purchase, undo_sale)]
+            assert [job.result()['code'] for job in jobs] == [10000, 10000]
+        assert purchase.inventory() == 2 and purchase.balance('supplier', purchase.supplier) == 226
+        assert purchase.ledger('summary', inbound) == 1 and sale.ledger_count('summary', outgoing) == 0
+        assert sale.inventory() == 10 and sale.balance('customer', sale.customer) == 0
+        assert sale.balance('account', sale.account) == 100
+        key = literal(movement)
+        assert sale.scalar('SELECT COUNT(*) FROM psi_stock_posting_order WHERE movement_id=' + key) == '0'
+        assert sale.scalar('SELECT COUNT(*) FROM fifo WHERE `in`=' + key + ' OR `out`=' + key) == '0'
+    print('PASS four concurrent inbound and sales reversal pairs, stock, balances, cost links and posting order')
+
+
 if __name__ == '__main__':
-    SalePostingSuite(read_state()).run()
+    import sys
+    suite = SalePostingSuite(read_state())
+    if '--cross-module' in sys.argv:
+        cross_module(suite)
+    else:
+        suite.run()

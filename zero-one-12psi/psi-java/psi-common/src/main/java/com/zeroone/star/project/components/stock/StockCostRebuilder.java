@@ -43,8 +43,34 @@ public final class StockCostRebuilder {
         String mfd=rule.contains("batch") ? s(row.get("mfd")):"";
         return Arrays.asList(key(goods),key(goods,warehouse),key(goods,attr,batch,mfd),key(goods,warehouse,attr,batch,mfd));
     }
-    private void clearFifo(String goods) {
-        db.update("DELETE FROM fifo WHERE `out` IN (SELECT id FROM summary WHERE goods=?) OR `in` IN (SELECT id FROM summary WHERE goods=?)",goods,goods);
+    /** Product locks are held by the caller. Always acquire movement order before
+     * FIFO, matching the forward replay. Never scan unrelated FIFO rows for an OR
+     * across two subqueries; that can deadlock a different product's posting. */
+    public Set<String> removeLinks(String document,String... types) {
+        if(types.length==0) throw new IllegalArgumentException("缺少库存流水类型");
+        List<String> args=new ArrayList<>();
+        args.add(document);
+        Collections.addAll(args,types);
+        String placeholders=String.join(",",Collections.nCopies(types.length,"?"));
+        List<Map<String,Object>> movements=db.queryForList(
+                "SELECT id,goods FROM summary WHERE `class`=? AND type IN ("+placeholders+") ORDER BY id FOR UPDATE",
+                args.toArray());
+        Set<String> products=new TreeSet<>();
+        for(Map<String,Object> movement:movements) products.add(s(movement.get("goods")));
+        clearLinks(movements,true);
+        return products;
+    }
+
+    private void clearLinks(List<Map<String,Object>> movements,boolean removing) {
+        for(int from=0;from<movements.size();from+=128) {
+            int count=Math.min(128,movements.size()-from);
+            Object[] ids=new Object[count];
+            for(int i=0;i<count;i++) ids[i]=movements.get(from+i).get("id");
+            String keys=" IN ("+String.join(",",Collections.nCopies(count,"?"))+")";
+            if(removing) db.update("DELETE FROM psi_stock_posting_order WHERE movement_id"+keys,ids);
+            db.update("DELETE FROM fifo WHERE `out`"+keys,ids);
+            db.update("DELETE FROM fifo WHERE `in`"+keys,ids);
+        }
     }
     private List<String> serials(Object value) {
         if(s(value).isEmpty()) return Collections.emptyList();
@@ -68,8 +94,8 @@ public final class StockCostRebuilder {
         for(Map<String,Object> attr:db.queryForList("SELECT name,buy FROM attr WHERE pid=?",goods)) prices.put(s(attr.get("name")),d(attr.get("buy")));
         String closedDate=s(db.queryForObject("SELECT MAX(date) FROM period",java.sql.Date.class));
         List<Map<String,Object>> movements=db.queryForList("SELECT s.*,CASE WHEN s.type='buy' THEN (SELECT total FROM buy_info WHERE id=s.info AND pid=s.`class`) END AS purchase_net,CASE WHEN s.type='bre' THEN (SELECT total FROM bre_info WHERE id=s.info AND pid=s.`class`) END AS purchase_return_net,CAST(s.time AS DATE) AS posting_date FROM summary s LEFT JOIN psi_stock_posting_order o ON o.movement_id=s.id WHERE s.goods=? ORDER BY s.time,COALESCE(o.sequence,0),s.id FOR UPDATE",goods);
-        clearFifo(goods);
-        db.update("UPDATE summary SET handle=0 WHERE goods=?",goods);
+        clearLinks(movements,false);
+        db.update("UPDATE summary SET handle=0 WHERE goods=? AND (handle<>0 OR handle IS NULL)",goods);
         Map<String,Balance> balances=new HashMap<>();
         Map<String,Deque<Layer>> layers=new HashMap<>();
         Map<String,BigDecimal> serialCosts=new HashMap<>();
@@ -161,7 +187,15 @@ public final class StockCostRebuilder {
                 if(balance.quantity.signum()==0) balance.value=BigDecimal.ZERO;
                 quantities.add(balance.quantity); values.add(balance.value);
             }
-            if(!closed) db.update("UPDATE summary SET uct=?,bct=?,exist=?,balance=? WHERE id=?",cost,value,quantities.toString(),values.toString(),identifier);
+            // Still replay the complete history for backdated movements, but avoid
+            // one UPDATE round trip for each unchanged historical balance.
+            if(!closed) {
+                String stock=quantities.toString(),amount=values.toString();
+                if(row.get("uct")==null || row.get("bct")==null || cost.compareTo(d(row.get("uct")))!=0
+                        || value.compareTo(d(row.get("bct")))!=0 || !stock.equals(s(row.get("exist")))
+                        || !amount.equals(s(row.get("balance"))))
+                    db.update("UPDATE summary SET uct=?,bct=?,exist=?,balance=? WHERE id=?",cost,value,stock,amount,identifier);
+            }
             if(incoming && !serials.isEmpty()) {
                 Map<String,BigDecimal> receiptValues=transferred!=null ? transferred.serialValues:receiptSerialValues(type,serials,value,serialValuesFor(goods,serials,serialCosts));
                 for(int index=0;index<serials.size();index++) {

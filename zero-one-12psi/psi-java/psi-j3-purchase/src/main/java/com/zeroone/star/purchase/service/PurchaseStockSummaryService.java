@@ -28,9 +28,7 @@ public class PurchaseStockSummaryService {
         rebuild(s(line.get("goods")));
     }
     public void remove(String sale) {
-        List<String> goods=db.queryForList("SELECT DISTINCT goods FROM summary WHERE type='buy' AND `class`=?",String.class,sale);
-        for(String product:goods) clearFifo(product);
-        db.update("DELETE FROM psi_stock_posting_order WHERE movement_id IN (SELECT id FROM summary WHERE type='buy' AND `class`=?)",sale);
+        Set<String> goods=new com.zeroone.star.project.components.stock.StockCostRebuilder(db).removeLinks(sale,"buy");
         db.update("DELETE FROM summary WHERE type='buy' AND `class`=?",sale);
         for(String product:goods) rebuild(product);
     }
@@ -40,14 +38,9 @@ public class PurchaseStockSummaryService {
         db.update("INSERT INTO psi_stock_posting_order(movement_id) VALUES(?)",summary);rebuild(s(line.get("goods")));
     }
     public void removePurchaseReturn(String identifier){
-        List<String> goods=db.queryForList("SELECT DISTINCT goods FROM summary WHERE type='bre' AND `class`=?",String.class,identifier);
-        for(String product:goods)clearFifo(product);
-        db.update("DELETE FROM psi_stock_posting_order WHERE movement_id IN (SELECT id FROM summary WHERE type='bre' AND `class`=?)",identifier);
+        Set<String> goods=new com.zeroone.star.project.components.stock.StockCostRebuilder(db).removeLinks(identifier,"bre");
         db.update("DELETE FROM summary WHERE type='bre' AND `class`=?",identifier);
         for(String product:goods)rebuild(product);
-    }
-    private void clearFifo(String goods) {
-        db.update("DELETE FROM fifo WHERE `out` IN (SELECT id FROM summary WHERE goods=?) OR `in` IN (SELECT id FROM summary WHERE goods=?)",goods,goods);
     }
     public void rebuild(String goods) {
         new com.zeroone.star.project.components.stock.StockCostRebuilder(db).rebuild(goods);

@@ -28,9 +28,7 @@ public class SaleStockSummaryService {
         rebuild(s(line.get("goods")));
     }
     public void remove(String sale) {
-        List<String> goods=db.queryForList("SELECT DISTINCT goods FROM summary WHERE type='sell' AND `class`=?",String.class,sale);
-        for(String product:goods) clearFifo(product);
-        db.update("DELETE FROM psi_stock_posting_order WHERE movement_id IN (SELECT id FROM summary WHERE type='sell' AND `class`=?)",sale);
+        Set<String> goods=new com.zeroone.star.project.components.stock.StockCostRebuilder(db).removeLinks(sale,"sell");
         db.update("DELETE FROM summary WHERE type='sell' AND `class`=?",sale);
         for(String product:goods) rebuild(product);
     }
@@ -44,14 +42,9 @@ public class SaleStockSummaryService {
     public void removeReturn(String identifier){
         if(db.queryForObject("SELECT COUNT(*) FROM fifo WHERE `in` IN (SELECT id FROM summary WHERE type='sre' AND `class`=?)",Integer.class,identifier)>0)
             throw new IllegalStateException("退货成本层已被后续出库使用，请先处理后续单据");
-        List<String> goods=db.queryForList("SELECT DISTINCT goods FROM summary WHERE type='sre' AND `class`=?",String.class,identifier);
-        for(String product:goods)clearFifo(product);
-        db.update("DELETE FROM psi_stock_posting_order WHERE movement_id IN (SELECT id FROM summary WHERE type='sre' AND `class`=?)",identifier);
+        Set<String> goods=new com.zeroone.star.project.components.stock.StockCostRebuilder(db).removeLinks(identifier,"sre");
         db.update("DELETE FROM summary WHERE type='sre' AND `class`=?",identifier);
         for(String product:goods)rebuild(product);
-    }
-    private void clearFifo(String goods) {
-        db.update("DELETE FROM fifo WHERE `out` IN (SELECT id FROM summary WHERE goods=?) OR `in` IN (SELECT id FROM summary WHERE goods=?)",goods,goods);
     }
     public void rebuild(String goods) {
         new com.zeroone.star.project.components.stock.StockCostRebuilder(db).rebuild(goods);
