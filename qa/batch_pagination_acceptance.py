@@ -3,11 +3,12 @@
 Sign in to the local workspace for navigation. Only batch list requests are redirected
 to the QA store, using its own disposable identity. No normal business writes.
 """
-from urllib.parse import urlsplit
+from decimal import Decimal
+from urllib.parse import urlencode, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
-from acceptance import Suite, read_state, sql
+from acceptance import Suite, literal, read_state, sql
 from batch_revisit_acceptance import BATCH
 from navigation_browser_acceptance import ROOT, sign_in
 from warehouse_fields_acceptance import is_response, result
@@ -79,14 +80,36 @@ def run():
         finally:
             browser.close()
 
+    def compare_totals(warehouse=None):
+        clause = ' WHERE warehouse=' + literal(warehouse) if warehouse else ''
+        amounts = sql(state, 'SELECT goods, COALESCE(SUM(nums),0) FROM room' + clause + ' GROUP BY goods')
+        return {key: Decimal(value) for key, value in (line.split('\t') for line in amounts.splitlines())}
+
+    def verify_rows(rows, expected):
+        for row in rows:
+            warehouses = row['goodsWarehouses']
+            grouped = sum(Decimal(str(item['stockNum'] or 0)) for item in warehouses)
+            assert Decimal(str(row['totalStock'])) == grouped == expected.get(row['id'], 0)
+
+    totals = compare_totals()
     all_ids = []
     for index in range(1, (len(ordered) + 99) // 100 + 1):
         response = suite.request('GET', f'/batch/list?pageIndex={index}&pageSize=100', service='store')
         assert response['code'] == 10000
         data = response['data']
         assert int(data['total']) == len(ordered)
+        verify_rows(data['rows'], totals)
         all_ids.extend(str(row['id']) for row in data['rows'])
     assert all_ids == ordered, 'Full batch list differs from SQL order'
+    warehouse = sql(state, 'SELECT r.warehouse FROM room r JOIN goods g ON g.id=r.goods '
+                           'WHERE g.batch=1 AND COALESCE(g.type,0)!=1 AND r.nums>0 ORDER BY g.name,g.id LIMIT 1')
+    assert warehouse
+    query = urlencode(dict(warehouseIds=warehouse, pageIndex=1, pageSize=100))
+    filtered = suite.request('GET', '/batch/list?' + query, service='store')
+    assert filtered['code'] == 10000 and filtered['data']['rows']
+    verify_rows(filtered['data']['rows'], compare_totals(warehouse))
+    assert all(w['warehouseId'] == warehouse for r in filtered['data']['rows'] for w in r['goodsWarehouses'])
+    print('PASS warehouse and full stock totals match independently aggregated room quantities')
     print('PASS', len(all_ids), 'batch products in pages of 100 match the database without duplicates')
 
 

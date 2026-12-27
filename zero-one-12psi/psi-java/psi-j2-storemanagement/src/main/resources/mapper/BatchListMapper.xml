@@ -19,24 +19,8 @@
             g.stock,
             g.threshold,
             g.category as categoryId,
-            c.name as categoryName,
-            <!-- 根据仓库条件计算总库存 -->
-            <choose>
-                <when test="query.warehouseIds != null and query.warehouseIds.size() > 0">
-                    COALESCE(SUM(
-                    CASE WHEN r.warehouse IN
-                    <foreach collection="query.warehouseIds" item="warehouseId" open="(" separator="," close=")">
-                        #{warehouseId}
-                    </foreach>
-                    THEN r.nums ELSE 0 END
-                    ), 0) as totalStock
-                </when>
-                <otherwise>
-                    COALESCE(SUM(r.nums), 0) as totalStock
-                </otherwise>
-            </choose>
+            c.name as categoryName
         FROM goods g
-        LEFT JOIN room r ON r.goods = g.id
         LEFT JOIN category c ON g.category = c.id
         <where>
             <!-- 商品相关条件 -->
@@ -86,7 +70,6 @@
             )
             </if>
         </where>
-        GROUP BY g.id, c.id, c.name
         ORDER BY g.name, g.id
     </select>
 

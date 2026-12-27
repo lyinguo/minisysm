@@ -14,6 +14,8 @@ import com.zeroone.star.storemanagement.service.IBatchQueryService;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 import java.time.format.DateTimeFormatter;
 
 import javax.annotation.Resource;
@@ -49,6 +51,7 @@ public class BatchQueryServiceImpl implements IBatchQueryService {
     UserHolder userHolder;
 
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PageDTO<BatchListDTO> listBatch(BatchQuery query) {
             // 处理分类递归查询
             if (query.getGoodsCategoryId() != null && !query.getGoodsCategoryId().isEmpty()) {
@@ -130,6 +133,12 @@ public class BatchQueryServiceImpl implements IBatchQueryService {
                 // 设置商品在各仓库的库存汇总
                 List<WarehouseStockDTO> goodsWarehouses = goodsWarehouseMap.getOrDefault(goodsId, new ArrayList<>());
                 goods.setGoodsWarehouses(goodsWarehouses);
+                // The page and its breakdown must describe one snapshot. Aggregate only
+                // the selected warehouses on this page, not every room before LIMIT.
+                goods.setTotalStock(goodsWarehouses.stream()
+                        .map(WarehouseStockDTO::getStockNum)
+                        .filter(Objects::nonNull)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add));
 
                 // 判断商品是否有属性
                 List<BatchAttrDTO> attrs = goodsAttrMap.get(goodsId);
