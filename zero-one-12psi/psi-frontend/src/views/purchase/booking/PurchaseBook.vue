@@ -283,6 +283,7 @@ import { goodsId, usePurchaseSupply, type Row } from './usePurchaseSupply'
 import { numericFields, amountLimit, numericError, amounts, fieldState, locateError as focusError } from '../purchaseFields'
 import { h, computed, nextTick, onMounted, onDeactivated, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
+import { useEntryDraft } from '@/composables/useEntryDraft'
 import { useDocumentNavigation } from '@/composables/useDocumentNavigation'
 import { usePurchaseStore } from '@/stores/purchase'
 import { PurchaseOrderAPI } from '@/apis/purchase/PurchaseBooking/order'
@@ -593,6 +594,22 @@ if (openDocument.embedded) {
     }
   })
 }
+useEntryDraft('purchase-booking', !openDocument.embedded,
+  () => saved.value.length || (!rows.value.length && !header.remarks) ? null : ({
+    rows: rows.value, header: { ...header }, warehouse: defaultWarehouse.value?.id
+  }),
+  draft => {
+    if (cached && rows.value.length) return false
+    if (!draft.header.documentNumber || draft.rows.length > 200) return false
+    header.documentNumber = draft.header.documentNumber
+    header.documentDate = draft.header.documentDate
+    header.arrivalDate = draft.header.arrivalDate
+    header.remarks = draft.header.remarks
+    rows.value = draft.rows
+    restoreWarehouse(draft.warehouse)
+    return true
+  })
+
 function refreshOptions() {
   void loadWarehouses()
   void loadSupply()

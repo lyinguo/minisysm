@@ -143,6 +143,7 @@ import OrderItemsEmpty from '@/components/workspace/OrderItemsEmpty.vue'
 import OperationPopTable from '@/components/operationpoptable/OperationPopTable.vue'
 import { ref, shallowRef, reactive, computed, onMounted, onBeforeUnmount, onDeactivated, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
+import { useEntryDraft } from '@/composables/useEntryDraft'
 import { useDocumentNavigation } from '@/composables/useDocumentNavigation'
 import { ElMessage } from 'element-plus'
 import { usePurchaseStore } from '@/stores/purchase'
@@ -405,6 +406,22 @@ async function handleSave() {
 
 // Restore once before any network response. Revisits only revalidate choices.
 restoreDraftFromStore()
+useEntryDraft('purchase-order', !openDocument.embedded,
+  () => !hasProducts.value && !supplierId.value ? null : ({
+    rows: tableData.value, supplier: supplierId.value, number: headerForm.documentNumber,
+    date: headerForm.documentDate, warehouse: defaultWarehouse.value?.id
+  }),
+  draft => {
+    if (hasProducts.value || !draft.number || draft.rows.length > 200) return false
+    supplierId.value = draft.supplier
+    headerForm.documentNumber = draft.number
+    headerForm.documentDate = draft.date
+    tableData.value = draft.rows
+    tableData.value.forEach(recalculate)
+    restoreWarehouse(draft.warehouse)
+    return true
+  })
+
 const refreshChoices = () => Promise.all([loadSupplierOptions(), loadWarehouses()])
 usePageRevisit(refreshChoices)
 onMounted(refreshChoices)

@@ -309,6 +309,7 @@
 <script setup lang="ts">
 import { generateBillNumber } from '@/utils/billNumber'
 import { computed, nextTick, ref, watch, onMounted, onDeactivated } from 'vue'
+import { useEntryDraft } from '@/composables/useEntryDraft'
 import { useDocumentNavigation } from '@/composables/useDocumentNavigation'
 import { useRouter, useRoute, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { ArrowDown, Plus } from '@element-plus/icons-vue'
@@ -686,6 +687,27 @@ function enter() {
   void loadChoices()
   if (id.value || route.query.orderId) void reload()
 }
+useEntryDraft('sales-booking', !openDocument.embedded && !route.query.orderId,
+  () => id.value || (!customer.value && !lines.value.length) ? null : ({
+    rows: lines.value, customer: customer.value, name: customerName.value,
+    number: number.value, date: date.value, remarks: documentFormRef.value?.formdata.remarks || '',
+    arrival: documentFormRef.value?.formdata.arrivalDate
+  }),
+  draft => {
+    if (id.value || lines.value.length || !draft.number || draft.rows.length > 200) return false
+    customer.value = draft.customer
+    customerName.value = draft.name
+    number.value = draft.number
+    date.value = draft.date
+    lines.value = draft.rows.map(row => ({ ...row, key: ++lineKey }))
+    void nextTick(() => {
+      if (!documentFormRef.value) return
+      documentFormRef.value.formdata.remarks = draft.remarks
+      if (draft.arrival) documentFormRef.value.formdata.arrivalDate = draft.arrival
+    })
+    return true
+  })
+
 onMounted(enter)
 onDeactivated(() => {
   showProducts.value = false

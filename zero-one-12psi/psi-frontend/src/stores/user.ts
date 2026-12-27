@@ -9,6 +9,8 @@ import { invalidateOptions } from '@/apis/optionCache'
 
 const initializations = new WeakMap<object, { version: number; pending: Promise<void> }>()
 // A new login changes this marker. Renewing either credential keeps it.
+import { clearEntryDrafts } from '@/composables/useEntryDraft'
+
 const loginKey = 'psi.loginInstance'
 
 export const useUserStore = defineStore('user', {
@@ -255,6 +257,7 @@ export const useUserStore = defineStore('user', {
     // 设置token
     setToken(data: Oauth2TokenDTO, renewing = false) {
       if (!renewing) {
+        clearEntryDrafts(localStorage.getItem(loginKey))
         this.sessionVersion++
         this.sessionEnded = false
         this.loginInstance = crypto.randomUUID?.() || Date.now() + '-' + Math.random()
@@ -274,6 +277,7 @@ export const useUserStore = defineStore('user', {
     },
     // 本地凭证失效时立即清理，不依赖退出接口成功。
     clearSession(clearShared = true) {
+      clearEntryDrafts(this.loginInstance)
       const ownsCredentials = this.loginInstance === localStorage.getItem(loginKey)
       this.sessionVersion++
       this.sessionEnded = true

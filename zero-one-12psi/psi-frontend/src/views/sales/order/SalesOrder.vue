@@ -261,6 +261,7 @@
 </template>
 
 <script setup lang="ts">
+import { useEntryDraft } from '@/composables/useEntryDraft'
 import { useDocumentNavigation } from '@/composables/useDocumentNavigation'
 import { usePageRevisit } from '@/composables/usePageRevisit'
 import { tradeDocumentDefaults } from '@/utils/tradeDocumentDefaults'
@@ -800,12 +801,36 @@ async function refreshSalesChoices() {
     if (row.warehouse && !warehouseNames.value.has(row.warehouse)) row.warehouse = ''
   }
 }
+let restoredFrame = ''
 watch(()=>headerForm.frame, (frame)=>{
+  // The first frame is part of the restored form. refreshSalesChoices rechecks the
+  // customer and every warehouse against that organization on mount.
+  if (restoredFrame && frame === restoredFrame) {
+    restoredFrame = ''
+    return
+  }
   if(frame!==choiceFrame.value){
     handleClearCustomer()
     void refreshSalesChoices()
   }
 })
+useEntryDraft('sales-order', !openDocument.embedded,
+  () => sourceOrder.value || savedId.value || (!tableData.value.length && !customerId.value) ? null : ({
+    rows: tableData.value, customer: customerId.value, name: headerForm.customer,
+    frame: headerForm.frame, date: headerForm.documentDate, number: headerForm.documentNumber
+  }),
+  draft => {
+    if (sourceOrder.value || savedId.value || tableData.value.length || !draft.number || draft.rows.length > 200) return false
+    customerId.value = draft.customer
+    headerForm.customer = draft.name
+    restoredFrame = draft.frame
+    headerForm.frame = draft.frame
+    headerForm.documentDate = draft.date
+    headerForm.documentNumber = draft.number
+    tableData.value = draft.rows
+    return true
+  })
+
 onMounted(loadOrgOptions)
 onMounted(refreshSalesChoices)
 onDeactivated(() => {

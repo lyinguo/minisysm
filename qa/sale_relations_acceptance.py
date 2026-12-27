@@ -606,6 +606,9 @@ def direct_sale_ui(page,s,customer,goods,warehouse,second):
     page.locator('.el-select-dropdown__item:visible').filter(has_text=warehouse).first.click()
     quantity(lines.last.locator('input[aria-label="销售数量"]'),3)
     expect(entry.locator('.summary')).to_contain_text('135.0000')
+    page.reload(wait_until='domcontentloaded')
+    expect(lines).to_have_count(2)
+    expect(entry.locator('.summary')).to_contain_text('135.0000')
     expect(entry.locator('.document-form-section .el-form-item__error')).to_have_count(0)
     expect(save).to_be_enabled()
     for width in [390,1280]:
@@ -738,6 +741,8 @@ def ui(page,s,allocation_only=False,direct_only=False):
         entry=page.locator('.sales-entry')
         expect(entry.locator('.sale-line')).to_have_count(2)
         expect(entry.get_by_role('button',name='保存订单')).to_be_enabled()
+        page.reload(wait_until='domcontentloaded')
+        expect(entry.locator('.sale-line')).to_have_count(2)
         expect(entry.locator('.allocation')).to_have_count(2)
         expect(entry.locator('.allocation').first).to_contain_text(warehouse)
         entry.get_by_text('批量设置仓库和税率').click()

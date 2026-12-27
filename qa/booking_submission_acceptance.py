@@ -326,6 +326,10 @@ def direct_purchase(page, suite, goods, supplier, warehouse):
         rows.filter(has_text=goods+'B').get_by_role('button', name='移除', exact=True).click()
         expect(rows).to_have_count(1)
         expect(rows).to_contain_text(goods+'A')
+        page.reload(wait_until='domcontentloaded')
+        expect(rows).to_have_count(1)
+        expect(rows).to_contain_text(goods+'A')
+        expect(rows).to_contain_text(warehouse)
         extras = page.locator('.receipt-extras')
         extras.locator('button').first.click()
         expect(extras.get_by_placeholder('请输入实付金额')).to_be_visible()
@@ -458,6 +462,9 @@ def browser_flow(page, suite, direct=False):
     def record_split(request):
         if urlsplit(request.url).path.endswith('/purchase-order/split'):
             writes.append(request.method)
+    page.reload(wait_until='domcontentloaded')
+    expect(first).to_be_visible()
+    expect(other).to_be_visible()
     page.on('request', record_split)
     def expect_location():
         bad = entry.locator('.field-error').first
