@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import TradeProgress from '@/components/trade/TradeProgress.vue'
 defineProps<{
   purchase?: boolean
   checked: boolean
   approved: boolean
+  settled?: boolean
+  confirmed?: boolean
   dirty: boolean
   busy: boolean
 }>()
@@ -10,6 +13,8 @@ defineEmits<{ save: [], check: [], audit: [] }>()
 </script>
 
 <template>
+  <TradeProgress :steps="['保存草稿','核对明细',purchase ? '审核入库' : '审核出库',purchase ? '结清货款' : '收齐货款']"
+    :done="dirty ? 0 : approved && confirmed !== false ? (settled ? 4 : 3) : checked || approved ? 2 : 1" />
   <section class="review-step" aria-label="单据处理" aria-live="polite">
     <template v-if="approved">
       <slot name="posted" />

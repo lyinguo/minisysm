@@ -43,6 +43,10 @@ async function click(wrapper: ReturnType<typeof show>, text: string) {
 describe('saved purchase batch', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    api.getPurchaseOrderList.mockResolvedValue({code:10000,data:{rows:[
+      {id:'a',number:'CG-001',examineName:'已审核',state:0},
+      {id:'b',number:'CG-002',examineName:'已审核',state:1}
+    ]}})
     vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
   })
 
@@ -132,6 +136,31 @@ describe('saved purchase batch', () => {
       expect(wrapper.get('.result').isVisible()).toBe(true)
       expect(wrapper.findAll('.saved-row')).toHaveLength(2)
       expect(push).not.toHaveBeenCalled()
+    } finally { wrapper.unmount() }
+  })
+
+  it('keeps supply progress and approval eligibility separate by order', async () => {
+    const wrapper = show(2, true)
+    try {
+      api.getPurchaseOrderList.mockResolvedValueOnce({code:10000,data:{rows:[
+        {id:'a',number:'CG-001',examineName:'已审核',state:1},
+        {id:'b',number:'CG-002',examineName:'待审核',version:'b'.repeat(64)}
+      ]}})
+      await click(wrapper, '刷新进度')
+      const [one,two] = wrapper.findAll('.saved-row')
+      expect(one.text()).toContain('部分收货')
+      expect(two.text()).toContain('待审核')
+      expect(two.text()).not.toContain('收货及入库进度')
+      api.auditPurchaseOrders.mockResolvedValue({code:10000,data:['b']})
+      await click(wrapper, '审核本单')
+      expect(api.auditPurchaseOrders).toHaveBeenCalledWith(['b'],1,{b:'b'.repeat(64)})
+      api.getPurchaseOrderList.mockResolvedValueOnce({code:10000,data:{rows:[
+        {id:'a',number:'CG-001',examineName:'已审核',state:2}
+      ]}})
+      await click(wrapper, '刷新进度')
+      expect(one.text()).toContain('已全部入库')
+      expect(one.text()).not.toContain('收货及入库进度')
+      expect(two.text()).toContain('请核对最新状态')
     } finally { wrapper.unmount() }
   })
 

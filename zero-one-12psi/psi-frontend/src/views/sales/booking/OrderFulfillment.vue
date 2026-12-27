@@ -49,7 +49,14 @@
     </div>
     <div v-for="item in progress?.pending" :key="item.id" class="shipment allocation">
       <strong>{{ item.name }} · 待配 {{ item.available }} {{ item.unit }}</strong>
-      <span>{{ describePlan(item.plan, item.unit) }}</span>
+      <span v-if="item.plan.warning || item.plan.service">{{ describePlan(item.plan, item.unit) }}</span>
+      <div v-else class="distribution">
+        <span v-if="!item.plan.picks.length && !item.plan.moves.length">{{ stockReason(item.plan) }}</span>
+        <span v-for="pick in item.plan.picks" :key="pick.warehouse">{{ pick.name }}可发 {{ pick.nums }} {{ item.unit }}</span>
+        <span v-for="move in item.plan.moves" :key="'move-'+move.warehouse">从{{ move.name }}调入 {{ move.nums }} {{ item.unit }}</span>
+        <b v-if="item.plan.shortage">还缺 {{ item.plan.shortage }} {{ item.unit }}</b>
+        <small v-if="item.plan.batch || item.plan.serial">出库时请核对{{ item.plan.batch ? '批次' : '' }}{{ item.plan.serial ? '序列号' : '' }}</small>
+      </div>
     </div>
   </section>
 </template>
@@ -61,7 +68,7 @@ import { ElMessage } from 'element-plus'
 import { useDocumentNavigation } from '@/composables/useDocumentNavigation'
 import { useHttp } from '@/plugins/http'
 import { usePageRevisit } from '@/composables/usePageRevisit'
-import { describePlan, type StockPlan } from './stockPlan'
+import { describePlan, stockReason, type StockPlan } from './stockPlan'
 import { copyApprovedOrder } from '../orderCopy'
 
 type Shipment = { id: string; number: string; posted: number; checked: number }
@@ -197,6 +204,9 @@ async function open(doc: Shipment) {
 }
 </script>
 <style scoped>
+.distribution { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; }
+.distribution span { color:var(--el-color-primary); }
+.distribution b { color:var(--el-color-danger); }
 .fulfillment {
   padding: 12px 16px;
   border-radius: 8px;

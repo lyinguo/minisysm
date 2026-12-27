@@ -792,6 +792,8 @@ def browser_flow(page, suite, direct=False):
     print('PASS specific order opens, both lines received, check precedes posting, stock and payable recorded')
     note.get_by_role('button', name='返回采购订单', exact=True).click()
     expect(booking).to_be_visible()
+    expect(booking.locator('.receiving-summary')).to_contain_text('未入库 0')
+    expect(booking.locator('.trade-progress .complete')).to_have_count(4)
     booking.get_by_text('收货及入库进度',exact=True).click()
     expect(progress).to_contain_text('全部商品已收货入库')
     expect(progress.get_by_role('button',name='生成采购草稿',exact=True)).to_be_disabled()
@@ -843,6 +845,7 @@ def browser_flow(page, suite, direct=False):
     assert sql(suite.state,"SELECT COUNT(*) FROM buy_bill WHERE type='omy' AND pid="+literal(receipt['id'])+" AND source="+literal(pay_id)+" AND money=175")=='1'
     back.click()
     expect(note).to_contain_text('本单已结清')
+    expect(note.locator('.trade-progress .complete')).to_have_count(4)
     expect(note.get_by_role('button',name='按本单付款')).to_have_count(0)
     expect(note.get_by_role('button',name='反审核',exact=True)).to_be_disabled()
     assert suite.inventory()==1

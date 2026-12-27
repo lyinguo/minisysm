@@ -3,6 +3,8 @@
     :back="backLabel || '返回采购订单列表'" :busy="saveBusy || auditBusy || attachmentBusy || submissionBusy"
     :dirty="hasUnsavedChanges" @close="innerVisible = false">
     <el-alert v-if="auditError" :title="auditError" type="error" :closable="false" show-icon />
+    <TradeProgress v-if="stockState !== 3" :steps="['保存订单','提交审批','审核通过',stockState === 1 ? '继续收货' : '收货入库']"
+      :done="isApproved ? stockState === 2 ? 4 : 3 : isSubmitted ? 2 : hasUnsavedChanges ? 0 : 1" />
     <div class="order-progress">
       <div class="order-summary" role="status">
         <strong class="number-input">{{ header.documentNumber }}</strong>
@@ -10,6 +12,7 @@
         <el-tag v-else-if="isSubmitted" type="warning">待审核</el-tag>
         <el-tag v-else type="info">{{ hasUnsavedChanges ? '修改未保存' : '草稿' }}</el-tag>
         <span>{{ totalCount }} 行商品 · 含税合计 {{ totalSum }} 元</span>
+        <div v-if="isApproved && stockState !== 3 && receivedSummary" class="receiving-summary">{{ receivedSummary }}</div>
         <div class="next-step"><b>下一步</b>{{ nextStep }}</div>
       </div>
       <el-button v-if="isApproved" type="primary" :disabled="auditBusy" @click="handleGeneratePurchaseOrder">
@@ -350,11 +353,12 @@
   </DocumentPanel>
   <PurchaseOrderDetailDialog v-if="innerVisible && receiptId" :key="receiptId"
     visible :record="{ id: receiptId }" back-label="返回采购订单"
-    @changed="emit('audit')" @update:visible="receiptId = ''" />
+    @changed="emit('audit')" @update:visible="returnToBooking" />
   <PurchaseReceiveDialog v-model:visible="receiveVisible" :order-id="String(orderId)" @created="handleReceived" @open-draft="openReceivingDraft" />
 </template>
 
 <script setup lang="ts">
+import TradeProgress from '@/components/trade/TradeProgress.vue'
 import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { ArrowDown, Setting, Edit, Delete, Refresh } from '@element-plus/icons-vue'
 import OperationPopTable from '@/components/operationpoptable/OperationPopTable.vue'
@@ -557,6 +561,43 @@ const displayRows = computed(() => readOnlyOrder.value
   ? tableData.value.filter(row => row.goodsId || row.productName)
   : tableData.value)
 const stockState = ref(0)
+const lastReceipt = ref<Array<{quantity: number; warenumber: number; unit: string}> | null>()
+let receiptRequest = 0
+async function returnToBooking() {
+  receiptId.value = ''
+  const request = ++receiptRequest
+  const id = String(orderId.value)
+  lastReceipt.value = null
+  try {
+    const response = await PurchaseOrderAPI.receivePreview(id)
+    if (request !== receiptRequest || !innerVisible.value || String(orderId.value) !== id) return
+    if (response.code !== 10000 || !response.data?.items) throw new Error()
+    const {header, items} = response.data
+    stockState.value = Number(header.state)
+    lastReceipt.value = items.map(line => ({
+      unit: String(line.unit || ''), quantity: Number(line.nums), warenumber: Number(line.handle || 0)
+    }))
+  } catch {
+    if (request === receiptRequest) ElMessage.warning('未能刷新入库进度，请重新打开订单核对')
+  }
+}
+const receivedSummary = computed(() => {
+  if (lastReceipt.value === null) return '正在核对收货记录，如未更新请重新打开订单'
+  const groups = new Map<string, {ordered:number; received:number}>()
+  const lines = lastReceipt.value ?? tableData.value.filter(line => line.productName || line.goodsId)
+  for (const line of lines) {
+    const unit = String(line.unit || '')
+    const group = groups.get(unit) || { ordered: 0, received: 0 }
+    group.ordered += Math.round(Number(line.quantity) * 10000)
+    group.received += Math.round(Number(line.warenumber || 0) * 10000)
+    if (!Number.isFinite(group.ordered + group.received) || group.received > group.ordered || group.received < 0)
+      return '请核对收货数量'
+    groups.set(unit, group)
+  }
+  return Array.from(groups, ([unit,g]) =>
+    '订购 ' + g.ordered/10000 + unit + ' · 已入库 ' + g.received/10000 + unit +
+    ' · 未入库 ' + (g.ordered-g.received)/10000 + unit).join(' ｜ ')
+})
 const nextStep = computed(() => {
   if (hasUnsavedChanges.value) return '请先保存修改，再从采购订单列表提交审批。'
   if (!isApproved.value) {
@@ -851,6 +892,8 @@ function handleReceived(document: {id:string;number:string}) {
   openReceivingDraft(document.number, document.id)
 }
 watch([innerVisible, orderId], () => {
+  ++receiptRequest
+  lastReceipt.value = undefined
   receiptId.value = ''
   receiveVisible.value = false
 })

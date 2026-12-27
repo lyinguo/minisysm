@@ -13,7 +13,7 @@
     <el-alert v-if="orgTreeError" :title="orgTreeError" type="error" :closable="false" show-icon><el-button link @click="loadOrgOptions">重新加载组织</el-button></el-alert>
     <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" show-icon><el-button link @click="loadDocument">重新加载单据</el-button></el-alert>
     <DocumentReviewStep v-if="currentDocument && !loading && !loadError"
-      :approved="isApproved" :checked="isChecked" :dirty="hasUnsavedChanges" :busy="saving"
+      :approved="isApproved" :settled="Number(currentDocument.header.nucleus) === 2" :checked="isChecked" :dirty="hasUnsavedChanges" :busy="saving"
       @save="save" @check="toggleCheck" @audit="toggleApprove">
       <template #posted>
         <strong>已出库 · {{ receiptStatus }}</strong>

@@ -5,7 +5,7 @@
     <el-alert v-if="loadError" type="error" :closable="false" show-icon><template #title>{{ loadError }}</template><el-button @click="loadDocument">重新加载</el-button></el-alert>
     <el-alert v-if="saveError" type="error" :title="saveError" :closable="false" show-icon><el-button @click="loadDocument">重新加载单据</el-button></el-alert>
     <DocumentReviewStep v-if="currentDocument && !loading && !loadError" purchase
-      :approved="isApproved" :checked="isChecked" :dirty="hasUnsavedChanges" :busy="saving || attachmentBusy"
+      :approved="isApproved" :settled="outstanding === 0" :confirmed="!!currentDocument.header.postingConfirmed" :checked="isChecked" :dirty="hasUnsavedChanges" :busy="saving || attachmentBusy"
       @save="handleSave" @check="toggleCheck" @audit="toggleApprove">
       <template #posted>
         <el-alert v-if="currentDocument.header.paymentRestriction" type="warning" :closable="false" :title="currentDocument.header.paymentRestriction" />

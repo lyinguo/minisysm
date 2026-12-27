@@ -3,16 +3,17 @@
     <div class="actions">
       <h3>{{ orders.length === 1 ? '采购订单编号' : '本次采购主编号' }} <span>{{ batchNumber }}</span></h3>
       <el-button link @click="copyNumber">复制编号</el-button>
+      <el-button link type="primary" :disabled="busy" @click="refresh">刷新进度</el-button>
     </div>
     <div class="actions summary" role="status">
       <div class="summary-text">
         <strong>{{ status }} · <template v-if="orders.length > 1">{{ orders.length }} 张采购订单 · </template>含税合计 {{ total }} 元</strong>
         <div class="next-step"><span>下一步</span>{{ hint }}</div>
       </div>
-      <el-button v-if="drafts.length > 1 && !stale" type="primary" :disabled="busy"
+      <el-button v-if="drafts.length > 1" type="primary" :disabled="busy"
         @click="runBatch(false)">批量提交审批（{{ drafts.length }} 张）</el-button>
       <el-button v-if="canApprove" type="primary" :disabled="busy" @click="runBatch(true)">{{
-        orders.length === 1 ? '审核本单' : '批量审核（' + orders.length + ' 张）'
+        pending.length === 1 ? '审核本单' : '批量审核（' + pending.length + ' 张）'
       }}</el-button>
     </div>
     <el-alert v-if="error" type="error" :closable="false" :title="error" show-icon />
@@ -20,23 +21,23 @@
       <div class="actions">
         <strong>{{ order.supplierName }}</strong>
         <span v-if="items.length > 1" class="order-number">{{ order.number }}</span>
-        <el-tag :type="stale ? 'info' : approved ? 'success' : order.submitted ? 'warning' : 'info'">{{
-          stale ? '请核对最新状态' : approved ? '已审核' : order.submitted ? '待审核' : '草稿'
+        <el-tag :type="order.stale ? 'info' : order.approved ? 'success' : order.submitted ? 'warning' : 'info'">{{
+          order.stale ? '请核对最新状态' : order.approved ? (order.delivery || '已审核') : order.submitted ? '待审核' : '草稿'
         }}</el-tag>
         <span v-if="items.length > 1" class="amount">含税 {{ order.total.toFixed(4) }} 元</span>
-        <el-button class="view-order" :link="!stale" type="primary" :disabled="busy"
+        <el-button class="view-order" :link="!order.stale" type="primary" :disabled="busy"
           @click="openDetail({ id: order.id })">查看本单</el-button>
-        <template v-if="!stale">
-          <PurchaseReceiptHandoff v-if="approved" :receipt="receipts[order.id]" :disabled="busy"
+        <template v-if="!order.stale">
+          <PurchaseReceiptHandoff v-if="order.approved && !order.closed" :receipt="receipts[order.id]" :disabled="busy"
             @receive="receiving = order.id" @open="receiptId = $event" />
-          <OrderSubmission v-else :id="order.id" :number="order.number" :supplier="order.supplierName"
+          <OrderSubmission v-else-if="!order.approved" :id="order.id" :number="order.number" :supplier="order.supplierName"
             :version="order.version" :submitted="order.submitted" :disabled="busy"
             :link="order.submitted" :plain="!order.submitted && drafts.length > 1"
             @busy="changing = $event" @changed="value => Object.assign(order, value)" />
         </template>
       </div>
       <details v-if="order.lines.length">
-        <summary>{{ stale ? '保存时的商品明细' : '商品明细' }}（{{ order.lines.length }} 行）</summary>
+        <summary>{{ order.stale || order.approved ? '保存时的商品明细' : '商品明细' }}（{{ order.lines.length }} 行）</summary>
         <ul>
           <li v-for="(line, i) in order.lines" :key="i">
             <span>{{ line.product }}</span><span>{{ line.quantity }} {{ line.unit }}</span>
@@ -46,7 +47,7 @@
       </details>
     </article>
     <footer class="actions">
-      <el-button link :disabled="busy" @click="openDocument('/purchase-booking-report')">查看全部订单</el-button>
+      <el-button link :disabled="busy" @click="openDocument('/purchase-booking-report', refresh)">查看全部订单</el-button>
       <el-button link type="primary" :disabled="busy" @click="emit('new-order')">新建下一单</el-button>
     </footer>
   </div>
@@ -55,11 +56,11 @@
   <PurchaseBookDetailDialog v-if="detailVisible" v-model:visible="detailVisible"
     :record="currentRow" back-label="返回本次采购" @audit="refresh" @save="refresh" />
   <PurchaseOrderDetailDialog v-if="receiptId" :key="receiptId" visible
-    :record="{ id: receiptId }" back-label="返回采购订单" @update:visible="receiptId = ''" />
+    :record="{ id: receiptId }" back-label="返回采购订单" @update:visible="closeReceipt" />
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onDeactivated, ref } from 'vue'
+import { computed, defineAsyncComponent, onDeactivated, ref, watch } from 'vue'
 import { useDocumentNavigation } from '@/composables/useDocumentNavigation'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { PurchaseOrderAPI } from '@/apis/purchase/PurchaseBooking/order'
@@ -94,26 +95,33 @@ function openDraft(_number: string, id: string) {
 const props = defineProps<{ batchNumber: string; orders: BatchOrder[] }>()
 const emit = defineEmits<{ 'new-order': [] }>()
 const openDocument = useDocumentNavigation()
-const items = ref(props.orders.map(order => ({ ...order })))
+const items = ref(props.orders.map(order => ({
+  ...order, approved: false, stale: false, delivery: '', closed: false
+})))
 const changing = ref(false)
 const checking = ref(false)
 const busy = computed(() => changing.value || checking.value || loadingDetail.value)
-const approved = ref(false)
-const stale = ref(false)
+const approved = computed(() => items.value.every(o => o.approved && !o.stale))
+const stale = computed(() => items.value.some(o => o.stale))
+const pending = computed(() => items.value.filter(o => !o.approved && !o.stale && o.submitted))
 const error = ref('')
-const drafts = computed(() => items.value.filter(o => !o.submitted))
-const canApprove = computed(() => !stale.value && !approved.value && !drafts.value.length &&
-  items.value.every(o => o.canAudit === true))
+const drafts = computed(() => items.value.filter(o => !o.submitted && !o.approved && !o.stale))
+const canApprove = computed(() => !drafts.value.length && pending.value.length > 0 &&
+  pending.value.every(o => o.canAudit === true))
 const total = computed(() => items.value.reduce((sum, o) => sum + o.total, 0).toFixed(4))
 const status = computed(() => {
-  if (stale.value) return '保存时的明细'
+  if (stale.value) return '有订单需重新核对'
+  if (items.value.every(o => o.closed)) return '本次采购已收货或关闭'
+  if (!approved.value && items.value.some(o => o.approved)) return '部分已审核'
   if (approved.value) return '订单已审核'
   if (!drafts.value.length) return '已提交审批'
   return drafts.value.length === items.value.length ? '已保存草稿' : '部分已送审'
 })
 const receipts = ref<Record<string, { id: string; number: string } | undefined>>({})
 const hint = computed(() => {
-  if (stale.value) return '点击“查看本单”，核实最新状态。'
+  if (stale.value) return '状态有变化的订单请点“查看本单”核实，其他订单可照常处理。'
+  if (items.value.every(o => o.closed)) return '点“查看本单”查询收货记录和付款情况。'
+  if (!approved.value && items.value.some(o => o.approved)) return '请按各供应商的状态处理，已审核的订单可单独收货。'
   if (approved.value) {
     if (Object.keys(receipts.value).length) return '点“打开采购单”核对实收数量，审核采购单后才入库。'
     return '到货后点“收货及入库进度”，按实收数量生成采购单，可分批收货。'
@@ -134,8 +142,8 @@ async function copyNumber() {
 }
 
 async function runBatch(audit: boolean) {
-  if (busy.value || stale.value || (audit && !canApprove.value)) return
-  const selected = audit ? items.value : drafts.value
+  if (busy.value || (audit && !canApprove.value)) return
+  const selected = audit ? pending.value : drafts.value
   if (!selected.length) return
   const command = selected.map(({ id, version }) => ({ id, version }))
   changing.value = true
@@ -144,7 +152,8 @@ async function runBatch(audit: boolean) {
     const action = audit ? '审核' : '提交审批'
     const amount = selected.reduce((sum, o) => sum + o.total, 0).toFixed(4)
     await ElMessageBox.confirm(
-      '采购编号 ' + props.batchNumber + '，共 ' + command.length + ' 张订单，含税 ' + amount +
+      (selected.length === 1 ? selected[0].supplierName + ' · ' + selected[0].number : '采购编号 ' + props.batchNumber) +
+      '，共 ' + command.length + ' 张订单，含税 ' + amount +
       ' 元。' + (audit ? '通过后可按实际到货数量收货，不会直接入库或付款。' : '提交后进入待审核列表。'),
       '确认' + action, { confirmButtonText: '确认' + action, cancelButtonText: '返回核对' }
     )
@@ -155,7 +164,7 @@ async function runBatch(audit: boolean) {
       const accepted = result.data
       if (result.code !== 10000 || accepted?.length !== ids.length ||
         !ids.every(id => accepted.includes(id))) throw new Error(result.message || '请查询订单确认审核结果')
-      approved.value = true
+      selected.forEach(o => { o.approved = true })
     } else {
       const result = await PurchaseOrderAPI.submitBatch(command)
       const submitted = result.data
@@ -173,21 +182,41 @@ async function runBatch(audit: boolean) {
   }
 }
 
+function closeReceipt() {
+  receiptId.value = ''
+  void refresh()
+}
+watch(detailVisible, (open, previous) => {
+  if (previous && !open) void refresh()
+})
+let sequence = 0
 // Never attach a fresh version to the old preview after an edit in another page.
 async function refresh() {
+  const request = ++sequence
   checking.value = true
   try {
     const result = await PurchaseOrderAPI.getPurchaseOrderList({number:props.batchNumber, pageIndex:1, pageSize:200})
     const current = new Map(result.data?.rows?.map(row => [String(row.id),row]))
-    stale.value = result.code !== 10000 || items.value.some(o => {
-      const row = current.get(o.id)
-      return !row || row.number !== o.number ||
-        (approved.value ? row.examineName !== '已审核' : row.version !== o.version)
-    })
+    if (request !== sequence) return
+    for (const order of items.value) {
+      const row = current.get(order.id)
+      order.stale = true
+      if (result.code !== 10000 || !row || row.number !== order.number) continue
+      if (row.examineName === '已审核') {
+        order.approved = true
+        order.closed = ['2','3'].includes(String(row.state))
+        order.delivery = ({'0':'待收货', '1':'部分收货', '2':'已全部入库', '3':'已关闭'} as Record<string,string>)[String(row.state)] || '已审核'
+        order.stale = false
+      } else if (!order.approved && row.version && row.version === order.version &&
+          (row.examineName === '未审核' || row.examineName === '待审核')) {
+        order.submitted = row.examineName === '待审核'
+        order.stale = false
+      }
+    }
   } catch {
-    stale.value = true
+    if (request === sequence) items.value.forEach(o => { o.stale = true })
   } finally {
-    checking.value = false
+    if (request === sequence) checking.value = false
   }
 }
 usePageRevisit(refresh)
