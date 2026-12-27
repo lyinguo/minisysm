@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import ElementPlus from 'element-plus'
+import ElementPlus, { ElMessageBox } from 'element-plus'
 import { flushPromises, mount } from '@vue/test-utils'
 import InvoiceDialog from './InvoiceDialog.vue'
 
@@ -30,13 +30,28 @@ describe('购销发票自动编号', () => {
     const field = document.querySelector('.auto-number')!
     expect(field.textContent).toContain('自动生成')
     expect(field.querySelector('input')).toBeNull()
-    document.querySelector<HTMLButtonElement>('.el-dialog__footer button')!.click()
+    await view.get('.invoice-editor .detail-heading button').trigger('click')
     await flushPromises()
+    expect(view.emitted('update:visible')).toEqual([[false]])
     expect(add).not.toHaveBeenCalled()
   })
 
+  it('keeps edited fields when the user cancels leaving', async () => {
+    const confirm = vi.spyOn(ElMessageBox, 'confirm').mockRejectedValueOnce('cancel')
+    try {
+      const remark = view.get('textarea')
+      await remark.setValue('未登记备注')
+      await view.get('.detail-heading button').trigger('click')
+      await flushPromises()
+      expect(confirm).toHaveBeenCalledTimes(1)
+      expect(view.emitted('update:visible')).toBeUndefined()
+      expect(remark.element.value).toBe('未登记备注')
+      expect(add).not.toHaveBeenCalled()
+    } finally { confirm.mockRestore() }
+  })
+
   it('submits both amounts once and displays only the number returned by the service', async () => {
-    const submit = document.querySelector<HTMLButtonElement>('.el-dialog__footer button.el-button--primary')!
+    const submit = document.querySelector<HTMLButtonElement>('.invoice-editor .detail-actions button.el-button--primary')!
     submit.click()
     submit.click()
     await flushPromises()

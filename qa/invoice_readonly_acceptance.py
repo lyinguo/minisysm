@@ -1,7 +1,7 @@
 """Read-only development-site check. Only authentication may use POST. No invoice contents logged."""
 from urllib.parse import urlsplit
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 from navigation_browser_acceptance import ROOT, sign_in
 
@@ -40,7 +40,11 @@ def check_report(page):
         page.set_viewport_size({'width': width, 'height': 810})
         page.wait_for_timeout(350)
         report.get_by_role('button', name='详情', exact=True).first.click()
-        dialog = page.locator('.invoice-readonly:visible')
+        dialog = page.locator('.document-panel.invoice-readonly:visible')
+        expect(dialog).to_be_visible()
+        expect(report).to_be_hidden()
+        if width > 1000:
+            expect(page.locator('.sidebar-menu')).to_be_visible()
         dialog.get_by_text('只读', exact=True).wait_for()
         assert dialog.locator('input, textarea, select').count() == 0
         assert not dialog.get_by_role('button', name='开票', exact=True).count()
@@ -52,8 +56,10 @@ def check_report(page):
         expected_file = '无' if str(record.get('file') or '').strip() in ('', '0', '[]', 'null') else '有附件'
         assert values['开票附件'] == expected_file
         assert dialog.evaluate('el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth')
-        dialog.get_by_role('button', name='关闭详情').click()
+        dialog.get_by_role('button', name='关闭', exact=True).click()
         dialog.wait_for(state='hidden')
+        expect(report).to_be_visible()
+        assert urlsplit(page.url).path == '/purchase-sales-invoice-report'
     assert not denied and not errors
     print('PASS invoice report matches GET result, read-only details, desktop and phone, no business writes')
 

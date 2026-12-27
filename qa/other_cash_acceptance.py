@@ -177,9 +177,14 @@ def verify_ui(suite, results):
             for forbidden in ('编辑', '删除', '审核', '批量审核', '保存'):
                 assert report.get_by_role('button', name=forbidden, exact=True).count() == 0
             report.get_by_text('详情', exact=True).first.click()
-            expect(page.locator('dl.cash-info')).to_contain_text(number)
-            page.keyboard.press('Escape')
-            page.locator('dl.cash-info').wait_for(state='hidden')
+            detail = page.locator('.document-panel.cash-detail:visible')
+            expect(detail.locator('dl.cash-info')).to_contain_text(number)
+            expect(report).to_be_hidden()
+            expect(page.locator('.sidebar-menu')).to_be_visible()
+            detail.get_by_role('button', name='关闭', exact=True).click()
+            expect(report).to_be_visible()
+            expect(report).to_contain_text(number)
+            assert page.url == url + '-report' and len(page.context.pages) == 1
             download(report.get_by_text('导出本页', exact=True), number)
             print(key, 'PASS preview total, reset and cancel, QA register, details and both exports')
         assert not errors, errors

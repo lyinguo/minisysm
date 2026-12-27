@@ -193,18 +193,24 @@ def browser(s):
                 search.press('Enter')
             row=register.locator('.el-table__row').filter(has_text=number)
             row.get_by_text('查看明细' if transfer else '详情',exact=True).click()
-            expect(panel).to_contain_text(number)
+            detail = page.locator('.document-panel.transfer-detail:visible' if transfer else '.document-panel.cash-detail:visible')
+            expect(detail.locator('.cash-review')).to_contain_text(number)
+            expect(register).to_be_hidden()
+            expect(page.locator('.sidebar-menu')).to_be_visible()
+            assert page.url.endswith('/'+url+'-report') and len(page.context.pages)==1
             panel.get_by_text('反审核',exact=True).click()
             with page.expect_response('**/cash-review*') as reversal:
                 page.locator('.el-message-box:visible').get_by_text('确认反审核',exact=True).click()
             assert reversal.value.json()['code']==10000
             verify(False)
             expect(panel).to_have_count(0)
+            expect(register).to_be_visible()
             row.get_by_text('查看明细' if transfer else '详情',exact=True).click()
             panel.get_by_text('删除草稿',exact=True).click()
             with page.expect_response('**/cash-discard*') as deleted:
                 page.locator('.el-message-box:visible').get_by_text('确认删除',exact=True).click()
             assert deleted.value.json()['code']==10000
+            expect(register).to_be_visible()
             expect(row).to_have_count(0)
             assert sql(s.state,'SELECT COUNT(*) FROM '+table+' WHERE id='+literal(doc))=='0'
             assert s.balance('account',source)==100 and s.balance('account',dest)==40

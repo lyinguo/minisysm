@@ -1,14 +1,7 @@
 <template>
-  <el-dialog
-    :model-value="visible"
-    @update:model-value="handleDialogUpdate"
-    title="登记购销发票"
-    width="min(620px, 94vw)"
-    :show-close="!loading"
-    :close-on-press-escape="!loading"
-    :close-on-click-modal="false"
-  >
-    <el-form :model="form" label-width="100px" ref="formRef" :rules="rules">
+  <DocumentPanel v-if="visible" class="invoice-editor" title="登记购销发票"
+    back="返回待开票单据" :busy="loading" :dirty="dirty" @close="handleClose">
+    <el-form :disabled="loading" :model="form" label-width="100px" ref="formRef" :rules="rules">
       <el-form-item label="发票号码">
         <div class="auto-number">
           <strong>保存成功后自动生成</strong>
@@ -42,6 +35,7 @@
           action="#"
           :auto-upload="false"
           :on-change="handleFileChange"
+          :on-remove="handleFileRemove"
           :file-list="fileList"
         >
           <el-button type="primary">点击上传</el-button>
@@ -51,17 +45,17 @@
         <el-input v-model="form.remark" type="textarea" :rows="3" placeholder="可填写外部票号或其他备注" maxlength="256" />
       </el-form-item>
     </el-form>
-    <template #footer>
-      <el-button :disabled="loading" @click="handleClose">取消</el-button>
+    <template #actions>
       <el-button type="primary" @click="handleConfirm" :loading="loading">确认登记</el-button>
     </template>
-  </el-dialog>
+  </DocumentPanel>
 </template>
 
 <script setup lang="ts">
 import { ref, reactive, watch, computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { UploadFile } from 'element-plus'
+import DocumentPanel from '@/components/trade/DocumentPanel.vue'
 import { TradeInvoiceAPI } from '@/apis/finance/otherDocuments'
 
 interface InvoiceForm {
@@ -103,9 +97,10 @@ const rules = {
   invoiceTitle: [{ required: true, message: '请输入发票抬头', trigger: 'blur' }]
 }
 
-const handleDialogUpdate = (value: boolean) => {
-  emit('update:visible', value)
-}
+const clean = ref('')
+const snapshot = () => JSON.stringify([form.invoiceDate, form.invoiceTitle, form.remark,
+  form.attachment?.name, lines.value.map(line => line.amount)])
+const dirty = computed(() => clean.value !== snapshot())
 
 watch(
   () => props.visible,
@@ -121,12 +116,18 @@ watch(
       form.invoiceTitle = first && ['sell', 'sre'].includes(first.typeCode) ? first.contactUnit : ''
       form.remark = ''
       fileList.value = []
+      clean.value = snapshot()
     }
-  }
+  },
+  { immediate: true }
 )
 
 const handleFileChange = (file: UploadFile) => {
   form.attachment = file.raw
+}
+
+const handleFileRemove = (_file: UploadFile, files: UploadFile[]) => {
+  form.attachment = files[files.length - 1]?.raw
 }
 
 const handleClose = () => {
@@ -171,6 +172,7 @@ const handleConfirm = async () => {
 </script>
 
 <style scoped>
+.invoice-editor .el-form { max-width: 760px; margin: 20px auto; }
 .auto-number, .amounts { display: grid; width: 100%; gap: 6px; line-height: 1.6; }
 .auto-number { padding: 10px 14px; border-radius: 8px; color: #09675e; background: #ecf8f5; }
 .auto-number span, small { display: block; color: #52677d; font-size: 13px; }

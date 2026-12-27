@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useDocumentNavigation } from '@/composables/useDocumentNavigation'
 import { useRouter } from 'vue-router'
 import { ArrowRight } from '@element-plus/icons-vue'
 import { useHttp } from '@/plugins/http'
@@ -9,6 +10,7 @@ import { taskAction, type Result } from './taskTarget'
 
 const props = defineProps<{ entries: NavigationEntry[] }>()
 const router = useRouter()
+const openDocument = useDocumentNavigation()
 const http = useHttp()
 const result = ref<Result>()
 const failed = ref(false)
@@ -57,7 +59,7 @@ usePageRevisit(refresh)
         <span class="number">{{ row.code }}</span>
         <span v-if="result.admin" class="owner" :title="row.ownerName">{{ row.ownerName }}</span>
         <span class="stage">{{ row.stage }}</span>
-        <el-button type="primary" plain @click="router.push(action.target)">{{ action.label }}</el-button>
+        <el-button type="primary" plain @click="openDocument(action.target, refresh)">{{ action.label }}</el-button>
       </li>
     </ul>
   </section>

@@ -22,7 +22,7 @@
       <el-button type="danger" plain :disabled="!id || checked || audited || busy" @click="remove"
         >删除草稿</el-button
       >
-      <el-button @click="router.push({ name: 'WarehouseOtherInboundReport' })">入库报表</el-button>
+      <el-button @click="openDocument({ name: 'WarehouseOtherInboundReport' })">入库报表</el-button>
       <InboundFiles :disabled="busy" @saved="loadList" @open="open" />
       <el-button :disabled="!id || busy" @click="exportFile(false)">导出此单汇总</el-button>
       <el-button :disabled="!id || busy" @click="exportFile(true)">导出此单明细</el-button>
@@ -191,7 +191,8 @@
 <script setup lang="ts">
 import { generateBillNumber } from '@/utils/billNumber'
 import { computed, onMounted, reactive, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { useDocumentNavigation } from '@/composables/useDocumentNavigation'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useHttp } from '@/plugins/http'
 import OperationPopTable from '@/components/operationpoptable/OperationPopTable.vue'
@@ -217,9 +218,9 @@ const id = ref(''),
   picker = ref(false),
   page = ref(1),
   count = ref(0)
-let original = ''
+const original = ref('')
 const signature = () => JSON.stringify([header, items.value, costs.value])
-const dirty = computed(() => signature() !== original),
+const dirty = computed(() => signature() !== original.value),
   audited = computed(() => Number(header.examine) === 1),
   checked = computed(() => Number(header.check) === 1)
 const locked = computed(
@@ -267,7 +268,7 @@ function reset() {
   items.value = []
   costs.value = []
   frameName.value = ''
-  original = signature()
+  original.value = signature()
   error.value = ''
 }
 async function options() {
@@ -288,6 +289,18 @@ async function loadList() {
   } finally {
     listLoading.value = false
   }
+}
+const openDocument = useDocumentNavigation()
+if (openDocument.embedded) {
+  onBeforeRouteLeave(async () => {
+    if (busy.value) return false
+    try {
+      await discard()
+      return !busy.value
+    } catch {
+      return false
+    }
+  })
 }
 async function discard() {
   if (dirty.value)
@@ -353,7 +366,7 @@ async function reload() {
       serialText: JSON.parse(item.serial || '[]').join('\n')
     }
   })
-  original = signature()
+  original.value = signature()
   try {
     await options()
   } catch (e) {

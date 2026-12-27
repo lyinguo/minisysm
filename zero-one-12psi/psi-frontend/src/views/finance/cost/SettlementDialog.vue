@@ -1,11 +1,8 @@
 <template>
-  <el-dialog
-    v-model="innerVisible"
-    fullscreen
-    :close-on-click-modal="false"
-    class="sb-detail-dialog"
-    title="结算"
-  >
+  <DocumentPanel v-if="visible" class="sb-detail-dialog" title="费用结算预览"
+    back="返回购销费用" :dirty="dirty" @close="emit('update:visible', false)">
+    <el-alert type="info" :closable="false" show-icon
+      title="这里只能预览示例单据和检查必填项，不保存记录，也不会扣款。" />
     <!-- 顶部工具栏 -->
     <div class="toolbar">
       <div class="left">
@@ -250,25 +247,6 @@
             </el-select>
           </el-form-item>
 
-          <!-- 单据附件 -->
-          <el-form-item label="单据附件">
-            <el-upload
-              class="upload-demo"
-              action="/api/upload"
-              :on-preview="handlePreview"
-              :on-remove="handleRemove"
-              :before-remove="beforeRemove"
-              :limit="3"
-              :on-exceed="handleExceed"
-              :file-list="fileList"
-            >
-              <el-button type="primary">点击上传</el-button>
-              <template #tip>
-                <div class="el-upload__tip">最多上传3个文件，且单个文件不超过5MB</div>
-              </template>
-            </el-upload>
-          </el-form-item>
-
           <!-- 备注信息 -->
           <el-form-item label="备注信息">
             <el-input
@@ -283,11 +261,8 @@
       </div>
     </div>
 
-    <template #footer>
-      <div class="dialog-footer">
-        <el-button @click="innerVisible = false">关闭</el-button>
-        <el-button type="primary" @click="save">保存</el-button>
-      </div>
+    <template #actions>
+      <el-button type="primary" @click="checkFields">检查必填项</el-button>
     </template>
 
     <!-- 供应商搜索弹窗 -->
@@ -304,14 +279,14 @@
       </template>
     </el-dialog>
 
-  </el-dialog>
+  </DocumentPanel>
 </template>
 
 <script setup lang="ts">
+import DocumentPanel from '@/components/trade/DocumentPanel.vue'
 import { generateBillNumber } from '@/utils/billNumber'
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-import { ref, reactive, computed, watch, onMounted, nextTick } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ref, reactive, computed, watch, onMounted } from 'vue'
+import { ElMessage } from 'element-plus'
 import { Search, Setting, Delete, Plus } from '@element-plus/icons-vue'
 
 // 导入搜索组件
@@ -338,7 +313,6 @@ interface DocumentFormFields {
   settlementAccount: string
   relatedPersonId: string
   relatedPerson: string
-  documentAttachment: string
   remarks: string
 }
 
@@ -348,13 +322,7 @@ interface Props {
   selectedRecords?: any[]
 }
 const props = defineProps<Props>()
-const emit = defineEmits(['update:visible', 'save', 'settlement-success'])
-
-/* v-model:visible */
-const innerVisible = computed({
-  get: () => props.visible,
-  set: (v) => emit('update:visible', v)
-})
+const emit = defineEmits(['update:visible'])
 
 /* 头部表单数据 */
 const header = reactive({
@@ -385,7 +353,6 @@ const documentFormData = reactive<DocumentFormFields>({
   settlementAccount: '',
   relatedPersonId: '',
   relatedPerson: '',
-  documentAttachment: '',
   remarks: ''
 })
 
@@ -440,31 +407,6 @@ const formRules = {
   ],
   settlementAccountId: [{ required: true, message: '请选择结算账户', trigger: 'change' }],
   relatedPersonId: [{ required: true, message: '请选择关联人员', trigger: 'change' }]
-}
-
-// 文件上传相关
-const fileList = ref([])
-
-const handleRemove = (file: any, uploadFiles: any) => {
-  console.log(file, uploadFiles)
-}
-
-const handlePreview = (uploadFile: any) => {
-  console.log(uploadFile)
-}
-
-const handleExceed = (files: any, uploadFiles: any) => {
-  ElMessage.warning(
-    `当前限制选择 3 个文件，本次选择了 ${files.length} 个文件，共选择了 ${files.length + uploadFiles.length} 个文件`
-  )
-}
-
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-const beforeRemove = (uploadFile: any, uploadFiles: any) => {
-  return ElMessageBox.confirm(`确定移除 ${uploadFile.name}？`).then(
-    () => true,
-    () => false
-  )
 }
 
 // ====== 弹窗控制 ======
@@ -603,8 +545,7 @@ watch(
 )
 
 // ====== 按钮功能 ======
-/* 保存 */
-const save = async () => {
+const checkFields = async () => {
   // 验证表单
   if (!documentFormRef.value) return
 
@@ -614,20 +555,7 @@ const save = async () => {
     return
   }
 
-  // 构建结算数据
-  const settlementData = {
-    header,
-    supplier: formData.supplier,
-    tableData: tableData.value,
-    footer: documentFormData
-  }
-
-  // 发送结算成功事件
-  emit('settlement-success', settlementData)
-  emit('save', settlementData)
-
-  ElMessage.success('结算成功')
-  innerVisible.value = false
+  ElMessage.success('必填项检查通过，本次仅预览，未产生结算记录。')
 }
 
 // 监听选中的记录变化，填充数据
@@ -654,63 +582,19 @@ watch(
   { immediate: true }
 )
 
-watch(innerVisible, (visible) => {
-  if (visible) {
-    loadMasterData()
-  }
-})
+const snapshot = () => JSON.stringify([header, formData, tableData.value, documentFormData])
+const clean = ref(snapshot())
+const dirty = computed(() => snapshot() !== clean.value)
 
 onMounted(() => {
   recalculateTotals()
+  clean.value = snapshot()
   loadMasterData()
 })
 </script>
 
 <style scoped>
-/* 按钮图标黑白化风格 */
-:deep(.el-button) {
-  color: #333;
-}
-
-:deep(.el-button:hover) {
-  color: #000;
-  background-color: #f5f5f5;
-}
-
-:deep(.el-icon svg) {
-  width: 16px;
-  height: 16px;
-  fill: currentColor;
-}
-
-:deep(.el-button.is-text.el-button--danger) {
-  color: #333;
-}
-:deep(.el-button.is-text.el-button--danger:hover) {
-  color: #000;
-  background-color: #f5f5f5;
-}
-:deep(.el-button.is-text) {
-  border: none;
-  box-shadow: none;
-  padding: 4px;
-  color: #444;
-}
-
-:deep(.el-button.is-text:hover) {
-  background-color: #eee;
-}
-
-/* ===== 弹窗整体布局 ===== */
-.sb-detail-dialog :deep(.el-dialog__body) {
-  display: flex;
-  flex-direction: column;
-  height: 100vh;
-  padding: 0 16px;
-  box-sizing: border-box;
-}
-
-/* 顶部工具栏固定 */
+/* 顶部工具栏 */
 .toolbar {
   display: flex;
   justify-content: space-between;
@@ -721,6 +605,7 @@ onMounted(() => {
 }
 .toolbar .left {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
 }
@@ -811,9 +696,6 @@ onMounted(() => {
   margin-bottom: 0;
 }
 
-.upload-demo {
-  width: 200px;
-}
 
 /* 可编辑单元格 */
 .editable-cell {
@@ -831,14 +713,6 @@ onMounted(() => {
 
 :deep(.el-select) {
   width: 100%;
-}
-
-/* 底部按钮 */
-.dialog-footer {
-  display: flex;
-  justify-content: flex-end;
-  padding: 10px 0;
-  gap: 10px;
 }
 
 .option-row {

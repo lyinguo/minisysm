@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DocumentPanel from '@/components/trade/DocumentPanel.vue'
 import { onMounted, ref, shallowRef } from 'vue'
 import { ElMessage } from 'element-plus'
 import { WriteoffAPI } from '@/apis/finance'
@@ -102,51 +103,55 @@ usePageRevisit(() => load(current.value))
 </script>
 
 <template>
-  <section class="writeoff-report">
-    <p>这里按明细行显示独立核销记录，同一单号可能有多行。收付款时的核销结果请到对应的收款单或付款单核对。</p>
-    <div class="toolbar">
-      <QuickLookup v-model="filters.number" label="单据编号" @search="search" @reset="reset" />
-      <el-button :aria-expanded="advanced" @click="advanced = !advanced">{{ advanced ? '收起筛选' : '更多筛选' }}</el-button>
-      <el-button :loading="exporting" :disabled="busy || !rows.length" @click="download">导出本页</el-button>
-      <el-button :disabled="busy" @click="load(current)">刷新</el-button>
-    </div>
-    <div v-if="advanced" class="conditions filter-panel">
-      <label>日期范围<el-date-picker v-model="filters.dates" type="daterange" value-format="YYYY-MM-DD"
-        start-placeholder="开始日期" end-placeholder="结束日期" clearable /></label>
-      <label>原单状态<el-select v-model="filters.examine" clearable placeholder="全部状态">
-        <el-option label="未审核" :value="0" /><el-option label="已审核" :value="1" />
-      </el-select></label>
-      <label>核销类型<el-select v-model="filters.type" clearable placeholder="全部类型">
-        <el-option v-for="(type,i) in types" :key="type" :value="i" :label="type" />
-      </el-select></label>
-      <label>客户<el-input v-model="filters.customer" clearable placeholder="输入客户" @keyup.enter="search" /></label>
-      <label>供应商<el-input v-model="filters.supplier" clearable placeholder="输入供应商" @keyup.enter="search" /></label>
-      <label>经办人<el-input v-model="filters.people" clearable placeholder="输入经办人" @keyup.enter="search" /></label>
-      <label>制单人<el-input v-model="filters.user" clearable placeholder="输入制单人" @keyup.enter="search" /></label>
-      <label>备注<el-input v-model="filters.data" clearable placeholder="输入备注关键词" @keyup.enter="search" /></label>
-      <el-button type="primary" @click="search">应用筛选</el-button>
-    </div>
-    <el-alert v-if="failed" type="error" title="核销记录读取失败，请刷新重试" :closable="false" />
-    <el-table v-else v-loading="busy" :data="rows" stripe empty-text="没有符合条件的核销记录" max-height="560">
-      <el-table-column v-for="[key,label] in fields" :key="key" :label="label" :align="key === 'money' ? 'right' : 'left'"
-        :min-width="key === 'number' ? 235 : 135">
-        <template #default="{ row }">
-          <el-button v-if="key === 'number'" link type="primary" @click="view(row)">{{ display(row,key) }}</el-button>
-          <span v-else>{{ display(row,key) }}</span>
-        </template>
-      </el-table-column>
-    </el-table>
-    <el-pagination v-if="total" :current-page="current" :page-size="size" :page-sizes="[15,30,60,100]"
-      :total="total" layout="total, sizes, prev, pager, next" @current-change="load" @size-change="size = $event; load(1)" />
-    <el-dialog v-model="open" title="核销明细 · 只读" width="min(94vw, 620px)" append-to-body>
+  <div class="register-page">
+    <section v-show="!open" class="writeoff-report">
+      <p>这里按明细行显示独立核销记录，同一单号可能有多行。收付款时的核销结果请到对应的收款单或付款单核对。</p>
+      <div class="toolbar">
+        <QuickLookup v-model="filters.number" label="单据编号" @search="search" @reset="reset" />
+        <el-button :aria-expanded="advanced" @click="advanced = !advanced">{{ advanced ? '收起筛选' : '更多筛选' }}</el-button>
+        <el-button :loading="exporting" :disabled="busy || !rows.length" @click="download">导出本页</el-button>
+        <el-button :disabled="busy" @click="load(current)">刷新</el-button>
+      </div>
+      <div v-if="advanced" class="conditions filter-panel">
+        <label>日期范围<el-date-picker v-model="filters.dates" type="daterange" value-format="YYYY-MM-DD"
+          start-placeholder="开始日期" end-placeholder="结束日期" clearable /></label>
+        <label>原单状态<el-select v-model="filters.examine" clearable placeholder="全部状态">
+          <el-option label="未审核" :value="0" /><el-option label="已审核" :value="1" />
+        </el-select></label>
+        <label>核销类型<el-select v-model="filters.type" clearable placeholder="全部类型">
+          <el-option v-for="(type,i) in types" :key="type" :value="i" :label="type" />
+        </el-select></label>
+        <label>客户<el-input v-model="filters.customer" clearable placeholder="输入客户" @keyup.enter="search" /></label>
+        <label>供应商<el-input v-model="filters.supplier" clearable placeholder="输入供应商" @keyup.enter="search" /></label>
+        <label>经办人<el-input v-model="filters.people" clearable placeholder="输入经办人" @keyup.enter="search" /></label>
+        <label>制单人<el-input v-model="filters.user" clearable placeholder="输入制单人" @keyup.enter="search" /></label>
+        <label>备注<el-input v-model="filters.data" clearable placeholder="输入备注关键词" @keyup.enter="search" /></label>
+        <el-button type="primary" @click="search">应用筛选</el-button>
+      </div>
+      <el-alert v-if="failed" type="error" title="核销记录读取失败，请刷新重试" :closable="false" />
+      <el-table v-else v-loading="busy" :data="rows" stripe empty-text="没有符合条件的核销记录" max-height="560">
+        <el-table-column v-for="[key,label] in fields" :key="key" :label="label" :align="key === 'money' ? 'right' : 'left'"
+          :min-width="key === 'number' ? 235 : 135">
+          <template #default="{ row }">
+            <el-button v-if="key === 'number'" link type="primary" @click="view(row)">{{ display(row,key) }}</el-button>
+            <span v-else>{{ display(row,key) }}</span>
+          </template>
+        </el-table-column>
+      </el-table>
+      <el-pagination v-if="total" :current-page="current" :page-size="size" :page-sizes="[15,30,60,100]"
+        :total="total" layout="total, sizes, prev, pager, next" @current-change="load" @size-change="size = $event; load(1)" />
+    </section>
+    <DocumentPanel v-if="open" class="writeoff-detail" title="核销明细 · 只读"
+      back="返回核销记录" @close="open = false">
       <el-descriptions v-if="detail" :column="1" border>
         <el-descriptions-item v-for="[key,label] in fields" :key="key" :label="label">{{ display(detail,key) }}</el-descriptions-item>
       </el-descriptions>
-    </el-dialog>
-  </section>
+    </DocumentPanel>
+  </div>
 </template>
 
 <style scoped>
+.register-page { height: 100%; min-width: 0; }
 .writeoff-report { padding: 18px; border-radius: 12px; background: var(--el-bg-color); overflow: auto; }
 p { margin: 0 0 16px; line-height: 1.7; color: var(--el-text-color-regular); }
 .toolbar, .conditions { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 14px; }

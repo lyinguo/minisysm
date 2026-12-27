@@ -155,7 +155,7 @@ describe('warehouse document actions', () => {
   it('saves before auditing and passes the latest document version', async () => {
     const wrapper = await open()
     try {
-      const inputs = document.querySelectorAll('.el-dialog .el-input__inner')
+      const inputs = document.querySelectorAll('.warehouse-document-detail .el-input__inner')
       const number = inputs[0] as HTMLInputElement
       number.value = 'IN002'
       number.dispatchEvent(new Event('input', { bubbles: true }))
@@ -179,7 +179,7 @@ describe('warehouse document actions', () => {
     mocks.put.mockRejectedValueOnce(new Error('单据已被其他操作修改'))
     const wrapper = await open()
     try {
-      const number = document.querySelector('.el-dialog .el-input__inner') as HTMLInputElement
+      const number = document.querySelector('.warehouse-document-detail .el-input__inner') as HTMLInputElement
       number.value = 'IN002'
       number.dispatchEvent(new Event('input', { bubbles: true }))
       await flushPromises()

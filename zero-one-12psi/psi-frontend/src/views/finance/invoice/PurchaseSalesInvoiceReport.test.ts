@@ -40,6 +40,11 @@ describe('购销发票报表', () => {
     expect(detail.textContent).toContain('原单开票状态已开票')
     expect(detail.textContent).toContain('开票附件无')
     expect(detail.querySelector('input, textarea')).toBeNull()
+    expect(view.get('.invoice-report-container').isVisible()).toBe(false)
+    await view.get('.invoice-readonly .detail-heading button').trigger('click')
+    await flushPromises()
+    expect(view.find('.invoice-readonly').exists()).toBe(false)
+    expect(view.get('.invoice-report-container').isVisible()).toBe(true)
     expect(report).toHaveBeenCalledTimes(1)
   })
   it('sends invoice query keys used by the service and does not treat a name as an ID', async () => {

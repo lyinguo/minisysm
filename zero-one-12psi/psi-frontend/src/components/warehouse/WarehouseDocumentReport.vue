@@ -1,5 +1,6 @@
 <template>
   <section class="warehouse-document-report">
+    <div v-show="!visible">
     <div class="toolbar" role="search">
       <el-input
         v-model="number"
@@ -46,12 +47,10 @@
       layout="total,prev,pager,next"
       @current-change="loadList"
     />
-    <el-dialog
-      v-model="visible"
-      :title="title + '详情'"
-      width="92%"
-      destroy-on-close
-      :close-on-click-modal="false"
+    </div>
+    <DocumentPanel v-if="visible" class="warehouse-document-detail"
+      :title="title.replace(/报表$/, '') + '详情'" back="返回单据列表"
+      :busy="busy" :dirty="!!draft && content() !== original" @close="closeDetail"
     >
       <div v-loading="detailLoading">
         <template v-if="draft">
@@ -161,8 +160,7 @@
           <p>未审核时为预计成本；审核后以实际收发流水为准。费用和商品资料保持原值。</p>
         </template>
       </div>
-      <template #footer>
-        <el-button :disabled="busy" @click="visible = false">关闭</el-button>
+      <template #actions>
         <el-button v-if="draft && !audited && !checked" type="primary" :loading="busy" @click="save"
           >保存</el-button
         >
@@ -173,11 +171,12 @@
           >反审核</el-button
         >
       </template>
-    </el-dialog>
+    </DocumentPanel>
   </section>
 </template>
 
 <script setup lang="ts">
+import DocumentPanel from '@/components/trade/DocumentPanel.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useHttp } from '@/plugins/http'
@@ -206,7 +205,7 @@ const detailLoading = ref(false)
 const audited = computed(() => Number(draft.value?.header.examine) === 1)
 const checked = computed(() => props.kind !== 'swap' && Number(draft.value?.header.check) === 1)
 const editingLocked = computed(() => audited.value || checked.value || busy.value)
-let original = ''
+const original = ref('')
 function content() {
   return JSON.stringify([draft.value?.header, draft.value?.items])
 }
@@ -270,7 +269,13 @@ function applyDetail(data: Detail) {
     if (item.storehouse != null) item.storehouse = String(item.storehouse)
   })
   draft.value = data
-  original = content()
+  original.value = content()
+}
+function closeDetail() {
+  detailRequestId++
+  visible.value = false
+  detailLoading.value = false
+  draft.value = null
 }
 async function openDetail(id: string) {
   const seq = ++detailRequestId
@@ -281,7 +286,10 @@ async function openDetail(id: string) {
     const data = unwrap(await http.get<Detail>(`${base}/${encodeURIComponent(id)}`))
     if (active && seq === detailRequestId) applyDetail(data)
   } catch (error) {
-    fail(error)
+    if (active && seq === detailRequestId) {
+      closeDetail()
+      fail(error)
+    }
   } finally {
     if (active && seq === detailRequestId) detailLoading.value = false
   }
@@ -323,7 +331,7 @@ async function audit(target: 0 | 1) {
       '确认操作',
       { type: 'warning' }
     )
-    if (target === 1 && content() !== original) await persist()
+    if (target === 1 && content() !== original.value) await persist()
     const id = encodeURIComponent(String(draft.value!.header.id))
     const data = unwrap(
       await http.post<Detail>(`${base}/${id}/audit`, { target, version: draft.value!.version })

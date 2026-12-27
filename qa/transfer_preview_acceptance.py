@@ -122,13 +122,22 @@ def browser_check(s, payload):
         register.locator('.quick-lookup input').press('Enter')
         row = register.locator('.el-table__row').filter(has_text=payload['number'])
         row.get_by_text('查看明细', exact=True).click()
-        cells = page.locator('.transfer-lines .el-table__row td')
+        detail = page.locator('.document-panel.transfer-detail:visible')
+        expect(detail).to_be_visible()
+        expect(register).to_be_hidden()
+        expect(page.locator('.sidebar-menu')).to_be_visible()
+        cells = detail.locator('.transfer-lines .el-table__row td')
         expect(cells.nth(0)).to_contain_text('QA Purchase Posting Account')
         expect(cells.nth(1)).to_contain_text('QA Transfer Destination')
         expect(cells.nth(2)).to_contain_text('17')
         expect(page.locator('.cash-review:visible')).to_contain_text('待审核')
         for label in ('保存', '审核', '反审核', '删除'):
             assert page.get_by_role('button', name=label, exact=True).count() == 0
+        detail.get_by_role('button', name='返回转账单列表', exact=True).click()
+        expect(register).to_be_visible()
+        expect(register.locator('.quick-lookup input')).to_have_value(payload['number'])
+        expect(row).to_be_visible()
+        assert page.url.endswith('/transfer-account-report') and len(page.context.pages) == 1
         assert not errors, errors
         browser.close()
     assert snapshot(s, payload) == before

@@ -1,91 +1,92 @@
 <template>
-  <div class="invoice-report-container">
-    <!-- 顶部操作栏 -->
-    <div class="header-actions">
-      <div class="left-actions">
-        <GoodSearch v-model="searchFormData" :config="searchConfig" @search="handleSearch" />
+  <div>
+    <div v-show="!showInvoiceDialog" class="invoice-report-container">
+      <!-- 顶部操作栏 -->
+      <div class="header-actions">
+        <div class="left-actions">
+          <GoodSearch v-model="searchFormData" :config="searchConfig" @search="handleSearch" />
+        </div>
+
+        <div class="right-actions">
+          <el-button type="primary" :disabled="loading || partial || !filteredTableData.length" @click="handleExport" class="action-btn">
+            <el-icon><Download /></el-icon>
+            导出查询结果
+          </el-button>
+          <el-button type="info" @click="handleRefresh" class="action-btn">
+            <el-icon><Refresh /></el-icon>
+            刷新
+          </el-button>
+        </div>
       </div>
 
-      <div class="right-actions">
-        <el-button type="primary" :disabled="loading || partial || !filteredTableData.length" @click="handleExport" class="action-btn">
-          <el-icon><Download /></el-icon>
-          导出查询结果
-        </el-button>
-        <el-button type="info" @click="handleRefresh" class="action-btn">
-          <el-icon><Refresh /></el-icon>
-          刷新
-        </el-button>
-      </div>
-    </div>
-
-    <el-alert v-if="partial" title="当前只显示部分记录，请缩小日期或单号范围后再导出。合计仅含已加载的记录。"
-      type="warning" :closable="false" show-icon />
-    <!-- 表格主区域 -->
-    <div class="table-main-container">
-      <el-table
-        :data="pagedTableData"
-        style="width: 100%; height: 100%"
-        v-loading="loading"
-        border
-      >
-        <el-table-column prop="invoiceNumber" label="发票号码" min-width="165" />
-        <el-table-column prop="invoiceTitle" label="发票抬头" min-width="166" />
-        <el-table-column prop="orderType" label="单据类型" width="120" align="center" />
-        <el-table-column prop="organization" label="所属组织" width="120" align="center" />
-        <el-table-column prop="contactUnit" label="往来单位" width="120" align="center" />
-        <el-table-column prop="billDate" label="单据时间" width="120" align="center" />
-        <el-table-column prop="billNo" label="单据编号" width="150" align="center" />
-        <el-table-column prop="billAmount" label="单据金额" width="100" align="right" />
-        <el-table-column prop="invoiceDate" label="开票时间" width="120" align="center" />
-        <el-table-column prop="invoiceAmount" label="发票金额" width="100" align="right" />
-        <el-table-column prop="invoiceStatus" label="原单开票状态" width="126" align="center" />
-        <el-table-column prop="invoiceAttachment" label="开票附件" width="100" align="center" />
-        <el-table-column
-          prop="remark"
-          label="备注信息"
-          width="150"
-          align="left"
-          show-overflow-tooltip
-        />
-
-        <!-- 操作列 -->
-        <el-table-column label="操作" width="84" fixed="right" align="center">
-          <template #default="scope">
-            <el-button type="primary" link @click="handleView(scope.row)">详情</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-    </div>
-
-    <!-- 分页和统计 -->
-    <div class="footer-container">
-      <div class="pagination-container">
-        <div class="pagination-left">
-          <el-pagination
-            v-model:current-page="currentPage"
-            v-model:page-size="pageSize"
-            :page-sizes="[10, 20, 30, 50]"
-            :total="filteredTableData.length"
-            layout="total, sizes, prev, pager, next, jumper"
-            @size-change="handleSizeChange"
-            @current-change="handleCurrentChange"
+      <el-alert v-if="partial" title="当前只显示部分记录，请缩小日期或单号范围后再导出。合计仅含已加载的记录。"
+        type="warning" :closable="false" show-icon />
+      <!-- 表格主区域 -->
+      <div class="table-main-container">
+        <el-table
+          :data="pagedTableData"
+          style="width: 100%; height: 100%"
+          v-loading="loading"
+          border
+        >
+          <el-table-column prop="invoiceNumber" label="发票号码" min-width="165" />
+          <el-table-column prop="invoiceTitle" label="发票抬头" min-width="166" />
+          <el-table-column prop="orderType" label="单据类型" width="120" align="center" />
+          <el-table-column prop="organization" label="所属组织" width="120" align="center" />
+          <el-table-column prop="contactUnit" label="往来单位" width="120" align="center" />
+          <el-table-column prop="billDate" label="单据时间" width="120" align="center" />
+          <el-table-column prop="billNo" label="单据编号" width="150" align="center" />
+          <el-table-column prop="billAmount" label="单据金额" width="100" align="right" />
+          <el-table-column prop="invoiceDate" label="开票时间" width="120" align="center" />
+          <el-table-column prop="invoiceAmount" label="发票金额" width="100" align="right" />
+          <el-table-column prop="invoiceStatus" label="原单开票状态" width="126" align="center" />
+          <el-table-column prop="invoiceAttachment" label="开票附件" width="100" align="center" />
+          <el-table-column
+            prop="remark"
+            label="备注信息"
+            width="150"
+            align="left"
+            show-overflow-tooltip
           />
-        </div>
-        <div class="amount-summary">
-          <div class="amount-item">
-            <span class="amount-label">原单金额（去重）</span>
-            <span class="amount-value">{{ formatCurrency(totalBillAmount) }}</span>
+
+          <!-- 操作列 -->
+          <el-table-column label="操作" width="84" fixed="right" align="center">
+            <template #default="scope">
+              <el-button type="primary" link @click="handleView(scope.row)">详情</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
+
+      <!-- 分页和统计 -->
+      <div class="footer-container">
+        <div class="pagination-container">
+          <div class="pagination-left">
+            <el-pagination
+              v-model:current-page="currentPage"
+              v-model:page-size="pageSize"
+              :page-sizes="[10, 20, 30, 50]"
+              :total="filteredTableData.length"
+              layout="total, sizes, prev, pager, next, jumper"
+              @size-change="handleSizeChange"
+              @current-change="handleCurrentChange"
+            />
           </div>
-          <div class="amount-item">
-            <span class="amount-label">发票总金额：</span>
-            <span class="amount-value">{{ formatCurrency(totalInvoiceAmount) }}</span>
+          <div class="amount-summary">
+            <div class="amount-item">
+              <span class="amount-label">原单金额（去重）</span>
+              <span class="amount-value">{{ formatCurrency(totalBillAmount) }}</span>
+            </div>
+            <div class="amount-item">
+              <span class="amount-label">发票总金额：</span>
+              <span class="amount-value">{{ formatCurrency(totalInvoiceAmount) }}</span>
+            </div>
           </div>
         </div>
       </div>
     </div>
-
-    <el-dialog v-model="showInvoiceDialog" title="发票详情" width="660px" class="invoice-readonly"
-      append-to-body destroy-on-close @closed="detail = undefined">
+    <DocumentPanel v-if="showInvoiceDialog" title="发票详情" class="invoice-readonly"
+      back="返回发票列表" @close="showInvoiceDialog = false; detail = undefined">
       <template v-if="detail">
         <h3>开票记录 <span>只读</span></h3>
         <dl>
@@ -106,12 +107,12 @@
           <div><dt>原单开票状态</dt><dd>{{ detail.invoiceStatus || '未知' }}</dd></div>
         </dl>
       </template>
-      <template #footer><el-button type="primary" @click="showInvoiceDialog = false">关闭详情</el-button></template>
-    </el-dialog>
+    </DocumentPanel>
   </div>
 </template>
 
 <script setup lang="ts">
+import DocumentPanel from '@/components/trade/DocumentPanel.vue'
 import { ref, computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { usePageRevisit } from '@/composables/usePageRevisit'
@@ -456,8 +457,6 @@ usePageRevisit(enterReport)
 .invoice-readonly dl + h3 { border-top: 1px solid var(--psi-border); padding-top: 18px; margin-top: 18px; }
 .invoice-readonly dt { color: var(--psi-muted); font-size: 13px; }
 .invoice-readonly dd { margin: 4px 0 0; overflow-wrap: anywhere; color: var(--psi-ink); font-weight: 550; }
-:global(.el-dialog.invoice-readonly) { display: flex; flex-direction: column; }
-:global(.el-dialog.invoice-readonly .el-dialog__body) { overflow: auto; min-height: 0; }
 @media (max-width: 490px) {
   .invoice-readonly dl { grid-template-columns: minmax(0,1fr); gap: 10px; }
 }

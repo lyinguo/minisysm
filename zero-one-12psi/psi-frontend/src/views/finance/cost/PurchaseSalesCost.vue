@@ -1,175 +1,175 @@
 <template>
-  <div class="sys area">
-    <!-- 操作按钮区域 -->
-    <div class="operation-bar">
-      <div class="operation-left">
-        <!-- 搜索按钮 - 小型化 -->
-        <GoodSearch
-          v-model="searchFormData"
-          :config="searchConfig"
-          @search="handleSearch"
-          class="small-search"
-        />
-      </div>
-
-      <div class="operation-right">
-        <el-button type="primary" @click="handleSettlement" class="action-btn">
-          <el-icon><Money /></el-icon>
-          结算
-        </el-button>
-        <el-button type="primary" @click="handleExport" class="action-btn">
-          <el-icon><Download /></el-icon>
-          导出
-        </el-button>
-        <el-button type="info" @click="handleRefresh" class="action-btn">
-          <el-icon><Refresh /></el-icon>
-          刷新
-        </el-button>
-      </div>
-    </div>
-
-    <el-divider class="custom-divider" />
-
-    <!-- 表格区域 - 占据主要空间 -->
-    <div class="table-container">
-      <el-table
-        :data="pagedTableData"
-        style="width: 100%"
-        v-loading="loading"
-        border
-        class="grid-table"
-        @selection-change="handleSelectionChange"
-      >
-        <!-- 选择框列 -->
-        <el-table-column type="selection" width="55" align="center" />
-
-        <!-- 单据类型列 -->
-        <el-table-column prop="orderType" label="单据类型" width="120" align="center">
-          <template #default="scope">
-            {{ scope.row.orderType }}
-          </template>
-        </el-table-column>
-
-        <!-- 所属组织列 -->
-        <el-table-column prop="orgName" label="所属组织" width="120" align="center">
-          <template #default="scope">
-            {{ scope.row.orgName }}
-          </template>
-        </el-table-column>
-
-        <!-- 往来单位列 -->
-        <el-table-column prop="contactUnit" label="往来单位" width="150">
-          <template #default="scope">
-            {{ scope.row.contactUnit }}
-          </template>
-        </el-table-column>
-
-        <!-- 单据时间 -->
-        <el-table-column prop="orderDate" label="单据时间" width="120" align="center">
-          <template #default="scope">
-            {{ scope.row.orderDate }}
-          </template>
-        </el-table-column>
-
-        <!-- 单据编号 -->
-        <el-table-column prop="orderNo" label="单据编号" width="150">
-          <template #default="scope">
-            {{ scope.row.orderNo }}
-          </template>
-        </el-table-column>
-
-        <!-- 支出类别 -->
-        <el-table-column prop="expenseType" label="支出类别" width="120" align="center">
-          <template #default="scope">
-            {{ scope.row.expenseType }}
-          </template>
-        </el-table-column>
-
-        <!-- 结算状态 -->
-        <el-table-column prop="settlementStatus" label="结算状态" width="100" align="center">
-          <template #default="scope">
-            <el-tag :type="getSettlementStatusType(scope.row.settlementStatus)" size="small">
-              {{ scope.row.settlementStatus }}
-            </el-tag>
-          </template>
-        </el-table-column>
-
-        <!-- 金额 -->
-        <el-table-column prop="amount" label="金额" width="120" align="right">
-          <template #default="scope">
-            {{ formatCurrency(scope.row.amount) }}
-          </template>
-        </el-table-column>
-
-        <!-- 已结算金额 -->
-        <el-table-column prop="settledAmount" label="已结算金额" width="120" align="right">
-          <template #default="scope">
-            {{ formatCurrency(scope.row.settledAmount) }}
-          </template>
-        </el-table-column>
-
-        <!-- 未结算金额 -->
-        <el-table-column prop="unsettledAmount" label="未结算金额" width="120" align="right">
-          <template #default="scope">
-            <span :class="getUnsettledAmountClass(scope.row)">
-              {{ formatCurrency(scope.row.unsettledAmount) }}
-            </span>
-          </template>
-        </el-table-column>
-
-        <!-- 结算金额 -->
-        <el-table-column prop="settlementAmount" label="结算金额" width="120" align="right">
-          <template #default="scope">
-            {{ formatCurrency(scope.row.settlementAmount) }}
-          </template>
-        </el-table-column>
-      </el-table>
-
-      <!-- 分页区域和金额统计 -->
-      <div class="pagination-container">
-        <div class="pagination-left">
-          <el-pagination
-            v-model:current-page="currentPage"
-            v-model:page-size="pageSize"
-            :page-sizes="[10, 20, 30, 50]"
-            :total="filteredTableData.length"
-            layout="total, sizes, prev, pager, next, jumper"
-            @size-change="handleSizeChange"
-            @current-change="handleCurrentChange"
+  <div>
+    <div v-show="!showSettlementDialog" class="sys area">
+      <el-alert type="info" :closable="false" show-icon
+        title="本页使用示例数据，仅供预览。操作不会生成结算记录，也不会改变账户余额。" />
+      <div class="operation-bar">
+        <div class="operation-left">
+          <!-- 搜索按钮 - 小型化 -->
+          <GoodSearch
+            v-model="searchFormData"
+            :config="searchConfig"
+            @search="handleSearch"
+            class="small-search"
           />
         </div>
-        <div class="amount-summary">
-          <div class="amount-item">
-            <span class="amount-label">单据总金额：</span>
-            <span class="amount-value total-amount">{{ formatCurrency(totalAmount) }}</span>
+
+        <div class="operation-right">
+          <el-button type="primary" @click="handleSettlement" class="action-btn">
+            <el-icon><Money /></el-icon>
+            结算预览
+          </el-button>
+          <el-button type="primary" @click="handleExport" class="action-btn">
+            <el-icon><Download /></el-icon>
+            导出
+          </el-button>
+          <el-button type="info" @click="handleRefresh" class="action-btn">
+            <el-icon><Refresh /></el-icon>
+            刷新
+          </el-button>
+        </div>
+      </div>
+
+      <el-divider class="custom-divider" />
+
+      <!-- 表格区域 - 占据主要空间 -->
+      <div class="table-container">
+        <el-table
+          :data="pagedTableData"
+          style="width: 100%"
+          v-loading="loading"
+          border
+          class="grid-table"
+          @selection-change="handleSelectionChange"
+        >
+          <!-- 选择框列 -->
+          <el-table-column type="selection" width="55" align="center" />
+
+          <!-- 单据类型列 -->
+          <el-table-column prop="orderType" label="单据类型" width="120" align="center">
+            <template #default="scope">
+              {{ scope.row.orderType }}
+            </template>
+          </el-table-column>
+
+          <!-- 所属组织列 -->
+          <el-table-column prop="orgName" label="所属组织" width="120" align="center">
+            <template #default="scope">
+              {{ scope.row.orgName }}
+            </template>
+          </el-table-column>
+
+          <!-- 往来单位列 -->
+          <el-table-column prop="contactUnit" label="往来单位" width="150">
+            <template #default="scope">
+              {{ scope.row.contactUnit }}
+            </template>
+          </el-table-column>
+
+          <!-- 单据时间 -->
+          <el-table-column prop="orderDate" label="单据时间" width="120" align="center">
+            <template #default="scope">
+              {{ scope.row.orderDate }}
+            </template>
+          </el-table-column>
+
+          <!-- 单据编号 -->
+          <el-table-column prop="orderNo" label="单据编号" width="150">
+            <template #default="scope">
+              {{ scope.row.orderNo }}
+            </template>
+          </el-table-column>
+
+          <!-- 支出类别 -->
+          <el-table-column prop="expenseType" label="支出类别" width="120" align="center">
+            <template #default="scope">
+              {{ scope.row.expenseType }}
+            </template>
+          </el-table-column>
+
+          <!-- 结算状态 -->
+          <el-table-column prop="settlementStatus" label="结算状态" width="100" align="center">
+            <template #default="scope">
+              <el-tag :type="getSettlementStatusType(scope.row.settlementStatus)" size="small">
+                {{ scope.row.settlementStatus }}
+              </el-tag>
+            </template>
+          </el-table-column>
+
+          <!-- 金额 -->
+          <el-table-column prop="amount" label="金额" width="120" align="right">
+            <template #default="scope">
+              {{ formatCurrency(scope.row.amount) }}
+            </template>
+          </el-table-column>
+
+          <!-- 已结算金额 -->
+          <el-table-column prop="settledAmount" label="已结算金额" width="120" align="right">
+            <template #default="scope">
+              {{ formatCurrency(scope.row.settledAmount) }}
+            </template>
+          </el-table-column>
+
+          <!-- 未结算金额 -->
+          <el-table-column prop="unsettledAmount" label="未结算金额" width="120" align="right">
+            <template #default="scope">
+              <span :class="getUnsettledAmountClass(scope.row)">
+                {{ formatCurrency(scope.row.unsettledAmount) }}
+              </span>
+            </template>
+          </el-table-column>
+
+          <!-- 结算金额 -->
+          <el-table-column prop="settlementAmount" label="结算金额" width="120" align="right">
+            <template #default="scope">
+              {{ formatCurrency(scope.row.settlementAmount) }}
+            </template>
+          </el-table-column>
+        </el-table>
+
+        <!-- 分页区域和金额统计 -->
+        <div class="pagination-container">
+          <div class="pagination-left">
+            <el-pagination
+              v-model:current-page="currentPage"
+              v-model:page-size="pageSize"
+              :page-sizes="[10, 20, 30, 50]"
+              :total="filteredTableData.length"
+              layout="total, sizes, prev, pager, next, jumper"
+              @size-change="handleSizeChange"
+              @current-change="handleCurrentChange"
+            />
           </div>
-          <div class="amount-item">
-            <span class="amount-label">已结算总金额：</span>
-            <span class="amount-value settled-amount">{{
-              formatCurrency(totalSettledAmount)
-            }}</span>
-          </div>
-          <div class="amount-item">
-            <span class="amount-label">未结算总金额：</span>
-            <span class="amount-value unsettled-amount">{{
-              formatCurrency(totalUnsettledAmount)
-            }}</span>
+          <div class="amount-summary">
+            <div class="amount-item">
+              <span class="amount-label">单据总金额：</span>
+              <span class="amount-value total-amount">{{ formatCurrency(totalAmount) }}</span>
+            </div>
+            <div class="amount-item">
+              <span class="amount-label">已结算总金额：</span>
+              <span class="amount-value settled-amount">{{
+                formatCurrency(totalSettledAmount)
+              }}</span>
+            </div>
+            <div class="amount-item">
+              <span class="amount-label">未结算总金额：</span>
+              <span class="amount-value unsettled-amount">{{
+                formatCurrency(totalUnsettledAmount)
+              }}</span>
+            </div>
           </div>
         </div>
       </div>
     </div>
-
-    <!-- 结算弹框 -->
-    <SettlementDialog
+    <SettlementDialog v-if="showSettlementDialog"
       v-model:visible="showSettlementDialog"
       :selected-records="selectedRecords"
-      @settlement-success="handleSettlementSuccess"
     />
   </div>
 </template>
 
 <script setup lang="ts">
-import { reactive, ref, computed, onMounted } from 'vue'
+import { reactive, ref, computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Download, Refresh, Money } from '@element-plus/icons-vue'
 import GoodSearch from '@/components/goodSearchConpoent/GoodSearchForm.vue'
@@ -583,16 +583,6 @@ const handleSettlement = () => {
   showSettlementDialog.value = true
 }
 
-// 结算成功处理
-const handleSettlementSuccess = () => {
-  ElMessage.success('结算成功')
-  // 刷新数据或重新加载
-  handleRefresh()
-}
-
-onMounted(() => {
-  // 组件挂载后的初始化逻辑
-})
 </script>
 
 <style scoped>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DocumentPanel from '@/components/trade/DocumentPanel.vue'
 import { computed, ref, watch, onDeactivated } from 'vue'
 
 interface Line {
@@ -52,7 +53,7 @@ onDeactivated(() => { open.value = false })
 
 <template>
   <section class="posted-details" aria-label="已审核的商品明细">
-    <el-table class="grid-table" v-loading="loading" :data="rows" height="100%" @row-click="view"
+    <el-table v-show="!open" class="grid-table" v-loading="loading" :data="rows" height="100%" @row-click="view"
       empty-text="没有符合条件的已审核明细，可重置筛选或检查原单审核状态">
       <el-table-column label="业务" width="108">
         <template #default="{ row }">
@@ -84,7 +85,7 @@ onDeactivated(() => { open.value = false })
         </template>
       </el-table-column>
     </el-table>
-    <footer>
+    <footer v-show="!open">
       <el-pagination :current-page="page" :page-size="size" :page-sizes="[10, 20, 30, 50]"
         :total="total" :pager-count="5" layout="total, sizes, prev, pager, next"
         @size-change="emit('size', $event)" @current-change="emit('page', $event)" />
@@ -93,8 +94,8 @@ onDeactivated(() => { open.value = false })
         <span>本页退货含税额 <strong class="amount-value refund">{{ subtotals[1] }}</strong></span>
       </div>
     </footer>
-    <el-dialog v-model="open" :title="selected?.orderType + ' · 商品明细'" width="min(560px, 94vw)"
-      append-to-body destroy-on-close>
+    <DocumentPanel v-if="open" :title="selected?.orderType + ' · 商品明细'" back="返回明细列表"
+      class="posted-line-panel" @close="open = false">
       <dl v-if="selected" class="line-detail">
         <dt>商品</dt><dd>{{ selected.productName || '原单缺少商品资料' }} {{ selected.auxiliaryAttr }}</dd>
         <dt>单号</dt><dd>{{ selected.orderNo }}</dd>
@@ -109,7 +110,7 @@ onDeactivated(() => { open.value = false })
         <dt>含税金额</dt><dd><strong>{{ currency(selected.totalAmount) }}</strong></dd>
         <dt>备注</dt><dd>{{ selected.remark || '无' }}</dd>
       </dl>
-    </el-dialog>
+    </DocumentPanel>
   </section>
 </template>
 
@@ -118,6 +119,7 @@ onDeactivated(() => { open.value = false })
   min-height: 260px; flex: 1; display: flex; flex-direction: column; background: white;
   border: 1px solid #e0e9eb; border-radius: 10px; overflow: hidden; font-variant-numeric: tabular-nums;
 }
+.posted-line-panel { overflow: auto; }
 .grid-table { flex: 1; min-height: 0; }
 .grid-table :deep(.el-table__row) { cursor: pointer; }
 .grid-table :deep(.cell) { overflow-wrap: anywhere; word-break: normal; }

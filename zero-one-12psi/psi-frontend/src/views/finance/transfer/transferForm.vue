@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DocumentPanel from '@/components/trade/DocumentPanel.vue'
 import { onMounted, reactive, ref, shallowRef } from 'vue'
 import { ElMessage } from 'element-plus'
 import { TransferAPI } from '@/apis/finance'
@@ -19,6 +20,7 @@ const busy = ref(false)
 const failed = ref(false)
 const current = ref('')
 const opened = ref(false)
+const review = ref<InstanceType<typeof CashReview>>()
 let last = 0
 async function load() {
   const ticket = ++last
@@ -62,49 +64,53 @@ usePageRevisit(load)
 </script>
 
 <template>
-  <section class="transfer-register">
-    <el-alert type="info" :closable="false" show-icon
-      title="点“查看明细”核对账户和入账状态。历史转账缺少凭据时，请核对两边的流水。" />
-    <header>
-      <QuickLookup v-model="filters.number" label="单据编号" @search="search" @reset="reset" />
-      <el-date-picker v-model="filters.dates" type="daterange" value-format="YYYY-MM-DD"
-        start-placeholder="开始日期" end-placeholder="结束日期" @change="search" />
-      <el-select v-model="filters.status" clearable placeholder="全部审核状态" style="width: 158px" @change="search">
-        <el-option label="未审核" value="0" />
-        <el-option label="已审核" value="1" />
-      </el-select>
-      <el-button :loading="busy" @click="load">刷新</el-button>
-    </header>
-    <el-table v-loading="busy" :data="rows" height="100%" :empty-text="failed ? '查单失败，请刷新重试' : '没有符合条件的转账单，可重置筛选'">
-      <el-table-column prop="number" label="单据编号" min-width="210" />
-      <el-table-column prop="time" label="日期" min-width="113" />
-      <el-table-column label="单据金额（元）" align="right" min-width="130">
-        <template #default="{ row }">{{ row.total == null ? '—' : Number(row.total).toFixed(2) }}</template>
-      </el-table-column>
-      <el-table-column prop="frame" label="所属组织" min-width="125" />
-      <el-table-column label="制单人" min-width="100">
-        <template #default="{ row }">{{ row.user || row.User || '—' }}</template>
-      </el-table-column>
-      <el-table-column prop="people" label="关联人员" min-width="105" />
-      <el-table-column label="原单状态" width="100">
-        <template #default="{ row }">{{ Number(row.examine) === 1 ? '已审核' : '未审核' }}</template>
-      </el-table-column>
-      <el-table-column label="操作" fixed="right" width="94">
-        <template #default="{ row }"><el-button link type="primary" @click="view(row)">查看明细</el-button></template>
-      </el-table-column>
-    </el-table>
-    <footer>
-      <el-pagination v-model:current-page="page" v-model:page-size="size" :total="total" :page-sizes="[10,20,50]"
-        layout="total, sizes, prev, pager, next" @current-change="load" @size-change="page = 1; load()" />
-    </footer>
-    <el-dialog v-model="opened" title="转账单明细" width="min(820px, 94vw)" destroy-on-close append-to-body>
-      <TransferFormDetail v-if="opened" :key="current" :id="current" />
-      <CashReview v-if="opened" :id="current" kind="transfer" @changed="opened = false; load()" @discarded="opened = false; load()" />
-    </el-dialog>
-  </section>
+  <div class="register-page">
+    <section v-show="!opened" class="transfer-register">
+      <el-alert type="info" :closable="false" show-icon
+        title="点“查看明细”核对账户和入账状态。历史转账缺少凭据时，请核对两边的流水。" />
+      <header>
+        <QuickLookup v-model="filters.number" label="单据编号" @search="search" @reset="reset" />
+        <el-date-picker v-model="filters.dates" type="daterange" value-format="YYYY-MM-DD"
+          start-placeholder="开始日期" end-placeholder="结束日期" @change="search" />
+        <el-select v-model="filters.status" clearable placeholder="全部审核状态" style="width: 158px" @change="search">
+          <el-option label="未审核" value="0" />
+          <el-option label="已审核" value="1" />
+        </el-select>
+        <el-button :loading="busy" @click="load">刷新</el-button>
+      </header>
+      <el-table v-loading="busy" :data="rows" height="100%" :empty-text="failed ? '查单失败，请刷新重试' : '没有符合条件的转账单，可重置筛选'">
+        <el-table-column prop="number" label="单据编号" min-width="210" />
+        <el-table-column prop="time" label="日期" min-width="113" />
+        <el-table-column label="单据金额（元）" align="right" min-width="130">
+          <template #default="{ row }">{{ row.total == null ? '—' : Number(row.total).toFixed(2) }}</template>
+        </el-table-column>
+        <el-table-column prop="frame" label="所属组织" min-width="125" />
+        <el-table-column label="制单人" min-width="100">
+          <template #default="{ row }">{{ row.user || row.User || '—' }}</template>
+        </el-table-column>
+        <el-table-column prop="people" label="关联人员" min-width="105" />
+        <el-table-column label="原单状态" width="100">
+          <template #default="{ row }">{{ Number(row.examine) === 1 ? '已审核' : '未审核' }}</template>
+        </el-table-column>
+        <el-table-column label="操作" fixed="right" width="94">
+          <template #default="{ row }"><el-button link type="primary" @click="view(row)">查看明细</el-button></template>
+        </el-table-column>
+      </el-table>
+      <footer>
+        <el-pagination v-model:current-page="page" v-model:page-size="size" :total="total" :page-sizes="[10,20,50]"
+          layout="total, sizes, prev, pager, next" @current-change="load" @size-change="page = 1; load()" />
+      </footer>
+    </section>
+    <DocumentPanel v-if="opened" class="transfer-detail" title="转账单明细"
+      back="返回转账单列表" :busy="review?.busy" @close="opened = false">
+      <TransferFormDetail :key="current" :id="current" />
+      <CashReview ref="review" :id="current" kind="transfer" @changed="opened = false; load()" @discarded="opened = false; load()" />
+    </DocumentPanel>
+  </div>
 </template>
 
 <style scoped>
+.register-page { height: 100%; min-width: 0; }
 .transfer-register { display: grid; grid-template-rows: auto auto minmax(220px, 1fr) auto; gap: 16px; height: 100%;
   box-sizing: border-box; overflow: auto; padding: clamp(12px, 2vw, 22px); border-radius: 12px; background: white; }
 .transfer-register > * { min-width: 0; }

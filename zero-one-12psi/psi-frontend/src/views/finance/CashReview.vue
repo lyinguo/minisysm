@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, shallowRef, watch } from 'vue'
+import { onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useHttp } from '@/plugins/http'
 import { endpoint, label, type Operation, type Choice } from './cashDraft'
@@ -14,7 +14,12 @@ const http = useHttp()
 const info = shallowRef<Status>()
 const error = ref('')
 const busy = ref(false)
+defineExpose({ busy })
 let request = 0
+onBeforeUnmount(() => {
+  request++
+  info.value = undefined
+})
 async function load() {
   const seq = ++request
   info.value = undefined

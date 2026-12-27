@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
+import { useDocumentNavigation } from '@/composables/useDocumentNavigation'
 import { ElMessage } from 'element-plus'
 import { Refresh, Search } from '@element-plus/icons-vue'
 import { useHttp } from '@/plugins/http'
@@ -18,7 +19,7 @@ const groups = [
 ]
 const states = [{ id: 'all', label: '全部' }, { id: 'open', label: '待跟进' }, { id: 'followed', label: '已跟进' }]
 const route = useRoute()
-const router = useRouter()
+const openDocument = useDocumentNavigation()
 const http = useHttp()
 const base = '/basic_information/tasks'
 // Keep manual filters only while the plain task tab is open. A link always owns its query.
@@ -172,7 +173,7 @@ usePageRevisit(load)
           <div class="operations">
             <el-button v-if="row.ownerId === result?.me.id" link type="primary" @click="start(row, false)">跟进</el-button>
             <el-button v-if="result?.admin" link type="primary" @click="start(row, true)">转交</el-button>
-            <el-button v-if="result?.admin && source(row)" link type="primary" @click="router.push(source(row)!)">{{ taskLabel(row.stage) }}</el-button>
+            <el-button v-if="result?.admin && source(row)" link type="primary" @click="openDocument(source(row)!, load)">{{ taskLabel(row.stage) }}</el-button>
           </div>
         </article>
         <el-empty v-if="!busy && !result?.rows?.length" description="当前条件下没有任务" :image-size="72" />

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DocumentPanel from '@/components/trade/DocumentPanel.vue'
 import { computed, onMounted, ref, shallowRef } from 'vue'
 import { ElMessage } from 'element-plus'
 import { OtherExpenseDocAPI, OtherIncomeDocAPI } from '@/apis/finance/otherDocuments'
@@ -38,6 +39,7 @@ const total = ref(0)
 const rows = shallowRef<RecordRow[]>([])
 const selected = ref<RecordRow>()
 const opened = ref(false)
+const review = ref<InstanceType<typeof CashReview>>()
 const busy = ref(false)
 const applied = shallowRef<Record<string, unknown>>({})
 let requestId = 0
@@ -102,42 +104,45 @@ usePageRevisit(load)
 </script>
 
 <template>
-  <section class="cash-register">
-    <header>
-      <GoodSearchForm v-model="search" :config="filters" :default-days="0" track-picker-ids @search="query" />
-      <div>
-        <el-button :disabled="busy || !rows.length" @click="exportPage">导出本页</el-button>
-        <el-button :loading="busy" @click="load">刷新</el-button>
-      </div>
-    </header>
-    <p>点“详情”核对账户、审核入账或撤销。历史单据缺少凭据时只可查阅。</p>
-    <el-table v-loading="busy" :data="rows" height="100%" empty-text="没有符合条件的记录，可重置筛选后再查">
-      <el-table-column label="单号 / 日期" min-width="200">
-        <template #default="{ row }">{{ row.number }}<small>{{ row.time }}</small></template>
-      </el-table-column>
-      <el-table-column :label="party" min-width="125">
-        <template #default="{ row }">{{ name(row) }}</template>
-      </el-table-column>
-      <el-table-column label="结算账户" prop="account" min-width="125" />
-      <el-table-column label="实际金额" align="right" min-width="115">
-        <template #default="{ row }">{{ currency(row.actual) }}</template>
-      </el-table-column>
-      <el-table-column :label="paid" align="right" min-width="115">
-        <template #default="{ row }">{{ currency(row.money) }}</template>
-      </el-table-column>
-      <el-table-column label="状态" width="100">
-        <template #default="{ row }">{{ status(row) }}<small>{{ settled(row) }}</small></template>
-      </el-table-column>
-      <el-table-column label="操作" fixed="right" width="80">
-        <template #default="{ row }"><el-button type="primary" link @click="view(row)">详情</el-button></template>
-      </el-table-column>
-    </el-table>
-    <footer>
-      <el-pagination v-model:current-page="page" v-model:page-size="size" :page-sizes="[10, 20, 50]"
-        :total="total" layout="total, sizes, prev, pager, next" @current-change="load" @size-change="page = 1; load()" />
-      <strong>本页{{ paid }}合计 {{ subtotal }}</strong>
-    </footer>
-    <el-dialog v-model="opened" :title="title + '单详情'" width="min(540px, 94vw)" append-to-body destroy-on-close>
+  <div class="register-page">
+    <section v-show="!opened" class="cash-register">
+      <header>
+        <GoodSearchForm v-model="search" :config="filters" :default-days="0" track-picker-ids @search="query" />
+        <div>
+          <el-button :disabled="busy || !rows.length" @click="exportPage">导出本页</el-button>
+          <el-button :loading="busy" @click="load">刷新</el-button>
+        </div>
+      </header>
+      <p>点“详情”核对账户、审核入账或撤销。历史单据缺少凭据时只可查阅。</p>
+      <el-table v-loading="busy" :data="rows" height="100%" empty-text="没有符合条件的记录，可重置筛选后再查">
+        <el-table-column label="单号 / 日期" min-width="200">
+          <template #default="{ row }">{{ row.number }}<small>{{ row.time }}</small></template>
+        </el-table-column>
+        <el-table-column :label="party" min-width="125">
+          <template #default="{ row }">{{ name(row) }}</template>
+        </el-table-column>
+        <el-table-column label="结算账户" prop="account" min-width="125" />
+        <el-table-column label="实际金额" align="right" min-width="115">
+          <template #default="{ row }">{{ currency(row.actual) }}</template>
+        </el-table-column>
+        <el-table-column :label="paid" align="right" min-width="115">
+          <template #default="{ row }">{{ currency(row.money) }}</template>
+        </el-table-column>
+        <el-table-column label="状态" width="100">
+          <template #default="{ row }">{{ status(row) }}<small>{{ settled(row) }}</small></template>
+        </el-table-column>
+        <el-table-column label="操作" fixed="right" width="80">
+          <template #default="{ row }"><el-button type="primary" link @click="view(row)">详情</el-button></template>
+        </el-table-column>
+      </el-table>
+      <footer>
+        <el-pagination v-model:current-page="page" v-model:page-size="size" :page-sizes="[10, 20, 50]"
+          :total="total" layout="total, sizes, prev, pager, next" @current-change="load" @size-change="page = 1; load()" />
+        <strong>本页{{ paid }}合计 {{ subtotal }}</strong>
+      </footer>
+    </section>
+    <DocumentPanel v-if="opened" class="cash-detail" :title="title + '单详情'"
+      :back="'返回' + title + '列表'" :busy="review?.busy" @close="opened = false">
       <dl v-if="selected" class="cash-info">
         <dt>单据编号</dt><dd>{{ selected.number }}</dd>
         <dt>单据日期</dt><dd>{{ selected.time }}</dd>
@@ -153,12 +158,13 @@ usePageRevisit(load)
         <dt>制单人</dt><dd>{{ selected.user || '—' }}</dd>
         <dt>备注</dt><dd>{{ selected.data || '无' }}</dd>
       </dl>
-      <CashReview v-if="opened && selected?.id" :id="selected.id" :kind="income ? 'income' : 'expense'"
+      <CashReview ref="review" v-if="selected?.id" :id="selected.id" :kind="income ? 'income' : 'expense'"
         @changed="opened = false; load()" @discarded="opened = false; load()" />
-    </el-dialog>
-  </section>
+    </DocumentPanel>
+  </div>
 </template>
 <style scoped>
+.register-page { height: 100%; min-width: 0; }
 .cash-register { display: flex; flex-direction: column; height: 100%; min-height: 400px; background: white; border-radius: 12px; }
 header, footer { display: flex; align-items: center; justify-content: space-between; padding: 15px; gap: 12px; flex-wrap: wrap; }
 .el-table { flex: 1; min-height: 240px; }

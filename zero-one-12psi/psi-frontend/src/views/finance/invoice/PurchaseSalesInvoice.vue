@@ -1,151 +1,151 @@
 <template>
-  <div class="invoice-container">
-    <!-- 操作按钮区域 -->
-    <div class="operation-bar">
-      <div class="operation-left">
-        <GoodSearch
-          v-model="searchFormData"
-          :config="searchConfig"
-          @search="handleSearch"
-          class="small-search"
-        />
-      </div>
-
-      <div class="operation-right">
-        <el-button type="primary" @click="handleInvoice" class="action-btn">
-          <el-icon><Document /></el-icon>
-          开票
-        </el-button>
-        <el-button type="primary" :disabled="loading || !filteredTableData.length" @click="handleExport" class="action-btn">
-          <el-icon><Download /></el-icon>
-          导出
-        </el-button>
-        <el-button type="info" @click="handleRefresh" class="action-btn">
-          <el-icon><Refresh /></el-icon>
-          刷新
-        </el-button>
-      </div>
-    </div>
-
-    <div v-if="savedNumber" class="number-result" role="status">
-      <span>登记成功，发票号码 <strong>{{ savedNumber }}</strong></span>
-      <el-button link type="primary" @click="router.push({ path: '/purchase-sales-invoice-report', query: { invoiceNumber: savedNumber } })">查看这张发票</el-button>
-    </div>
-    <!-- 表格区域 - 占据主要空间 -->
-    <div class="table-main-container">
-      <el-table
-        :data="pagedTableData"
-        style="width: 100%; height: 100%"
-        v-loading="loading"
-        border
-        class="grid-table"
-        @selection-change="handleSelectionChange"
-      >
-        <!-- 选择框列 -->
-        <el-table-column type="selection" width="55" align="center" :selectable="canInvoice" />
-
-        <el-table-column prop="orderType" label="单据类型" width="120" align="center">
-          <template #default="scope">
-            {{ scope.row.orderType }}
-          </template>
-        </el-table-column>
-
-        <el-table-column prop="orgName" label="所属组织" width="120" align="center">
-          <template #default="scope">
-            {{ scope.row.orgName }}
-          </template>
-        </el-table-column>
-
-        <el-table-column prop="contactUnit" label="往来单位" width="150">
-          <template #default="scope">
-            {{ scope.row.contactUnit }}
-          </template>
-        </el-table-column>
-
-        <el-table-column prop="orderDate" label="单据时间" width="120" align="center">
-          <template #default="scope">
-            {{ scope.row.orderDate }}
-          </template>
-        </el-table-column>
-
-        <el-table-column prop="orderNo" label="单据编号" width="150">
-          <template #default="scope">
-            {{ scope.row.orderNo }}
-          </template>
-        </el-table-column>
-
-        <el-table-column prop="invoiceStatus" label="发票状态" width="100" align="center">
-          <template #default="scope">
-            <el-tag :type="getInvoiceStatusType(scope.row.invoiceStatus)" size="small">
-              {{ scope.row.invoiceStatus }}
-            </el-tag>
-          </template>
-        </el-table-column>
-
-        <el-table-column prop="amount" label="单据金额" width="120" align="right">
-          <template #default="scope">
-            {{ formatCurrency(scope.row.amount) }}
-          </template>
-        </el-table-column>
-
-        <el-table-column prop="invoicedAmount" label="已开票金额" width="120" align="right">
-          <template #default="scope">
-            {{ formatCurrency(scope.row.invoicedAmount) }}
-          </template>
-        </el-table-column>
-
-        <el-table-column prop="uninvoicedAmount" label="未开票金额" width="120" align="right">
-          <template #default="scope">
-            <span :class="getUninvoicedAmountClass(scope.row)">
-              {{ formatCurrency(scope.row.uninvoicedAmount) }}
-            </span>
-          </template>
-        </el-table-column>
-
-        <el-table-column prop="invoiceAmount" label="本次可开金额" width="120" align="right">
-          <template #default="scope">
-            {{ formatCurrency(scope.row.invoiceAmount) }}
-          </template>
-        </el-table-column>
-      </el-table>
-    </div>
-
-    <!-- 分页区域和金额统计 - 固定在底部 -->
-    <div class="footer-container">
-      <div class="pagination-container">
-        <div class="pagination-left">
-          <el-pagination
-            v-model:current-page="currentPage"
-            v-model:page-size="pageSize"
-            :page-sizes="[10, 20, 30, 50]"
-            :total="filteredTableData.length"
-            layout="total, sizes, prev, pager, next, jumper"
-            @size-change="handleSizeChange"
-            @current-change="handleCurrentChange"
+  <div>
+    <div v-show="!showInvoiceDialog" class="invoice-container">
+      <!-- 操作按钮区域 -->
+      <div class="operation-bar">
+        <div class="operation-left">
+          <GoodSearch
+            v-model="searchFormData"
+            :config="searchConfig"
+            @search="handleSearch"
+            class="small-search"
           />
         </div>
-        <div class="amount-summary">
-          <div class="amount-item">
-            <span class="amount-label">单据总金额：</span>
-            <span class="amount-value total-amount">{{ formatCurrency(totalAmount) }}</span>
+
+        <div class="operation-right">
+          <el-button type="primary" @click="handleInvoice" class="action-btn">
+            <el-icon><Document /></el-icon>
+            开票
+          </el-button>
+          <el-button type="primary" :disabled="loading || !filteredTableData.length" @click="handleExport" class="action-btn">
+            <el-icon><Download /></el-icon>
+            导出
+          </el-button>
+          <el-button type="info" @click="handleRefresh" class="action-btn">
+            <el-icon><Refresh /></el-icon>
+            刷新
+          </el-button>
+        </div>
+      </div>
+
+      <div v-if="savedNumber" class="number-result" role="status">
+        <span>登记成功，发票号码 <strong>{{ savedNumber }}</strong></span>
+        <el-button link type="primary" @click="openDocument({ path: '/purchase-sales-invoice-report', query: { invoiceNumber: savedNumber } })">查看这张发票</el-button>
+      </div>
+      <!-- 表格区域 - 占据主要空间 -->
+      <div class="table-main-container">
+        <el-table
+          :data="pagedTableData"
+          style="width: 100%; height: 100%"
+          v-loading="loading"
+          border
+          class="grid-table"
+          @selection-change="handleSelectionChange"
+        >
+          <!-- 选择框列 -->
+          <el-table-column type="selection" width="55" align="center" :selectable="canInvoice" />
+
+          <el-table-column prop="orderType" label="单据类型" width="120" align="center">
+            <template #default="scope">
+              {{ scope.row.orderType }}
+            </template>
+          </el-table-column>
+
+          <el-table-column prop="orgName" label="所属组织" width="120" align="center">
+            <template #default="scope">
+              {{ scope.row.orgName }}
+            </template>
+          </el-table-column>
+
+          <el-table-column prop="contactUnit" label="往来单位" width="150">
+            <template #default="scope">
+              {{ scope.row.contactUnit }}
+            </template>
+          </el-table-column>
+
+          <el-table-column prop="orderDate" label="单据时间" width="120" align="center">
+            <template #default="scope">
+              {{ scope.row.orderDate }}
+            </template>
+          </el-table-column>
+
+          <el-table-column prop="orderNo" label="单据编号" width="150">
+            <template #default="scope">
+              {{ scope.row.orderNo }}
+            </template>
+          </el-table-column>
+
+          <el-table-column prop="invoiceStatus" label="发票状态" width="100" align="center">
+            <template #default="scope">
+              <el-tag :type="getInvoiceStatusType(scope.row.invoiceStatus)" size="small">
+                {{ scope.row.invoiceStatus }}
+              </el-tag>
+            </template>
+          </el-table-column>
+
+          <el-table-column prop="amount" label="单据金额" width="120" align="right">
+            <template #default="scope">
+              {{ formatCurrency(scope.row.amount) }}
+            </template>
+          </el-table-column>
+
+          <el-table-column prop="invoicedAmount" label="已开票金额" width="120" align="right">
+            <template #default="scope">
+              {{ formatCurrency(scope.row.invoicedAmount) }}
+            </template>
+          </el-table-column>
+
+          <el-table-column prop="uninvoicedAmount" label="未开票金额" width="120" align="right">
+            <template #default="scope">
+              <span :class="getUninvoicedAmountClass(scope.row)">
+                {{ formatCurrency(scope.row.uninvoicedAmount) }}
+              </span>
+            </template>
+          </el-table-column>
+
+          <el-table-column prop="invoiceAmount" label="本次可开金额" width="120" align="right">
+            <template #default="scope">
+              {{ formatCurrency(scope.row.invoiceAmount) }}
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
+
+      <!-- 分页区域和金额统计 - 固定在底部 -->
+      <div class="footer-container">
+        <div class="pagination-container">
+          <div class="pagination-left">
+            <el-pagination
+              v-model:current-page="currentPage"
+              v-model:page-size="pageSize"
+              :page-sizes="[10, 20, 30, 50]"
+              :total="filteredTableData.length"
+              layout="total, sizes, prev, pager, next, jumper"
+              @size-change="handleSizeChange"
+              @current-change="handleCurrentChange"
+            />
           </div>
-          <div class="amount-item">
-            <span class="amount-label">已开票总金额：</span>
-            <span class="amount-value invoiced-amount">{{
-              formatCurrency(totalInvoicedAmount)
-            }}</span>
-          </div>
-          <div class="amount-item">
-            <span class="amount-label">未开票总金额：</span>
-            <span class="amount-value uninvoiced-amount">{{
-              formatCurrency(totalUninvoicedAmount)
-            }}</span>
+          <div class="amount-summary">
+            <div class="amount-item">
+              <span class="amount-label">单据总金额：</span>
+              <span class="amount-value total-amount">{{ formatCurrency(totalAmount) }}</span>
+            </div>
+            <div class="amount-item">
+              <span class="amount-label">已开票总金额：</span>
+              <span class="amount-value invoiced-amount">{{
+                formatCurrency(totalInvoicedAmount)
+              }}</span>
+            </div>
+            <div class="amount-item">
+              <span class="amount-label">未开票总金额：</span>
+              <span class="amount-value uninvoiced-amount">{{
+                formatCurrency(totalUninvoicedAmount)
+              }}</span>
+            </div>
           </div>
         </div>
       </div>
     </div>
-
-    <!-- 发票弹框 -->
     <InvoiceDialog
       v-model:visible="showInvoiceDialog"
       :selected-records="selectedRecords"
@@ -155,7 +155,7 @@
 </template>
 
 <script setup lang="ts">
-import { useRouter } from 'vue-router'
+import { useDocumentNavigation } from '@/composables/useDocumentNavigation'
 import { usePageRevisit } from '@/composables/usePageRevisit'
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
@@ -165,7 +165,7 @@ import InvoiceDialog from './InvoiceDialog.vue'
 import type { SearchFormData, GoodSearchConfig } from '@/components/goodSearchConpoent/type'
 import { TradeInvoiceAPI } from '@/apis/finance/otherDocuments'
 
-const router = useRouter()
+const openDocument = useDocumentNavigation()
 const savedNumber = ref('')
 const canInvoice = (row: { invoiceStatus: string; invoiceAmount: number }) =>
   ['未开票', '部分开票'].includes(row.invoiceStatus) && row.invoiceAmount >= 0.01
