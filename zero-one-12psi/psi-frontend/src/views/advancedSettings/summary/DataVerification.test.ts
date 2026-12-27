@@ -47,11 +47,25 @@ describe('legacy data verification menu', () => {
       expect(wrapper.text()).toContain('不会改写')
       await wrapper
         .findAll('button')
-        .find((b) => b.text() === '重新核对')!
+        .find((b) => b.text() === '重新核对本项')!
         .trigger('click')
       await flushPromises()
       expect(wrapper.text()).toContain('未完成核对')
       expect(wrapper.text()).not.toContain('仓库失联')
+      get.mockImplementation(async (_path, query) => {
+        if (query.kind === 'movements') throw new Error('temporary failure')
+        return { code: 10000, data: { total: query.kind === 'settlements' ? 3 : 0, rows: [] } }
+      })
+      await wrapper.findAll('button').find(b => b.text() === '核对全部')!.trigger('click')
+      await flushPromises()
+      const checks = wrapper.findAll('.audit-summary button')
+      expect(checks).toHaveLength(10)
+      expect(checks[2].text()).toContain('未完成')
+      expect(checks[3].text()).toContain('3')
+      await checks[3].trigger('click')
+      await flushPromises()
+      expect(get).toHaveBeenLastCalledWith('/homepage/system/reconciliation', {kind: 'settlements', page: 1})
+      expect(wrapper.text()).not.toContain('未完成核对')
       await wrapper
         .findAll('button')
         .find((button) => button.text() === '查看库存余额')!
