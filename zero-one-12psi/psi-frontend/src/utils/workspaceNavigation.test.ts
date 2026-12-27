@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { navigationEntries, sidebarGroups, usageGuide } from './workspaceNavigation'
+import { dailyMenus, canOpenSettings, navigationEntries, sidebarGroups, usageGuide } from './workspaceNavigation'
 import routes from '@/router/main'
 import { relatedAction } from './workflowGuide'
 import { documentTask, matchingEntries, pageLabel, tradePurpose } from './documentTasks'
@@ -29,6 +29,21 @@ describe('workspace navigation', () => {
     expect(tradePurpose('/purchase-order-report')).toBe('')
     expect(tradePurpose()).toBe('')
     expect(tradePurpose('/custom')).toBe('')
+  })
+  it('提取常用资料、隐藏模拟结算并保留原始菜单授权', () => {
+    const account = { id: 'user', icon: '', text: '用户管理', href: '/user-manage' }
+    const master = { id: 'base', icon: '', text: '基础资料', children: [{ ...account, href: '/customer-manage' }] }
+    const menus = [{ id: 'params', text: '系统参数', icon: '', children: [master, account] },
+      { id: 'demo', text: '费用预览', icon: '', href: '/purchase-sales-cost' }]
+    expect(dailyMenus(menus).map(group => group.text)).toEqual(['基础资料', '系统管理'])
+    expect(menus[0].children).toHaveLength(2)
+    expect(navigationEntries(menus, () => true).map(i => i.path)).toEqual(['/customer-manage','/user-manage'])
+    expect(canOpenSettings('/user-manage', menus, false)).toBe(true)
+    expect(canOpenSettings('/USER-ROLE/', menus, false)).toBe(false)
+    expect(canOpenSettings('/sysmanage/menu', menus, false)).toBe(false)
+    expect(canOpenSettings('/sysmanage/menu', [], true)).toBe(true)
+    expect(canOpenSettings('/purchase-sales-cost', menus, false)).toBe(false)
+    expect(canOpenSettings('/sales-order', [], false)).toBe(true)
   })
   it('merges duplicate sibling headings without changing the grants or merging named destinations', () => {
     const a = { id: 'a', text: '销售明细', icon: '', href: '/detail' }

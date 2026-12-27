@@ -23,6 +23,48 @@ export function sidebarGroups(menus: Menu[]): Menu[] {
   return items
 }
 
+// Display-only grouping. Keep the server menu intact for permission checks.
+export function dailyMenus(menus: Menu[]) {
+  function visible(items: Menu[]): Menu[] {
+    return sidebarGroups(items).flatMap(item => {
+      if (item.href === '/purchase-sales-cost') return []
+      if (!item.children?.length) return [item]
+      const children = visible(item.children)
+      return children.length || item.href ? [{ ...item, children }] : []
+    })
+  }
+  const business: Menu[] = []
+  const masters: Menu[] = []
+  const settings: Menu[] = []
+  for (const item of visible(menus)) {
+    if (!item.href && !item.hasReport && item.children?.length && ['系统参数', '系统配置'].includes(item.text)) {
+      for (const child of item.children) {
+        if (child.text === '基础资料' && !child.href && !child.hasReport && child.children?.length)
+          masters.push(child)
+        else settings.push(child)
+      }
+    } else business.push(item)
+  }
+  if (settings.length) business.push({ id: 'workspace-settings', icon: '', text: '系统管理', children: sidebarGroups(settings) })
+  return [...sidebarGroups(masters), ...business]
+}
+
+const protectedSettings = new Set([
+  '/system/backup', '/system/summary', '/system-settings', '/org-structure',
+  '/user-role', '/user-manage', '/staff-manage', '/operation-log', '/account-manage',
+  '/doc-numbering', '/purchase-sales-cost'
+])
+export function canOpenSettings(path: string, menus: Menu[], admin: boolean) {
+  const canonical = path.replace(/\/+$/, '').toLowerCase()
+  if (admin || (!canonical.startsWith('/sysmanage/') && !protectedSettings.has(canonical))) return true
+  if (canonical === '/purchase-sales-cost') return false
+  function granted(items: Menu[]): boolean {
+    return items.some(item => item.href?.split(/[?#]/)[0].replace(/\/+$/, '').toLowerCase() === canonical
+      || (!!item.children && granted(item.children)))
+  }
+  return granted(menus)
+}
+
 export interface NavigationEntry { path: string; label: string; group: string }
 export function navigationEntries(menus: Menu[], exists: (path: string) => boolean): NavigationEntry[] {
   const entries = new Map<string, NavigationEntry>()
@@ -38,7 +80,7 @@ export function navigationEntries(menus: Menu[], exists: (path: string) => boole
       if (item.children?.length) visit(item.children, [...parents, item.text])
     }
   }
-  visit(menus)
+  visit(dailyMenus(menus))
   return [...entries.values()]
 }
 

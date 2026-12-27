@@ -18,15 +18,20 @@ public final class DatabaseResourcePermission {
             "SELECT r.root,f.id AS function_id FROM role r JOIN func_perm f ON f.url=? AND f.is_enable='1' WHERE r.id=?",
             resource, roleId);
         if (rows.isEmpty()) return false;
+        Set<String> selected = selectedFunctionIds(Objects.toString(rows.get(0).get("root"), ""));
+        return rows.stream().anyMatch(row -> selected.contains(Objects.toString(row.get("function_id"), "")));
+    }
+
+    public static Set<String> selectedFunctionIds(String selection) {
         Set<String> selected = new HashSet<>();
         try {
-            JsonNode root = JSON.readTree(Objects.toString(rows.get(0).get("root"), ""));
-            if (root == null || !root.isArray()) return false;
+            JsonNode root = JSON.readTree(selection);
+            if (root == null || !root.isArray()) return Collections.emptySet();
             collect(root, selected, 0);
+            return selected;
         } catch (IOException | IllegalArgumentException error) {
-            return false;
+            return Collections.emptySet();
         }
-        return rows.stream().anyMatch(row -> selected.contains(Objects.toString(row.get("function_id"), "")));
     }
 
     private static void collect(JsonNode nodes, Set<String> selected, int depth) {

@@ -174,9 +174,15 @@ public class LoginController implements LoginApis {
         if (currentUser == null) {
             return JsonVO.fail(null);
         } else {
-            // TODO:这里需要根据业务需求，重新实现
             LoginVO vo = new LoginVO();
             BeanUtil.copyProperties(currentUser, vo);
+            // A built-in administrator may have no authorities in an older token.
+            // Never infer this role from an empty list, the username or a custom role keyword.
+            java.util.List<String> roles = new java.util.ArrayList<>();
+            if (vo.getRoles() != null) roles.addAll(vo.getRoles());
+            roles.removeIf("ROLE_ADMIN"::equals);
+            if (menuService.isAdministrator(currentUser.getId())) roles.add("ROLE_ADMIN");
+            vo.setRoles(roles);
             return JsonVO.success(vo);
         }
     }
@@ -206,7 +212,9 @@ public class LoginController implements LoginApis {
     @Override
     public JsonVO<List<MenuTreeVO>> getMenus() throws Exception {
         // 获取当前用户拥有的菜单
-        List<MenuTreeVO> menus = menuService.listMenuByRoleName();
+        UserDTO actor = userHolder.getCurrentUser();
+        if (actor == null || actor.getId() == null) return JsonVO.fail(null);
+        List<MenuTreeVO> menus = menuService.listMenuForUser(actor.getId());
         return JsonVO.success(menus);
     }
 

@@ -296,7 +296,7 @@ import { menuIcon } from '@/components/workspace/menuIcons'
 import TradeScope from '@/components/workspace/TradeScope.vue'
 import WorkspacePages from '@/components/workspace/WorkspacePages.vue'
 import { documentTask, pageLabel, reportPath, tradePurpose } from '@/utils/documentTasks'
-import { sidebarGroups, usageGuide } from '@/utils/workspaceNavigation'
+import { dailyMenus, usageGuide } from '@/utils/workspaceNavigation'
 import { invalidateOptions, observeOptions } from '@/apis/optionCache'
 import { resetWorkspace } from '@/stores/resetWorkspace'
 import { pendingReads } from '@/plugins/http'
@@ -313,19 +313,20 @@ if (!ustore.followupOnly) void refreshSettings().catch(() => undefined)
 const { user, menus } = storeToRefs(ustore)
 const groupIcons: Record<string, typeof Setting> = {
   系统配置: Setting,
-  系统参数: Operation,
+  基础资料: Operation,
+  系统管理: Setting,
   采购管理: ShoppingCart,
   销售管理: Sell,
   仓库管理: House,
   资金管理: Wallet,
   报表管理: DataAnalysis
 }
-const settingsGroups = new Set(['系统配置', '系统参数'])
+const settingsGroups = new Set(['系统配置', '系统参数', '系统管理'])
 const sidebarMenus = computed(() =>
-  menus.value.map((group) => ({
+  dailyMenus(menus.value).map((group) => ({
     ...group,
     settings: settingsGroups.has(group.text),
-    children: sidebarGroups(group.children || [])
+    children: group.children || []
   })).sort((a, b) => Number(a.settings) - Number(b.settings))
 )
 // 菜单是是否折叠

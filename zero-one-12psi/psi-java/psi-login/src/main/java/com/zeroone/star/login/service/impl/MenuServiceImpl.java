@@ -10,6 +10,9 @@ import com.zeroone.star.project.vo.login.MenuTreeVO;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
+import com.zeroone.star.project.components.user.DatabaseResourcePermission;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * <p>
@@ -20,8 +23,21 @@ import java.util.*;
 @Service
 public class MenuServiceImpl extends ServiceImpl<MenuMapper, Menu> implements IMenuService {
 
+    private final JdbcTemplate db;
+
+    public MenuServiceImpl(JdbcTemplate db) {
+        this.db = db;
+    }
+
     @Override
-    public List<MenuTreeVO> listMenuByRoleName() {
+    public boolean isAdministrator(String userId) {
+        return userId != null && Integer.valueOf(1).equals(db.queryForObject(
+                "SELECT COUNT(*) FROM `user` WHERE id=? AND role='0'", Integer.class, userId));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<MenuTreeVO> listMenuForUser(String userId) {
         List<Menu> allMenus = baseMapper.selectAllMenu();
         if (allMenus == null || allMenus.isEmpty()) {
             return new ArrayList<>();
@@ -34,6 +50,29 @@ public class MenuServiceImpl extends ServiceImpl<MenuMapper, Menu> implements IM
             }
         }
 
+        if (!isAdministrator(userId)) {
+            List<String> roots = db.queryForList(
+                    "SELECT r.root FROM `user` u JOIN role r ON u.role=r.id WHERE u.id=?", String.class, userId);
+            if (roots.size() != 1) return Collections.emptyList();
+            Set<String> functions = DatabaseResourcePermission.selectedFunctionIds(roots.get(0));
+            if (functions.isEmpty()) return Collections.emptyList();
+
+            // Only the enabled catalog associates a function with a page. A selected
+            // group or a user-supplied menu ID is not an independent function grant.
+            Set<String> pages = new HashSet<>();
+            db.query("SELECT id,mid FROM func_perm WHERE is_enable='1'", rs -> {
+                if (functions.contains(rs.getString("id"))) pages.add(rs.getString("mid"));
+            });
+            Set<String> keep = new HashSet<>();
+            for (String page : pages) {
+                Menu node = menuMap.get(page);
+                while (node != null && keep.add(node.getId())) node = menuMap.get(node.getPid());
+            }
+            menuMap.keySet().retainAll(keep);
+            for (Menu node : menuMap.values()) {
+                if (!pages.contains(node.getId())) node.setHref("#group");
+            }
+        }
         List<MenuTreeVO> tree = buildMenuTree(menuMap);
         if (tree.isEmpty()) {
             return new ArrayList<>();

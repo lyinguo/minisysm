@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '../stores/user'
+import { canOpenSettings } from '@/utils/workspaceNavigation'
 import { useRouterIcons } from '@/stores/router-icons'
 import type { RouteRecordRawArray } from '@/types/Route'
 
@@ -79,6 +80,10 @@ router.beforeEach(async (to, from, next) => {
     }
     if (store.followupOnly && to.name !== 'WorkTasks') {
       next({ name: 'WorkTasks', replace: true })
+      return
+    }
+    if (!canOpenSettings(to.path, store.menus || [], store.getUser?.roles?.includes('ROLE_ADMIN') === true)) {
+      next({ name: 'Forbidden', replace: true })
       return
     }
     next()

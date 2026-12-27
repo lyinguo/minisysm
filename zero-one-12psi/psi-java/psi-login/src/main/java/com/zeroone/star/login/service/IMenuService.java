@@ -14,8 +14,9 @@ import java.util.List;
  */
 public interface IMenuService extends IService<Menu> {
     /**
-     * 通过角色名称获取，菜单资源
+     * 按当前账号已启用的功能和所属目录返回菜单
      * @return 返回菜单列表
      */
-    List<MenuTreeVO> listMenuByRoleName();
+    List<MenuTreeVO> listMenuForUser(String userId);
+    boolean isAdministrator(String userId);
 }
