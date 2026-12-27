@@ -1,4 +1,6 @@
 """Real multipart inbound files and downloaded workbooks against isolated MySQL."""
+import threading
+import time
 import argparse,io,json,uuid,urllib.request,urllib.parse,datetime,concurrent.futures
 from openpyxl import load_workbook
 from stock_role_integration_acceptance import StockRoleSuite,ENTRY
@@ -19,7 +21,19 @@ class InboundFileSuite(StockRoleSuite):
         root=[dict(id='102',children=[dict(id='103',fun=[dict(id=x) for x in ids])])] if ids else []
         try:assert self.request('PUT','/role/modify-role',dict(id=self.role,name=self.role_name,data='',root=json.dumps(root),auth='{}')).get('code')==10000
         finally:self.token=previous
+    def pace_file(self, operation):
+        # Leave room for the actual validation/permission checks at two files per second.
+        # Concurrent confirmations have their own fresh window and must start together.
+        if not self.through_gateway or threading.current_thread() is not threading.main_thread():
+            return
+        last = getattr(self, operation, None)
+        if last is not None:
+            time.sleep(max(0, last + .55 - time.monotonic()))
+        setattr(self, operation, time.monotonic())
+
     def download(self,path,query=None):
+        if path.startswith('export'):
+            self.pace_file('_last_export')
         service='gateway' if self.through_gateway else 'store';prefix='/j2-store' if self.through_gateway else ''
         url='http://127.0.0.1:'+str(self.state[service+'_port'])+prefix+'/otherin/'+path
         if query:url+='?'+urllib.parse.urlencode(query)
@@ -27,9 +41,12 @@ class InboundFileSuite(StockRoleSuite):
         try:
             with self.opener.open(request,timeout=30) as response:raw=response.read();content=response.headers.get('Content-Type','')
         except urllib.error.HTTPError as error:
+            if error.code in (429, 503):
+                raise AssertionError('Download did not reach business checks: HTTP ' + str(error.code))
             raw=error.read();content=error.headers.get('Content-Type','')
         return json.loads(raw) if raw.startswith(b'{') else raw
     def upload(self,raw,version=None):
+        self.pace_file('_last_upload')
         boundary='qa-inbound-'+uuid.uuid4().hex
         body=('--'+boundary+'\r\nContent-Disposition: form-data; name="file"; filename="inbound.xlsx"\r\nContent-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\r\n\r\n').encode()+raw+b'\r\n'
         if version is not None:body+=('--'+boundary+'\r\nContent-Disposition: form-data; name="version"\r\n\r\n'+version+'\r\n').encode()
@@ -38,6 +55,8 @@ class InboundFileSuite(StockRoleSuite):
         try:
             with self.opener.open(request,timeout=35) as response:return json.load(response)
         except urllib.error.HTTPError as error:
+            if error.code in (429, 503):
+                raise AssertionError('Upload did not reach business checks: HTTP ' + str(error.code))
             try:return json.loads(error.read())
             except Exception:return dict(code=error.code)
     def numbers(self):return ['QAFILE'+uuid.uuid4().hex[:24] for _ in range(2)]
@@ -158,7 +177,11 @@ class InboundFileSuite(StockRoleSuite):
                 self.case('inbound.files.last_document_storage_failure_whole_batch_rollback',late_failure)
                 def concurrent_confirm():
                     self.fixture(stock=0);numbers=self.numbers();raw=self.filled(self.rows(numbers));plan=self.plan(raw)
+                    if self.through_gateway:
+                        time.sleep(1.1)
                     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:results=list(pool.map(lambda _:self.upload(raw,plan['version']),range(2)))
+                    if self.through_gateway:
+                        self._last_upload = time.monotonic() + .55
                     assert sum(r.get('code')==10000 for r in results)==1,str(results);assert self.counts(numbers)=='2' and self.inventory()==0
                     return ['Two actual concurrent confirmations of same reviewed file commit exactly one complete two-document batch, stock0']
                 self.case('inbound.files.concurrent_confirm_exactly_one_batch',concurrent_confirm)

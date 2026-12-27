@@ -1,5 +1,6 @@
 """Actual C1 role saves and OAuth payment access; no injected resource grants."""
 import json
+import time
 import uuid
 import urllib.request
 import urllib.error
@@ -200,6 +201,9 @@ class PaymentRoleIntegrationSuite(PaymentDocumentScopeSuite):
                     self.select(base + ['227'])
                     assert isinstance(PaymentExportSuite.export(self, 'simple', dict(ids=identifier)), list)
                     assert PaymentExportSuite.export(self, 'detail', dict(ids=identifier)).get('code') == 403
+                    # Compare permission changes in a new export window. A 429 must never count as a 403.
+                    if self.through_gateway:
+                        time.sleep(1.1)
                     self.select(base + ['227', '228'])
                     assert isinstance(PaymentExportSuite.export(self, 'detail', dict(ids=identifier)), list)
                     self.reload_resources()

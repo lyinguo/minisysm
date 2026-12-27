@@ -1,4 +1,5 @@
 """Actual other-outbound entry points; SQL fixture drafts are explicitly marked."""
+import time
 import argparse,json,re,uuid,copy,concurrent.futures,io,urllib.request,urllib.parse,threading
 from openpyxl import load_workbook
 from warehouse_cost_flow_acceptance import WarehouseCostFlowSuite
@@ -132,7 +133,12 @@ class OutboundDocumentSuite(WarehouseCostFlowSuite):
         self.case('outbound.concurrent_number_and_single_stock_effect',concurrent_commands)
         def protocol():
             self.fixture();identifier,_=self.create_out();valid=self.cmd(identifier,1)
-            for body in [dict(ids=[identifier],target=1),dict(valid,target=2),dict(valid,ids=[identifier,identifier]),dict(valid,versions={identifier:'0'*32}),[identifier]]:
+            invalid = [dict(ids=[identifier],target=1),dict(valid,target=2),dict(valid,ids=[identifier,identifier]),dict(valid,versions={identifier:'0'*32}),[identifier]]
+            for index, body in enumerate(invalid):
+                # Exercise all five validation failures without exhausting the four-per-second check quota.
+                # Burst rejection is verified separately in gateway_resilience_acceptance.py.
+                if self.through_gateway and index == 3:
+                    time.sleep(1.1)
                 assert self.mutate_out('check',body).get('code')!=10000
             assert self.read_out(identifier)['header']['check']==0 and self.inventory()==10
             second='z'*32;body=dict(ids=[identifier,second],versions={identifier:valid['versions'][identifier],second:'0'*32},target=1)

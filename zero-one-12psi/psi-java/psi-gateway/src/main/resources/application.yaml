@@ -1,5 +1,26 @@
 server:
   port: ${sp.gateway}
+# 每个网关实例按业务模块和操作分组。qps 按账号计，登录按来源地址计。
+# concurrent 限制等待上游响应的请求数。仅只读操作设置超时和熔断。
+psi:
+  traffic:
+    min-samples: 6
+    window-seconds: 15
+    open-seconds: 10
+    error-ratio: 0.5
+    limits:
+      login:    { qps: 15, concurrent: 16 }
+      # 提交、收货、验收、审核等步骤分别计次，同一模块共用并发上限。
+      posting:  { qps: 4,  concurrent: 8 }
+      edit:     { qps: 10, concurrent: 12 }
+      upload:   { qps: 2,  concurrent: 3 }
+      preview:  { qps: 6,  concurrent: 4,  timeout-seconds: 15 }
+      lookup:   { qps: 30, concurrent: 32, timeout-seconds: 12 }
+      live:     { qps: 16, concurrent: 16, timeout-seconds: 8 }
+      report:   { qps: 12, concurrent: 12, timeout-seconds: 20 }
+      panel:    { qps: 20, concurrent: 12, timeout-seconds: 6 }
+      export:   { qps: 2,  concurrent: 4,  timeout-seconds: 60 }
+      backup:   { qps: 1,  concurrent: 1 }
 spring:
   application:
     name: ${sn.gateway}

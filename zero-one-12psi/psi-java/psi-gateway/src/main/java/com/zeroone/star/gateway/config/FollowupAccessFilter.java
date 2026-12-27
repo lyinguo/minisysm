@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.Resource;
 import org.springframework.security.converter.RsaKeyConverters;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import java.io.IOException;
 import java.io.InputStream;
@@ -20,6 +21,7 @@ import reactor.core.publisher.Mono;
 /** Follow-up users may work on their queue but cannot open business or administration APIs. */
 @Component
 public class FollowupAccessFilter implements GlobalFilter, Ordered {
+    static final String ACTOR = FollowupAccessFilter.class.getName() + ".actor";
     private final JwtDecoder decoder;
 
     public FollowupAccessFilter(@Value("classpath:public.pem") Resource key) throws IOException {
@@ -46,7 +48,10 @@ public class FollowupAccessFilter implements GlobalFilter, Ordered {
         if (header == null || !header.regionMatches(true, 0, "Bearer ", 0, 7)) return chain.filter(exchange);
         List<String> authorities;
         try {
-            authorities = decoder.decode(header.substring(7).trim()).getClaimAsStringList("authorities");
+            Jwt jwt = decoder.decode(header.substring(7).trim());
+            authorities = jwt.getClaimAsStringList("authorities");
+            Object id = jwt.getClaims().get("id");
+            if (id != null) exchange.getAttributes().put(ACTOR, id.toString());
         } catch (RuntimeException invalid) {
             exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
             return exchange.getResponse().setComplete();
