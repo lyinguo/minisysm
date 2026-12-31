@@ -46,14 +46,15 @@ public class BusinessTraffic {
         List<DegradeRule> circuits = new ArrayList<>();
         for (Area area : Area.values()) {
             for (Operation operation : area.operations) {
-                String name = new BusinessRoute(area, operation).resource();
+                BusinessRoute route = new BusinessRoute(area, operation);
+                String name = route.resource();
                 Limit limit = limits.get(operation);
                 Assert.isTrue(limit != null && limit.qps > 0 && limit.concurrent > 0, "Missing limits for " + name);
                 Assert.isTrue(operation.readOnly ? limit.timeoutSeconds > 0 : limit.timeoutSeconds == 0,
                         "Only read operations can have deadlines: " + name);
                 concurrency.add(new FlowRule(name).setGrade(RuleConstant.FLOW_GRADE_THREAD)
                         .setCount(limit.concurrent));
-                accounts.add(new ParamFlowRule(name).setParamIdx(0).setCount(limit.qps));
+                accounts.add(new ParamFlowRule(route.accountResource()).setParamIdx(0).setCount(limit.qps));
                 if (operation.readOnly) {
                     circuits.add(new DegradeRule(name).setGrade(RuleConstant.DEGRADE_GRADE_EXCEPTION_RATIO)
                             .setMinRequestAmount(minSamples).setStatIntervalMs(Math.multiplyExact(windowSeconds, 1000))

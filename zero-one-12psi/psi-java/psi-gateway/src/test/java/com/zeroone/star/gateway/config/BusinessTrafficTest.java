@@ -21,6 +21,9 @@ import reactor.core.publisher.Mono;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.Collections;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static com.zeroone.star.gateway.config.BusinessRoute.Operation.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -136,6 +139,48 @@ class BusinessTrafficTest {
         MockServerWebExchange next = query("/batch/list", "b");
         filter.filter(next, e -> Mono.empty()).block();
         assertNull(next.getResponse().getStatusCode());
+    }
+
+    @Test
+    void shipmentBurstsWaitBeforeDispatchAndKeepTheWaitListBounded() throws Exception {
+        BusinessTraffic traffic = settings();
+        traffic.getLimits().get(POSTING).setConcurrent(1);
+        traffic.getLimits().get(POSTING).setQps(1);
+        traffic.configure();
+        BusinessTrafficFilter filter = new BusinessTrafficFilter(traffic, new ObjectMapper());
+        AtomicInteger writes = new AtomicInteger();
+        String path = "/sale/form/examine";
+        Disposable held = filter.filter(shipment(path, "a"), e -> Mono.never()).subscribe();
+        try {
+            CompletableFuture<Void> cancelled = filter.filter(shipment(path, "b"), e -> {
+                fail("Cancelled admission must not dispatch");
+                return Mono.empty();
+            }).toFuture();
+            cancelled.cancel(false);
+            CompletableFuture<Void> queued = filter.filter(shipment(path, "c"), e -> {
+                writes.incrementAndGet();
+                return Mono.empty();
+            }).toFuture();
+            MockServerWebExchange excess = shipment(path, "d");
+            filter.filter(excess, e -> Mono.error(new AssertionError("Excess write dispatched"))).block();
+            assertEquals(HttpStatus.TOO_MANY_REQUESTS, excess.getResponse().getStatusCode());
+            assertEquals(0, writes.get());
+            Thread.sleep(125); // Several admission checks must still cost just one account request.
+            held.dispose();
+            queued.get(2, TimeUnit.SECONDS);
+            assertEquals(1, writes.get());
+            MockServerWebExchange repeat = shipment(path, "c");
+            filter.filter(repeat, e -> Mono.error(new AssertionError("Account quota bypassed"))).block();
+            assertEquals(HttpStatus.TOO_MANY_REQUESTS, repeat.getResponse().getStatusCode());
+        } finally {
+            held.dispose();
+        }
+    }
+
+    private static MockServerWebExchange shipment(String path, String actor) {
+        MockServerWebExchange request = MockServerWebExchange.from(MockServerHttpRequest.post(path));
+        request.getAttributes().put(FollowupAccessFilter.ACTOR, actor);
+        return request;
     }
 
     @Test

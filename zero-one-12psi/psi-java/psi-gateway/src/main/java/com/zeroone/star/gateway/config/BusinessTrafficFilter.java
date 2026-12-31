@@ -6,6 +6,9 @@ import com.alibaba.csp.sentinel.SphU;
 import com.alibaba.csp.sentinel.Tracer;
 import com.alibaba.csp.sentinel.slots.block.BlockException;
 import com.alibaba.csp.sentinel.slots.block.degrade.DegradeException;
+import com.alibaba.csp.sentinel.slots.block.RuleConstant;
+import com.alibaba.csp.sentinel.slots.block.flow.FlowException;
+import com.alibaba.csp.sentinel.slots.block.flow.FlowRule;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.zeroone.star.gateway.config.BusinessRoute.Operation;
@@ -22,17 +25,21 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
+import reactor.util.retry.Retry;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.time.Duration;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @Component
 @RequiredArgsConstructor
 public class BusinessTrafficFilter implements GlobalFilter, Ordered {
     private final BusinessTraffic traffic;
     private final ObjectMapper mapper;
+    private final AtomicInteger waitingDrafts = new AtomicInteger();
+    private final AtomicInteger waitingReviews = new AtomicInteger();
 
     @Override
     public int getOrder() {
@@ -56,15 +63,50 @@ public class BusinessTrafficFilter implements GlobalFilter, Ordered {
             actor = "peer:" + (remote == null ? "unknown" : remote.getHostString());
         }
         Object[] arguments = {route.rateKey(actor)};
-        AsyncEntry entry;
-        try {
-            entry = SphU.asyncEntry(route.resource(), EntryType.OUT, 1, arguments);
-        } catch (DegradeException open) {
-            return reject(exchange, HttpStatus.SERVICE_UNAVAILABLE, unavailable(operation), traffic.getOpenSeconds());
-        } catch (BlockException limited) {
-            return reject(exchange, HttpStatus.TOO_MANY_REQUESTS, "操作过于频繁，请稍后重试", 1);
+        // Charge each arriving request once, irrespective of how long admission takes.
+        String accountResource = route.accountResource();
+        if (!accountResource.equals(route.resource())) {
+            try {
+                SphU.entry(accountResource, EntryType.OUT, 1, arguments).exit(1, arguments);
+            } catch (BlockException limited) {
+                return reject(exchange, HttpStatus.TOO_MANY_REQUESTS, "操作过于频繁，请稍后重试", 1);
+            }
         }
+        Mono<AsyncEntry> acquire = Mono.fromCallable(() -> SphU.asyncEntry(route.resource(), EntryType.OUT, 1, arguments));
+        Mono<AsyncEntry> admitted = route.isWaitForCapacity()
+                ? acquire.onErrorResume(BusinessTrafficFilter::concurrencyFull,
+                    busy -> waitForCapacity(acquire, operation, busy))
+                : acquire;
+        return admitted.onErrorResume(DegradeException.class, open ->
+                    reject(exchange, HttpStatus.SERVICE_UNAVAILABLE, unavailable(operation), traffic.getOpenSeconds()).then(Mono.empty()))
+                .onErrorResume(BlockException.class, limited ->
+                    reject(exchange, HttpStatus.TOO_MANY_REQUESTS, "操作过于频繁，请稍后重试", 1).then(Mono.empty()))
+                .flatMap(entry -> forward(exchange, chain, operation, entry, arguments))
+                .doOnDiscard(AsyncEntry.class, entry -> entry.exit(1, arguments));
+    }
 
+    private static boolean concurrencyFull(Throwable error) {
+        if (!(error instanceof FlowException)) return false;
+        Object rule = ((FlowException) error).getRule();
+        return rule instanceof FlowRule && ((FlowRule) rule).getGrade() == RuleConstant.FLOW_GRADE_THREAD;
+    }
+
+    // Only admission is retried. Once forwarded, a write is never replayed.
+    private Mono<AsyncEntry> waitForCapacity(Mono<AsyncEntry> acquire, Operation operation, Throwable busy) {
+        AtomicInteger waiting = operation == Operation.EDIT ? waitingDrafts : waitingReviews;
+        if (waiting.incrementAndGet() > traffic.getLimits().get(operation).getConcurrent()) {
+            waiting.decrementAndGet();
+            return Mono.error(busy);
+        }
+        Duration interval = Duration.ofMillis(25);
+        return Mono.delay(interval).then(acquire.retryWhen(Retry.fixedDelay(29, interval)
+                    .filter(BusinessTrafficFilter::concurrencyFull)
+                    .onRetryExhaustedThrow((spec, signal) -> signal.failure())))
+                .doFinally(signal -> waiting.decrementAndGet());
+    }
+
+    private Mono<Void> forward(ServerWebExchange exchange, GatewayFilterChain chain, Operation operation,
+                               AsyncEntry entry, Object[] arguments) {
         Mono<Void> forward = Mono.defer(() -> chain.filter(exchange));
         if (operation.readOnly) {
             int seconds = traffic.getLimits().get(operation).getTimeoutSeconds();

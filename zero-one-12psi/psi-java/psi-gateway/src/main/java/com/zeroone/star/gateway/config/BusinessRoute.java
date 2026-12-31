@@ -51,9 +51,10 @@ class BusinessRoute {
     Area area;
     Operation operation;
     String step;
+    boolean waitForCapacity;
 
     BusinessRoute(Area area, Operation operation) {
-        this(area, operation, "");
+        this(area, operation, "", false);
     }
 
     // Keep the module concurrency cap shared, but do not spend another step's per-user quota.
@@ -63,6 +64,11 @@ class BusinessRoute {
 
     String resource() {
         return "psi." + area + "." + operation;
+    }
+
+    String accountResource() {
+        return area == Area.SALE && (operation == EDIT || operation == POSTING)
+                ? resource() + ".account" : resource();
     }
 
     private static final Pattern POSTING_PATH = Pattern.compile(
@@ -117,9 +123,10 @@ class BusinessRoute {
         }
         Matcher posting = POSTING_PATH.matcher(path);
         if (area.operations.contains(POSTING) && posting.find()) {
-            return new BusinessRoute(area, POSTING, postingStep(path, posting.group(1)));
+            boolean shipment = "/sale/form/check".equals(path) || "/sale/form/examine".equals(path);
+            return new BusinessRoute(area, POSTING, postingStep(path, posting.group(1)), shipment);
         }
-        return new BusinessRoute(area, EDIT);
+        return new BusinessRoute(area, EDIT, "", "/sale/form/addsale".equals(path));
     }
 
     private static String postingStep(String path, String action) {
