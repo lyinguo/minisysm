@@ -3,6 +3,7 @@ package com.zeroone.star.sale.service;
 import cn.hutool.json.JSONArray;
 import cn.hutool.json.JSONObject;
 import com.zeroone.star.project.components.user.UserDTO;
+import com.zeroone.star.project.components.document.DocumentWriteGate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -42,7 +43,14 @@ public class SalePostingService {
         if(command==null)throw new IllegalArgumentException("Missing reviewed command");
         List<String> ids=command.getIds();
         Map<String,String> expected=snapshots.expected(ids,command.getVersion(),command.getVersions());
-        drafts.lockWrites();
+        if (target && ids.size() == 1) {
+            // Let independent drafts and checks proceed. Ledger writers still serialize,
+            // and legacy edits, returns and batch commands exclude this whole transaction.
+            DocumentWriteGate.shared(db,"sell");
+            DocumentWriteGate.exclusive(db,"sell:posting");
+        } else {
+            drafts.lockWrites();
+        }
         List<String> ordered=new ArrayList<>(ids); Collections.sort(ordered);
         int changed=0;
         for(String id:ordered) {

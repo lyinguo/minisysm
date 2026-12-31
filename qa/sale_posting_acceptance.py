@@ -116,6 +116,32 @@ class SalePostingSuite(SaleDraftSuite):
             return ['Two concurrent actual HTTP audits compete for three units; exactly one quantity-two sale can post']
         self.case('sale.posting_concurrent_last_stock', race)
 
+        def audit_while_reopening():
+            self.fixture(stock=3)
+            identifier = self.draft(qty=2, received=50)
+            version = self.sale('GET', '/sale/form/document/' + identifier)['version']
+            command = dict(ids=[identifier], version=version)
+            barrier = threading.Barrier(2)
+
+            def submit(path):
+                barrier.wait(timeout=10)
+                return self.request('POST', path, command, service='sale')['code']
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+                audit, reopen = executor.map(submit, ['/sale/form/examine?examine=true',
+                                                      '/sale/form/check?check=false'])
+            assert (audit == 10000) != (reopen == 10000), 'Exactly one reviewed version can commit'
+            posted = audit == 10000
+            assert self.inventory() == (1 if posted else 3)
+            assert self.balance('account', self.account) == (150 if posted else 100)
+            assert self.balance('customer', self.customer) == (176 if posted else 0)
+            for table in ('room_info', 'summary', 'account_info'):
+                assert self.ledger_count(table, identifier) == int(posted)
+            flags = self.scalar('SELECT CONCAT(`check`,examine) FROM sell WHERE id=' + literal(identifier))
+            assert flags == ('11' if posted else '00')
+            return ['Concurrent audit and reopening use the same reviewed version; only the winner changes state and ledgers']
+        self.case('sale.posting_competes_with_reopening', audit_while_reopening)
+
         def unchecked():
             self.fixture()
             identifier = self.create(self.body())

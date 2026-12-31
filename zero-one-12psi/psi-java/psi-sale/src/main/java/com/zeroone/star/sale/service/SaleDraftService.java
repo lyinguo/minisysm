@@ -163,6 +163,16 @@ public class SaleDraftService {
         }
         prepare(dto,actor,parallel);
         relations.validateSource(dto,original,previous);
+        if (parallel) {
+            // Header reference triggers lock the customer/account before item inserts
+            // lock goods. Take shared locks in posting order to avoid that inversion.
+            Set<String> goods = new TreeSet<>();
+            for (SaleInfoDTO line : dto.getItems()) goods.add(line.getGoods());
+            String keys = String.join(",", Collections.nCopies(goods.size(), "?"));
+            db.queryForList("SELECT id FROM goods FORCE INDEX (PRIMARY) WHERE id IN (" + keys
+                    + ") ORDER BY id LOCK IN SHARE MODE", String.class, goods.toArray());
+            db.queryForList("SELECT id FROM customer WHERE id=? LOCK IN SHARE MODE", String.class, dto.getCustomer());
+        }
         String id=update ? dto.getId() : uid();
         dto.setId(id);dto.setUser(update ? text(original.get("user")) : actor.getId());
         Object[] values={dto.getSource(),dto.getFrame(),dto.getCustomer(),new java.sql.Timestamp(dto.getTime().getTime()),dto.getNumber(),dto.getTotal(),dto.getActual(),dto.getMoney(),dto.getCost(),dto.getAccount(),dto.getPeople(),dto.getLogistics(),dto.getFile(),dto.getData(),dto.getMore(),dto.getExamine(),dto.getNucleus(),dto.getCse(),dto.getInvoice(),dto.getCheck(),dto.getUser(),id};
