@@ -24,7 +24,7 @@ import uuid
 
 import yaml
 
-from acceptance import QA, authenticate_registered_login, literal, sql, verify_qa_gateway_routes
+from acceptance import QA, authenticate_registered_login, literal, qa_identities, sql, verify_qa_gateway_routes
 import load_booking
 import load_purchase
 import load_sales
@@ -70,26 +70,27 @@ def users(root, state, count):
     password = secrets.token_urlsafe(32)
     hashed = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
     # This random secret is shared only by these ephemeral test actors in this clone.
-    ids = [uuid.uuid4().hex for _ in range(count - len(sessions))]
+    identities = qa_identities(state, [uuid.uuid4().hex for _ in range(count - len(sessions))], 'qal_')
     rows = []
-    for key in ids:
-        fields = [key, 'QA Load ' + key[:10], 'qa', '199' + str(int(key[:8], 16) % 100000000).zfill(8),
-                  state['frame_id'], '0', 'qal_' + key[:16], hashed, '', '', 0, 'Isolated load fixture', '{}']
+    for key, username, phone in identities:
+        fields = [key, 'QA Load ' + key[:10], 'qa', phone, state['frame_id'], '0', username,
+                  hashed, '', '', 0, 'Isolated load fixture', '{}']
         rows.append('(' + ','.join(map(literal, fields)) + ')')
     sql(state, 'INSERT INTO `user`(id,name,py,tel,frame,role,`user`,pwd,img,token,expire,data,more) VALUES '
         + ','.join(rows))
 
-    def login(key):
+    def login(identity):
+        key, username, _ = identity
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        token = authenticate_registered_login(state, 'qal_' + key[:16], password, opener)
+        token = authenticate_registered_login(state, username, password, opener)
         claims = json.loads(base64.urlsafe_b64decode(token.split('.')[1] + '==='))
         assert claims['id'] == key
         return key, token
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-        for i in range(0, len(ids), 8):
+        for i in range(0, len(identities), 8):
             start = clock()
-            sessions.update(pool.map(login, ids[i:i+8]))
+            sessions.update(pool.map(login, identities[i:i+8]))
             active.write_text(json.dumps(sessions))
             print('QA identities ready', len(sessions), flush=True)
             time.sleep(max(0, 1.1 - (clock() - start)))

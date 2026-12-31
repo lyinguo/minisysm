@@ -77,6 +77,32 @@ def authenticate_registered_login(state,username,credential,opener):
     return body['data']['token']
 
 
+def qa_identities(state, seeds, prefix='qa_'):
+    """Pick disjoint QA logins and phones before submission. Never replay a write."""
+    pending = list(seeds)
+    selected = []
+    used = set()
+    for _ in range(5):
+        if not pending:
+            break
+        candidates = [(key, prefix + key[:16], '199' + str(int(key[:8], 16) % 100000000).zfill(8))
+                      for key in pending]
+        logins = ','.join(literal(login) for _, login, _ in candidates)
+        phones = ','.join(literal(phone) for _, _, phone in candidates)
+        used.update(sql(state, f'SELECT LOWER(`user`) FROM `user` WHERE `user` IN ({logins}) '
+                               f'UNION ALL SELECT tel FROM `user` WHERE tel IN ({phones})').splitlines())
+        pending = []
+        for key, login, phone in candidates:
+            if login in used or phone in used:
+                pending.append(uuid.uuid4().hex)
+                continue
+            selected.append((key, login, phone))
+            used.update((login, phone))
+    if pending:
+        raise RuntimeError('Could not allocate distinct QA accounts and phone numbers')
+    return selected
+
+
 def authenticate_isolated(state,registered=False):
     """Bootstrap a fresh disposable QA administrator and obtain a real QA token.
 
@@ -86,10 +112,11 @@ def authenticate_isolated(state,registered=False):
     import bcrypt
     if not re.fullmatch(r'psi_qa_[0-9a-f]{12}',state['database']) or state.get('oauth_port')!=18002:
         raise RuntimeError('Refusing administrator setup outside isolated QA')
-    identifier=uuid.uuid4().hex;login='qa_admin_'+identifier[:16];credential=secrets.token_urlsafe(18)
+    identifier, login, phone = qa_identities(state, [uuid.uuid4().hex], 'qa_admin_')[0]
+    credential=secrets.token_urlsafe(18)
     hashed=bcrypt.hashpw(credential.encode(),bcrypt.gensalt()).decode()
     fields=['id','name','py','tel','frame','role','user','pwd','img','token','expire','data','more']
-    values=[identifier,'QA Isolated Administrator','qa','199'+str(int(identifier[:8],16)%100000000).zfill(8),state['frame_id'],'0',login,hashed,'','',0,'Explicit isolated administrator fixture','{}']
+    values=[identifier,'QA Isolated Administrator','qa',phone,state['frame_id'],'0',login,hashed,'','',0,'Explicit isolated administrator fixture','{}']
     sql(state,'INSERT INTO `user`('+','.join('`'+key+'`' for key in fields)+') VALUES('+','.join(literal(value) for value in values)+');')
     client=json.loads((QA/'runtime/oauth-client.json').read_text(encoding='utf-8'))
     opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -207,6 +234,17 @@ class Suite:
 
     def success(self, method, path, body=None):
         result = self.request(method, path, body)
+        if path == '/user/add-user' and result.get('code') != 10000:
+            # Only fixed C1 validation messages are safe for the local report.
+            message = result.get('message')
+            if message not in ('该账号已被使用', '该手机号码已被使用', '该组织不存在', '该角色不存在',
+                               '操作失败', '只有当前系统管理员可以维护用户账号', 'Password is required',
+                               '名称长度超限', '名称不能为空', '账号长度超限', '账号不能为空',
+                               '手机号码格式错误', '手机号码长度错误', '手机号码不能为空',
+                               '组织长度超限', '组织不能为空', '角色长度超限', '角色不能为空',
+                               '密码长度超限', '备注长度超限'):
+                message = 'Unrecognized user creation failure'
+            raise AssertionError(f"Expected success at {path}; code={result.get('code')}, reason={message}")
         assert result.get('code') == 10000, 'Expected success at ' + path.split('?')[0] + '; code=' + str(result.get('code'))
         return result.get('data')
 
@@ -224,9 +262,7 @@ class Suite:
         print(result['status'].upper() + ' ' + name)
 
     def baseline_user(self):
-        identifier = uuid.uuid4().hex
-        login = 'qa_' + identifier[:14]
-        tel = '199' + str(int(identifier[:8], 16) % 100000000).zfill(8)
+        identifier, login, tel = qa_identities(self.state, [uuid.uuid4().hex])[0]
         fields = ['id', 'name', 'py', 'tel', 'frame', 'role', 'user', 'pwd', 'img', 'token', 'expire', 'data', 'more']
         values = [identifier, 'QA Before', 'qa', tel, self.state['frame_id'], self.state['role_id'], login,
                   'QA_DISABLED_LOGIN', '', '', 0, 'before', '{}']
@@ -245,9 +281,8 @@ class Suite:
         self.write_report()
 
     def user_payload(self, **overrides):
-        nonce = uuid.uuid4().hex
-        payload = {'name': 'QA User ' + nonce[:8], 'user': 'qa_' + nonce[:16],
-                   'tel': '199' + str(int(nonce[:8], 16) % 100000000).zfill(8),
+        nonce, login, phone = qa_identities(self.state, [uuid.uuid4().hex])[0]
+        payload = {'name': 'QA User ' + nonce[:8], 'user': login, 'tel': phone,
                    'frame': self.state['frame_id'], 'role': self.state['role_id'],
                    'pwd': secrets.token_urlsafe(9), 'data': 'initial remark'}
         payload.update(overrides)
@@ -274,6 +309,20 @@ class Suite:
         assert self.user_row(identifier) == before, 'Rejected mutation changed persisted data'
 
     def run_users(self):
+        def identity_collisions():
+            first, second = uuid.uuid4().hex, uuid.uuid4().hex
+            key, login, phone = qa_identities(self.state, [first])[0]
+            _, original, _ = self.new_user(user=login, tel=phone)
+            assert original['user'] == login and original['tel'] == phone
+            # Different login with the same phone, followed by two identical batch candidates.
+            same_phone = key[:8] + uuid.uuid4().hex[8:]
+            selected = qa_identities(self.state, [same_phone, second, second])
+            assert len(selected) == 3
+            assert len({login, *(row[1] for row in selected)}) == 4
+            assert len({phone, *(row[2] for row in selected)}) == 4
+            return ['Existing phone and duplicate batch candidates replaced before any submission']
+        self.case('user.qa_generated_identity_collisions', identity_collisions)
+
         def create():
             identifier, payload, row = self.new_user()
             assert row['name'] == payload['name'] and row['frame'] == payload['frame'] and row['role'] == payload['role']
