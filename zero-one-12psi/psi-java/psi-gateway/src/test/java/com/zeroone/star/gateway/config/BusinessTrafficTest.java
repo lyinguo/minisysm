@@ -165,7 +165,7 @@ class BusinessTrafficTest {
             filter.filter(excess, e -> Mono.error(new AssertionError("Excess write dispatched"))).block();
             assertEquals(HttpStatus.TOO_MANY_REQUESTS, excess.getResponse().getStatusCode());
             assertEquals(0, writes.get());
-            Thread.sleep(125); // Several admission checks must still cost just one account request.
+            assertFalse(queued.isDone());
             held.dispose();
             queued.get(2, TimeUnit.SECONDS);
             assertEquals(1, writes.get());
@@ -175,6 +175,67 @@ class BusinessTrafficTest {
         } finally {
             held.dispose();
         }
+    }
+
+    @Test
+    void ordersWaitForCapacityAndRemainIsolatedByModule() throws Exception {
+        BusinessTraffic traffic = settings();
+        traffic.getLimits().get(POSTING).setConcurrent(1);
+        traffic.configure();
+        BusinessTrafficFilter filter = new BusinessTrafficFilter(traffic, new ObjectMapper());
+        for (String path : new String[]{"/purchase-order/split", "/j3-purchase/purchase-order/audit",
+                "/sale/order/draft", "/sale/order/saleOrdersVerify", "/sale/form/addSale",
+                "/sale/form/check", "/sale/form/examine"}) {
+            assertTrue(match("POST", path).isWaitForCapacity(), path);
+        }
+        assertFalse(match("POST", "/purchase-note/audit").isWaitForCapacity());
+        Disposable held = filter.filter(shipment("/purchase-order/audit", "a"), e -> Mono.never()).subscribe();
+        try {
+            AtomicInteger writes = new AtomicInteger();
+            CompletableFuture<Void> queued = filter.filter(shipment("/j3-purchase/purchase-order/audit", "b"),
+                    e -> Mono.fromRunnable(writes::incrementAndGet)).toFuture();
+            assertFalse(queued.isDone());
+            filter.filter(shipment("/sale/order/saleOrdersVerify", "c"),
+                    e -> Mono.fromRunnable(writes::incrementAndGet)).block(Duration.ofSeconds(1));
+            assertEquals(1, writes.get());
+            held.dispose();
+            queued.get(2, TimeUnit.SECONDS);
+            assertEquals(2, writes.get());
+        } finally {
+            held.dispose();
+        }
+    }
+
+    @Test
+    void orderSlotsGoToOldestWaitingRequestAndTimeoutNeverReplays() {
+        WriteAdmission queue = new WriteAdmission(2, Duration.ofMillis(300));
+        AtomicInteger sequence = new AtomicInteger();
+        Mono<Void> rejected = Mono.error(new AssertionError("Unexpected rejection"));
+        Disposable first = queue.submit(true, Mono.never(), rejected).subscribe();
+        Disposable second = queue.submit(true, Mono.never(), rejected).subscribe();
+        try {
+            CompletableFuture<Void> older = queue.submit(true, Mono.fromRunnable(() ->
+                    assertEquals(0, sequence.getAndIncrement())), rejected).toFuture();
+            CompletableFuture<Void> newer = queue.submit(true, Mono.fromRunnable(() ->
+                    assertEquals(1, sequence.getAndIncrement())), rejected).toFuture();
+            first.dispose();
+            older.join();
+            newer.join();
+            assertEquals(2, sequence.get());
+        } finally {
+            first.dispose();
+            second.dispose();
+        }
+        WriteAdmission shortQueue = new WriteAdmission(1, Duration.ofMillis(40));
+        Disposable held = shortQueue.submit(true, Mono.never(), rejected).subscribe();
+        try {
+            shortQueue.submit(true, Mono.fromRunnable(sequence::incrementAndGet), Mono.empty())
+                    .block(Duration.ofSeconds(2));
+        } finally {
+            held.dispose();
+        }
+        shortQueue.submit(true, Mono.empty(), rejected).block();
+        assertEquals(2, sequence.get());
     }
 
     private static MockServerWebExchange shipment(String path, String actor) {

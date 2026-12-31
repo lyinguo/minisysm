@@ -67,7 +67,7 @@ class BusinessRoute {
     }
 
     String accountResource() {
-        return area == Area.SALE && (operation == EDIT || operation == POSTING)
+        return (area == Area.SALE || area == Area.PURCHASE) && (operation == EDIT || operation == POSTING)
                 ? resource() + ".account" : resource();
     }
 
@@ -123,10 +123,13 @@ class BusinessRoute {
         }
         Matcher posting = POSTING_PATH.matcher(path);
         if (area.operations.contains(POSTING) && posting.find()) {
-            boolean shipment = "/sale/form/check".equals(path) || "/sale/form/examine".equals(path);
-            return new BusinessRoute(area, POSTING, postingStep(path, posting.group(1)), shipment);
+            boolean wait = "/sale/form/check".equals(path) || "/sale/form/examine".equals(path)
+                    || "/purchase-order/audit".equals(path) || "/sale/order/saleordersverify".equals(path);
+            return new BusinessRoute(area, POSTING, postingStep(path, posting.group(1)), wait);
         }
-        return new BusinessRoute(area, EDIT, "", "/sale/form/addsale".equals(path));
+        boolean wait = "/sale/form/addsale".equals(path) || "/purchase-order/split".equals(path)
+                || "/sale/order/draft".equals(path);
+        return new BusinessRoute(area, EDIT, "", wait);
     }
 
     private static String postingStep(String path, String action) {
