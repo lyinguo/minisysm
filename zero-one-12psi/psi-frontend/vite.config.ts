@@ -59,6 +59,8 @@ export default defineConfig({
       resolvers: [ElementPlusResolver({ importStyle: false })]
     }),
     Components({
+      // 示例页显式导入自己的表格，自动注册的 DataTable 由 common-bai 提供。
+      globsExclude: ['src/components/datatable/DataTable.vue'],
       resolvers: [ElementPlusResolver({ importStyle: false })]
     }),
     // svg 组件化支持
