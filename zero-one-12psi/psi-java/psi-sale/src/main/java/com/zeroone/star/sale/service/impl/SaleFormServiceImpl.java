@@ -208,7 +208,9 @@ public class SaleFormServiceImpl implements SaleFormService {
      * @return 审核/反审核个数
      */
 
-    @Transactional(rollbackFor = Exception.class)
+    // Keep the header, lines and ledger rows locked, without locking adjacent
+    // sell_info.pid gaps needed by a new draft that already holds the account.
+    @Transactional(rollbackFor=Exception.class,isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     @Override
     public Integer examineSales(com.zeroone.star.project.dto.j4.sale.SaleReviewCommand command, boolean examine) {
         return salePosting.post(command, examine);

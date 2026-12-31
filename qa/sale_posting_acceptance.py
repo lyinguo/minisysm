@@ -1,6 +1,7 @@
 """Real sales posting gates. Every fixture and write belongs to the dedicated QA DB."""
 import concurrent.futures
 import threading
+import time
 import uuid
 from decimal import Decimal
 from sale_draft_acceptance import SaleDraftSuite
@@ -44,6 +45,41 @@ class SalePostingSuite(SaleDraftSuite):
         return int(self.scalar('SELECT COUNT(*) FROM '+table+' WHERE type=\'sell\' AND `class`='+literal(identifier)+';'))
 
     def run(self):
+        def posting_line_locks():
+            self.fixture()
+            identifier = self.draft(received=50)
+            # Pause a real HTTP audit at the account write. Its item locks must
+            # protect existing rows without reserving the next draft's pid gap.
+            locks = (" FROM performance_schema.data_locks WHERE OBJECT_SCHEMA=DATABASE() "
+                     "AND OBJECT_NAME='account' AND LOCK_TYPE='RECORD'")
+            def wait_lock(condition):
+                deadline = time.monotonic() + 3
+                while time.monotonic() < deadline:
+                    trx = self.scalar('SELECT ENGINE_TRANSACTION_ID' + locks + ' AND ' + condition + ' LIMIT 1')
+                    if trx:
+                        return int(trx)
+                    time.sleep(.05)
+                raise AssertionError('Expected account lock not observed: ' + condition)
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                account = uuid.UUID(self.account).hex
+                hold = pool.submit(self.scalar, "START TRANSACTION; SELECT balance FROM account WHERE id='"
+                                   + account + "' LOCK IN SHARE MODE; SELECT SLEEP(5); ROLLBACK;")
+                held = wait_lock("LOCK_STATUS='GRANTED' AND LOCK_DATA LIKE " + literal('%' + self.account + '%'))
+                posting = pool.submit(self.post, [identifier])
+                trx = wait_lock("LOCK_STATUS='WAITING' AND ENGINE_TRANSACTION_ID IN "
+                                "(SELECT REQUESTING_ENGINE_TRANSACTION_ID FROM performance_schema.data_lock_waits "
+                                "WHERE BLOCKING_ENGINE_TRANSACTION_ID=" + str(held) + ")")
+                modes = self.scalar("SELECT LOCK_MODE FROM performance_schema.data_locks "
+                                    "WHERE OBJECT_SCHEMA=DATABASE() AND OBJECT_NAME='sell_info' "
+                                    "AND LOCK_TYPE='RECORD' AND LOCK_STATUS='GRANTED' AND ENGINE_TRANSACTION_ID=" + str(trx))
+                hold.result()
+                assert posting.result()['code'] == 10000
+            assert self.inventory() == 8 and self.balance('account', self.account) == 150
+            assert self.balance('customer', self.customer) == 176
+            assert modes and all('REC_NOT_GAP' in mode for mode in modes.splitlines()), 'Unexpected sale item lock: ' + modes
+            return ['Real audit blocked on the account held only item record locks, then posted stock and money once']
+        self.case('sale.posting_without_draft_gap_locks', posting_line_locks)
+
         def physical_posting():
             self.fixture()
             identifier = self.draft(qty=3)
