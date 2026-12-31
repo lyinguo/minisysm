@@ -97,8 +97,12 @@ class BundledSentinelRulesTest {
                     .collect(Collectors.toMap(FlowRule::getGrade, FlowRule::getCount));
             boolean export = exports.contains(path);
             assertEquals(export ? 2.0 : 6.0, limits.get(FLOW_GRADE_THREAD));
-            if (!export) assertEquals(30.0, limits.get(FLOW_GRADE_QPS));
+            if (!export) assertEquals(path.equals(BATCH) ? 60.0 : 30.0, limits.get(FLOW_GRADE_QPS));
         }
+        FlowRule batchReads = flow.stream().filter(rule -> BATCH.equals(rule.getResource())
+                && rule.getGrade() == FLOW_GRADE_QPS).findFirst().get();
+        assertEquals(CONTROL_BEHAVIOR_RATE_LIMITER, batchReads.getControlBehavior());
+        assertEquals(100, batchReads.getMaxQueueingTimeMs());
         List<DegradeRule> breakers = DegradeRuleManager.getRules();
         assertEquals(protectedPaths, breakers.stream().map(DegradeRule::getResource).collect(Collectors.toSet()));
         assertEquals(protectedPaths.size(), breakers.size());

@@ -3,7 +3,7 @@
   { "resource": "/inventory/query/list/select", "grade": 0, "count": 6 },
   { "resource": "/inventory/query/list/select/detail", "grade": 1, "count": 30 },
   { "resource": "/inventory/query/list/select/detail", "grade": 0, "count": 6 },
-  { "resource": "/batch/list", "grade": 1, "count": 30 },
+  { "resource": "/batch/list", "grade": 1, "count": 60, "controlBehavior": 2, "maxQueueingTimeMs": 100 },
   { "resource": "/batch/list", "grade": 0, "count": 6 },
   { "resource": "/batch/detail", "grade": 1, "count": 30 },
   { "resource": "/batch/detail", "grade": 0, "count": 6 },
