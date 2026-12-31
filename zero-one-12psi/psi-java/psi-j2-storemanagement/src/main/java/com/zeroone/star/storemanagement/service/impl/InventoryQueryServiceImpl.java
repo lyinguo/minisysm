@@ -1,6 +1,5 @@
 package com.zeroone.star.storemanagement.service.impl;
 
-import com.alibaba.excel.EasyExcel;
 import cn.hutool.core.date.DateTime;
 import cn.hutool.core.lang.Snowflake;
 import cn.hutool.core.util.IdUtil;
@@ -194,9 +193,9 @@ public class InventoryQueryServiceImpl implements IInventoryQueryService {
 
     private <T> void writeInventorySheet(String name, ByteArrayOutputStream out, Class<T> type,
                                          List<T> rows) throws java.io.IOException {
-        // The shared paged writer creates no worksheets for zero rows.
+        // Empty inventory exports keep their original unnumbered sheet names.
         if (rows.isEmpty()) {
-            EasyExcel.write(out, type).sheet(name).doWrite(rows);
+            excel.writer(out, type).sheet(name).doWrite(rows);
         } else {
             excel.export(name, out, type, rows);
         }

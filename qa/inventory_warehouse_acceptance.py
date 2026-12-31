@@ -1,6 +1,7 @@
 """Exercise warehouse resolution, selected stock and XLSX against the isolated store."""
 import io
 import uuid
+import warnings
 from decimal import Decimal
 from urllib.parse import urlencode
 from urllib.request import Request
@@ -32,10 +33,15 @@ def main():
         request = Request('http://127.0.0.1:18020/inventory/' + endpoint + '?' + urlencode(args),
                           headers={'Authorization': 'Bearer ' + suite.token})
         with suite.opener.open(request, timeout=30) as response:
-            book = load_workbook(io.BytesIO(response.read()), read_only=True, data_only=True)
-        rows = list(book.active.values)
-        book.close()
-        return rows
+            content = response.read()
+        with warnings.catch_warnings():
+            warnings.filterwarnings('error', message='Workbook contains no (default style|stylesheet)')
+            book = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+        try:
+            assert 'Normal' in book.named_styles, 'Missing XLSX Normal style: ' + endpoint
+            return list(book.active.values)
+        finally:
+            book.close()
 
     def export(**params):
         rows = download('export', dict(goodsName=prefix, **params))
@@ -90,7 +96,7 @@ def main():
     suite.audit(document, 0)
     assert suite.inventory() == 0
     assert query(goodsName=prefix + 'A')['rows'][0]['totalStock'] == 6
-    print('PASS isolated inbound, reversal, unnamed and mixed stock, warehouse paging, filters and XLSX')
+    print('PASS isolated inbound, reversal, unnamed and mixed stock, warehouse paging, filters and XLSX Normal style')
 
 
 if __name__ == '__main__':

@@ -3,7 +3,14 @@ package com.zeroone.star.project.components.easyexcel;
 import com.alibaba.excel.EasyExcel;
 import com.alibaba.excel.ExcelWriter;
 import com.alibaba.excel.write.builder.ExcelWriterBuilder;
+import com.alibaba.excel.write.handler.WorkbookWriteHandler;
+import com.alibaba.excel.write.handler.context.WorkbookWriteHandlerContext;
 import com.alibaba.excel.write.metadata.WriteSheet;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.xssf.streaming.SXSSFWorkbook;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.apache.xmlbeans.XmlCursor;
+import org.openxmlformats.schemas.spreadsheetml.x2006.main.CTStylesheet;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -23,6 +30,40 @@ public class EasyExcelComponent {
      * 定义每个页签存储的数据量
      */
     private static final int MAX_COUNT_PER_SHEET = 5000;
+
+    public ExcelWriterBuilder writer(OutputStream out, Class<?> type) {
+        return EasyExcel.write(out, type).registerWriteHandler(new WorkbookWriteHandler() {
+            @Override
+            public void afterWorkbookCreate(WorkbookWriteHandlerContext context) {
+                Workbook book = context.getWriteWorkbookHolder().getWorkbook();
+                if (book instanceof SXSSFWorkbook) {
+                    book = ((SXSSFWorkbook) book).getXSSFWorkbook();
+                }
+                if (book instanceof XSSFWorkbook) {
+                    addNormalStyle(((XSSFWorkbook) book).getStylesSource().getCTStylesheet());
+                }
+            }
+        });
+    }
+
+    private static void addNormalStyle(CTStylesheet styles) {
+        if (styles.isSetCellStyles()) return;
+        // POI creates the base format at index 0. Its bundled schemas omit the
+        // CTCellStyle class, so add only the missing name via the XMLBeans cursor.
+        XmlCursor cursor = styles.newCursor();
+        try {
+            String namespace = cursor.getName().getNamespaceURI();
+            cursor.toEndToken();
+            cursor.beginElement("cellStyles", namespace);
+            cursor.insertAttributeWithValue("count", "1");
+            cursor.beginElement("cellStyle", namespace);
+            cursor.insertAttributeWithValue("name", "Normal");
+            cursor.insertAttributeWithValue("xfId", "0");
+            cursor.insertAttributeWithValue("builtinId", "0");
+        } finally {
+            cursor.dispose();
+        }
+    }
 
     /**
      * 生成 Excel
@@ -61,8 +102,7 @@ public class EasyExcelComponent {
      * @throws IOException IO异常
      */
     public <T> void export(String sheetName, OutputStream os, Class<T> clazz, List<T> dataList) throws IOException {
-        ExcelWriterBuilder builder = EasyExcel.write(os, clazz);
-        ExcelWriter writer = builder.build();
+        ExcelWriter writer = writer(os, clazz).build();
         // 没有匹配记录时也写一张带表头的工作表，避免生成无法打开的空工作簿。
         int sheetCount = dataList.isEmpty() ? 1 : (dataList.size() - 1) / MAX_COUNT_PER_SHEET + 1;
         //循环构建分页
